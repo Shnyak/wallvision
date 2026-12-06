@@ -508,7 +508,11 @@ class NetworkBrokerTests(unittest.TestCase):
         rollback.assert_called_once_with(rule_id)
 
     def test_camera_bridge_confirmation_persists_active_config_without_token(self):
-        config = helper.camera_bridge.validate_bridge_request(self.camera_bridge_request())
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
         transaction_id = "a" * 32
         token = "camera-bridge-confirmation-token"
         state = helper.camera_bridge.build_transaction_state(
@@ -533,7 +537,11 @@ class NetworkBrokerTests(unittest.TestCase):
             stop.assert_called_once_with(transaction_id)
 
     def test_boot_restore_reapplies_confirmed_camera_bridge_idempotently(self):
-        config = helper.camera_bridge.validate_bridge_request(self.camera_bridge_request())
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
         state = {
             "status": "active", "config": config,
             "original_link_up": False, "original_addresses": ["192.168.50.2/24"],
@@ -570,7 +578,11 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertFalse(any("wlan0" in command for command in commands))
 
     def test_boot_restore_refuses_confirmed_camera_bridge_when_adapter_mac_changes(self):
-        config = helper.camera_bridge.validate_bridge_request(self.camera_bridge_request())
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
         state = {
             "status": "active", "config": config,
             "original_link_up": False, "original_addresses": [],

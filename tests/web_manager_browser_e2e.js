@@ -96,6 +96,7 @@ async function main() {
     const cameraBridgeApplyRequests = [];
     const cameraBridgeConfirmRequests = [];
     const cameraBridgeDeactivateRequests = [];
+    let cameraBridgeActive = false;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
     await page.route("**/api/network**", async (route) => {
@@ -133,6 +134,15 @@ async function main() {
       if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
       }
+      if (url.pathname === "/api/network/camera-bridge" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          active: cameraBridgeActive,
+          camera_interface: cameraBridgeActive ? "eth0" : null,
+          uplink_interface: cameraBridgeActive ? "wlan1" : null,
+          camera_cidr: cameraBridgeActive ? "192.168.50.0/24" : null,
+          camera_address: cameraBridgeActive ? "192.168.50.1" : null
+        }) });
+      }
       if (url.pathname === "/api/network/camera-bridge/validate" && request.method() === "POST") {
         cameraBridgeValidationRequests.push(request.postDataJSON());
         return route.fulfill({
@@ -152,10 +162,12 @@ async function main() {
       }
       if (url.pathname === "/api/network/camera-bridge/confirm" && request.method() === "POST") {
         cameraBridgeConfirmRequests.push(request.postDataJSON());
+        cameraBridgeActive = true;
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ confirmed: true, camera_interface: "eth0" }) });
       }
       if (url.pathname === "/api/network/camera-bridge" && request.method() === "DELETE") {
         cameraBridgeDeactivateRequests.push(true);
+        cameraBridgeActive = false;
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ camera_bridge_deactivated: true }) });
       }
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
@@ -246,11 +258,19 @@ async function main() {
     assert.equal(cameraBridgeConfirmRequests[0].transaction_id, "browser-camera-bridge-transaction");
     assert.equal(cameraBridgeConfirmRequests[0].token, "browser-camera-bridge-token");
     assert.equal(await page.locator("#bridge-deactivate").isVisible(), true);
+    assert.equal(await page.locator("#network-transaction-id").inputValue(), "browser-network-transaction");
+
+    // Confirmed bridge state must survive a Manager reload and remain deactivatable.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Manager did not reconnect after reload");
+    await page.locator('[data-tab="network"]').click();
+    await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === false,
+      "Confirmed Camera Bridge state was not restored in Manager");
     await page.locator("#bridge-deactivate").click();
     await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === true,
       "Camera Bridge deactivation did not complete");
     assert.equal(cameraBridgeDeactivateRequests.length, 1);
-    assert.equal(await page.locator("#network-transaction-id").inputValue(), "browser-network-transaction");
 
     // A clean boot exposes the wall and Manager without asking for the master password.
     await page.locator('[data-tab="cameras"]').click();

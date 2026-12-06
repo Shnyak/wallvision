@@ -43,6 +43,7 @@ libc = "0.2"
 openssl = "0.10"
 fontdue = { version = "0.9.4", default-features = false, features = ["std"], optional = true }
 rs-matter = { version = "=0.5.1", optional = true, features = ["groups"] }
+qrcodegen-no-heap = { version = "=1.8.1", optional = true }
 rand = { version = "0.10", optional = true }
 static_cell = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
@@ -55,7 +56,7 @@ embassy-time = { version = "=0.5.1", optional = true, features = ["generic-queue
 default = []
 hw = ["dep:drm", "native-pipeline"]
 native-pipeline = ["dep:drm", "dep:yaml-rust2", "dep:rustix", "dep:fontdue"]
-matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger", "dep:embassy-time"]
+matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger", "dep:embassy-time", "dep:qrcodegen-no-heap"]
 
 [dependencies.drm]
 version = "0.15"

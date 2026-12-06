@@ -786,6 +786,30 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertFalse(any("wlan0" in command for command in activate + rollback))
         self.assertTrue(all(isinstance(command, list) for command in activate + rollback))
 
+    def test_bridge_transaction_state_is_secret_free_and_strictly_validated(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        state = planner.build_transaction_state(
+            config, "a" * 32, "b" * 64, False,
+            ["192.168.50.2/24"], "0",
+        )
+        self.assertEqual(state["kind"], "camera_bridge")
+        self.assertEqual(state["status"], "preparing")
+        self.assertNotIn("token", state)
+        self.assertEqual(state["original_addresses"], ["192.168.50.2/24"])
+        state["status"] = "pending"
+        checked = planner.validate_transaction_state(state, "a" * 32)
+        self.assertEqual(checked["status"], "pending")
+        for invalid in (
+            dict(state, id="c" * 32),
+            dict(state, token_sha256="not-a-digest"),
+            dict(state, original_ip_forward="2"),
+            dict(state, original_addresses=["not-an-address"]),
+            dict(state, status="confirmed"),
+        ):
+            with self.assertRaises(planner.BridgeConfigError):
+                planner.validate_transaction_state(invalid, "a" * 32)
+
     def test_runtime_interface_identity_requires_exact_mac_binding(self):
         planner = self.load_planner()
         config = planner.validate_bridge_request(self.request)

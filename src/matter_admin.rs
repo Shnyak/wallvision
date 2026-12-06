@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Persistent local Matter administrator for Enhanced Commissioning and Fabric management.
+use std::fmt::Display;
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -19,6 +21,25 @@ const LOCAL_ADMIN_RCAC_ID: u64 = 1;
 const LOCAL_ADMIN_NODE_ID: u64 = 1;
 const COMMISSIONING_TIMEOUT_SECS: u16 = 300;
 const COMMISSIONING_OPERATION_TIMEOUT: Duration = Duration::from_secs(90);
+const CASE_OPERATION_TIMEOUT: Duration = Duration::from_secs(15);
+
+async fn case_request<T, E>(
+    timeout: Duration,
+    operation: &'static str,
+    future: impl Future<Output = Result<T, E>>,
+) -> Result<T, String>
+where
+    E: Display,
+{
+    match tokio::time::timeout(timeout, future).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(format!("{operation} failed: {error}")),
+        Err(_) => Err(format!(
+            "{operation} timed out after {} seconds",
+            timeout.as_secs()
+        )),
+    }
+}
 const DEVELOPMENT_VENDOR_ID: u16 = 0xFFF1;
 const DEVELOPMENT_PRODUCT_ID: u16 = 0x8000;
 
@@ -136,7 +157,12 @@ impl MatterAdminRuntime {
         let existing_node_id = if device_has_fabrics {
             let mut matching_node_id = None;
             for candidate in nodes.iter().filter(|n| n.fabric_id == local_fabric_id) {
-                if let Ok(device_fabrics) = controller.node(candidate.node_id).list_fabrics().await
+                if let Ok(device_fabrics) = case_request(
+                    CASE_OPERATION_TIMEOUT,
+                    "reading the device Fabric table during local-admin recovery",
+                    controller.node(candidate.node_id).list_fabrics(),
+                )
+                .await
                 {
                     if is_live_local_admin_node(
                         candidate.node_id,
@@ -175,11 +201,13 @@ impl MatterAdminRuntime {
             }
             commission_local_bridge(&controller, &control).await?
         };
-        let device_fabrics = controller
-            .node(node.node_id)
-            .list_fabrics()
-            .await
-            .context("reading the WallVision device Fabric table over CASE")?;
+        let device_fabrics = case_request(
+            CASE_OPERATION_TIMEOUT,
+            "reading the WallVision device Fabric table over CASE",
+            controller.node(node.node_id).list_fabrics(),
+        )
+        .await
+        .map_err(|error| anyhow!(error))?;
         if !device_fabrics
             .iter()
             .any(|f| f.fabric_id == local_fabric_id)
@@ -200,12 +228,14 @@ impl MatterAdminRuntime {
     }
 
     pub async fn window_status(&self) -> Result<MatterAdminWindowStatus, String> {
-        let status = self
-            .controller
-            .node(self.node_id().await)
-            .commissioning_window_status()
-            .await
-            .map_err(|e| e.to_string())?;
+        let status = case_request(
+            CASE_OPERATION_TIMEOUT,
+            "reading Matter commissioning-window status",
+            self.controller
+                .node(self.node_id().await)
+                .commissioning_window_status(),
+        )
+        .await?;
         Ok(MatterAdminWindowStatus {
             status: format!("{:?}", status.status),
             admin_fabric_index: status.admin_fabric_index,
@@ -214,12 +244,12 @@ impl MatterAdminRuntime {
     }
 
     pub async fn list_fabrics(&self) -> Result<Vec<MatterFabricSummary>, String> {
-        let fabrics = self
-            .controller
-            .node(self.node_id().await)
-            .list_fabrics()
-            .await
-            .map_err(|e| e.to_string())?;
+        let fabrics = case_request(
+            CASE_OPERATION_TIMEOUT,
+            "reading the Matter Fabric table",
+            self.controller.node(self.node_id().await).list_fabrics(),
+        )
+        .await?;
         Ok(fabrics
             .into_iter()
             .map(|f| MatterFabricSummary {
@@ -239,9 +269,12 @@ impl MatterAdminRuntime {
     ) -> Result<MatterOnboardingData, String> {
         let _guard = self.operation_lock.lock().await;
         let node = self.controller.node(self.node_id().await);
-        node.revoke_commissioning()
-            .await
-            .map_err(|e| e.to_string())?;
+        case_request(
+            CASE_OPERATION_TIMEOUT,
+            "revoking the previous Matter commissioning window",
+            node.revoke_commissioning(),
+        )
+        .await?;
         let mut options = OpenWindowOpts::default();
         options.timeout_s = timeout_secs;
         options.vendor_id = Some(DEVELOPMENT_VENDOR_ID);
@@ -258,35 +291,47 @@ impl MatterAdminRuntime {
 
     pub async fn revoke_commissioning(&self) -> Result<(), String> {
         let _guard = self.operation_lock.lock().await;
-        self.controller
-            .node(self.node_id().await)
-            .revoke_commissioning()
-            .await
-            .map_err(|e| e.to_string())
+        case_request(
+            CASE_OPERATION_TIMEOUT,
+            "revoking the Matter commissioning window",
+            self.controller
+                .node(self.node_id().await)
+                .revoke_commissioning(),
+        )
+        .await
     }
 
     pub async fn remove_fabric(&self, fabric_index: u8) -> Result<(), String> {
         let _guard = self.operation_lock.lock().await;
         let node = self.controller.node(self.node_id().await);
-        let fabrics = node.list_fabrics().await.map_err(|e| e.to_string())?;
+        let fabrics = case_request(
+            CASE_OPERATION_TIMEOUT,
+            "reading the Matter Fabric table before removal",
+            node.list_fabrics(),
+        )
+        .await?;
         let target_fabric_id = fabrics
             .iter()
             .find(|fabric| fabric.fabric_index == fabric_index)
             .map(|fabric| fabric.fabric_id);
         removable_fabric_id(target_fabric_id, self.fabric_id)?;
-        node.remove_fabric(fabric_index)
-            .await
-            .map_err(|e| e.to_string())
+        case_request(
+            CASE_OPERATION_TIMEOUT,
+            "removing the requested Matter Fabric",
+            node.remove_fabric(fabric_index),
+        )
+        .await
     }
 
     pub async fn reset_all_fabrics(&self) -> Result<(), String> {
         let _guard = self.operation_lock.lock().await;
         let old_node_id = self.node_id().await;
-        self.controller
-            .node(old_node_id)
-            .revoke_commissioning()
-            .await
-            .map_err(|e| e.to_string())?;
+        case_request(
+            CASE_OPERATION_TIMEOUT,
+            "revoking Matter commissioning before Fabric reset",
+            self.controller.node(old_node_id).revoke_commissioning(),
+        )
+        .await?;
         let onboarding = self.control.factory_reset().await?;
         // Keep the old controller-side node record until recommissioning has
         // succeeded. The device has already been factory-reset, so the old
@@ -325,6 +370,37 @@ mod tests {
         is_live_local_admin_node, may_bootstrap_local_admin, removable_fabric_id,
         select_local_admin_fabric, LOCAL_ADMIN_FABRIC_ID,
     };
+
+    #[tokio::test]
+    async fn case_requests_fail_with_a_bounded_timeout() {
+        let result = super::case_request(
+            std::time::Duration::from_millis(1),
+            "simulated CASE request",
+            async {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                Ok::<(), &'static str>(())
+            },
+        )
+        .await;
+        assert_eq!(
+            result.unwrap_err(),
+            "simulated CASE request timed out after 0 seconds"
+        );
+    }
+
+    #[tokio::test]
+    async fn case_requests_preserve_remote_errors() {
+        let result = super::case_request(
+            std::time::Duration::from_secs(1),
+            "simulated CASE request",
+            async { Err::<(), _>("peer unavailable") },
+        )
+        .await;
+        assert_eq!(
+            result.unwrap_err(),
+            "simulated CASE request failed: peer unavailable"
+        );
+    }
 
     #[test]
     fn does_not_overwrite_an_existing_foreign_device_fabric() {

@@ -85,7 +85,7 @@ class NetworkBrokerTests(unittest.TestCase):
                  {"kind": "wifi", "mac": "02:00:00:00:00:02"},
              ]), \
              patch.object(helper, "nft_chain_exists", return_value=False), \
-             patch.object(helper, "ensure_nft_chains", side_effect=lambda guard_forwarding=False: events.append("nft-base")), \
+             patch.object(helper, "ensure_nft_chains", side_effect=lambda guard_forwarding=False: events.append(("nft-base", guard_forwarding))), \
              patch.object(helper, "run_exec", side_effect=lambda command, **_kw: events.append(command)), \
              patch.object(helper, "set_ip_forward", side_effect=lambda value: events.append("forward-" + value)):
             result = helper.apply_camera_bridge({
@@ -101,7 +101,9 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertNotIn("token", state)
             self.assertEqual(state["token_sha256"], hashlib.sha256(result["token"].encode("ascii")).hexdigest())
             self.assertEqual(events[0], "timer")
-            self.assertLess(events.index("nft-base"), len(events))
+            self.assertIn(("nft-base", True), events)
+            self.assertTrue(any(isinstance(item, list) and "wallvision:camera-bridge:guard-forward" in item for item in events))
+            self.assertTrue(any(isinstance(item, list) and "wallvision:camera-bridge:guard-return" in item for item in events))
             self.assertTrue(result["pending_confirmation"])
             self.assertEqual(result["rollback_seconds"], 90)
 

@@ -20,6 +20,14 @@ const COMMISSIONING_OPERATION_TIMEOUT: Duration = Duration::from_secs(90);
 const DEVELOPMENT_VENDOR_ID: u16 = 0xFFF1;
 const DEVELOPMENT_PRODUCT_ID: u16 = 0x8000;
 
+fn may_bootstrap_local_admin(device_has_fabrics: bool, local_admin_node_exists: bool) -> bool {
+    !device_has_fabrics || local_admin_node_exists
+}
+
+fn is_local_admin_fabric(target_fabric_id: u64, local_fabric_id: u64) -> bool {
+    target_fabric_id == local_fabric_id
+}
+
 #[derive(Clone)]
 pub struct MatterAdminRuntime {
     controller: MatterController,
@@ -55,20 +63,36 @@ impl MatterAdminRuntime {
             .attestation_trust(AttestationTrust::example_device_roots())
             .build().await.context("starting persistent Matter administrator controller")?;
 
-        if controller.fabrics().await?.is_empty() {
+        let mut controller_fabrics = controller.fabrics().await?;
+        let nodes = controller.nodes().await?;
+        let device_has_fabrics = control.has_fabrics().await
+            .map_err(|error| anyhow!("reading the bridge Fabric state: {error}"))?;
+        if controller_fabrics.is_empty() && device_has_fabrics {
+            return Err(anyhow!("WallVision already has a Fabric owned by another commissioner; refusing to overwrite or silently adopt it. A deliberate device factory reset is required before local-admin bootstrap."));
+        }
+        if controller_fabrics.is_empty() {
             let now_unix = SystemTime::now().duration_since(UNIX_EPOCH)
                 .context("system clock is before the Unix epoch")?.as_secs();
             controller.create_fabric(FabricConfig::new(
                 LOCAL_ADMIN_FABRIC_ID, LOCAL_ADMIN_RCAC_ID, LOCAL_ADMIN_NODE_ID,
                 (MatterTime::from_unix_secs(now_unix.saturating_sub(3600)), MatterTime::NO_EXPIRY),
             )).await.context("creating the persistent WallVision administrator Fabric")?;
+            controller_fabrics = controller.fabrics().await?;
         }
-        let local_fabric_id = controller.fabrics().await?.first().map(|f| f.fabric_id)
+        let local_fabric_id = controller_fabrics.first().map(|f| f.fabric_id)
             .ok_or_else(|| anyhow!("Matter controller has no persistent administrator Fabric"))?;
         let nodes = controller.nodes().await?;
-        let node = if let Some(existing) = nodes.into_iter().find(|n| n.fabric_id == local_fabric_id) {
-            existing
+        let existing_local_node = nodes.into_iter().find(|n| n.fabric_id == local_fabric_id);
+        if !may_bootstrap_local_admin(device_has_fabrics, existing_local_node.is_some()) {
+            return Err(anyhow!("WallVision has device-side Fabric entries that are not managed by the persistent local administrator; refusing to replace them."));
+        }
+        let node = if device_has_fabrics {
+            existing_local_node.expect("guard above requires the local admin node")
         } else {
+            if let Some(stale_node) = existing_local_node {
+                controller.forget_node(stale_node.node_id).await
+                    .context("discarding stale local node state after a device-side factory reset")?;
+            }
             commission_local_bridge(&controller, &control).await?
         };
         let device_fabrics = controller.node(node.node_id).list_fabrics().await
@@ -126,7 +150,7 @@ impl MatterAdminRuntime {
         let fabrics = node.list_fabrics().await.map_err(|e| e.to_string())?;
         let target = fabrics.iter().find(|f| f.fabric_index == fabric_index)
             .ok_or_else(|| format!("Fabric index {fabric_index} does not exist on this device"))?;
-        if target.fabric_id == self.fabric_id {
+        if is_local_admin_fabric(target.fabric_id, self.fabric_id) {
             return Err("The WallVision administrator Fabric is protected and cannot be removed here".into());
         }
         node.remove_fabric(fabric_index).await.map_err(|e| e.to_string())
@@ -145,6 +169,24 @@ impl MatterAdminRuntime {
         }
         *self.node_id.write().await = info.node_id;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_local_admin_fabric, may_bootstrap_local_admin};
+
+    #[test]
+    fn does_not_overwrite_an_existing_foreign_device_fabric() {
+        assert!(!may_bootstrap_local_admin(true, false));
+        assert!(may_bootstrap_local_admin(true, true));
+        assert!(may_bootstrap_local_admin(false, false));
+    }
+
+    #[test]
+    fn protects_only_the_local_administrator_fabric() {
+        assert!(is_local_admin_fabric(7, 7));
+        assert!(!is_local_admin_fabric(8, 7));
     }
 }
 

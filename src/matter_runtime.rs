@@ -526,6 +526,9 @@ enum MatterControlCommand {
     FactoryReset {
         reply: oneshot::Sender<Result<MatterOnboardingData, String>>,
     },
+    HasFabrics {
+        reply: oneshot::Sender<bool>,
+    },
 }
 
 #[derive(Clone)]
@@ -565,6 +568,13 @@ impl MatterRuntimeControl {
         self.commands.send(MatterControlCommand::FactoryReset { reply })
             .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
         result.await.map_err(|_| "Matter runtime stopped during factory reset".to_string())?
+    }
+
+    pub async fn has_fabrics(&self) -> Result<bool, String> {
+        let (reply, result) = oneshot::channel();
+        self.commands.send(MatterControlCommand::HasFabrics { reply })
+            .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
+        result.await.map_err(|_| "Matter runtime stopped while reading its Fabric state".to_string())
     }
 }
 
@@ -873,6 +883,9 @@ fn run_stack(
                         .and_then(|()| stack.matter().open_basic_comm_window(300, &crypto, &()).map_err(|error| error.to_string()))
                         .and_then(|()| development_onboarding_data().map(|(manual_code, qr_payload)| MatterOnboardingData { manual_code, qr_payload }).map_err(|error| error.to_string()));
                     let _ = reply.send(result);
+                }
+                MatterControlCommand::HasFabrics { reply } => {
+                    let _ = reply.send(stack.matter().has_fabrics());
                 }
             }
         }

@@ -232,6 +232,8 @@ pub async fn get_admin_status(State(state): State<AppState>) -> Result<Json<Matt
 }
 
 pub async fn get_admin_fabrics(State(state): State<AppState>) -> Result<Json<MatterFabricsResponse>, ApiError> {
+    #[cfg(not(feature = "matter"))]
+    let _ = &state;
     #[cfg(feature = "matter")]
     if let Some(admin) = state.matter_admin.read().await.clone() {
         let fabrics = admin.list_fabrics().await.map_err(ApiError::Unavailable)?.into_iter().map(|f| MatterFabricSummaryResponse {
@@ -246,6 +248,8 @@ pub async fn get_admin_fabrics(State(state): State<AppState>) -> Result<Json<Mat
 pub async fn open_enhanced_commissioning_window(
     State(state): State<AppState>, Json(request): Json<CommissioningWindowRequest>,
 ) -> Result<Json<CommissioningWindowResponse>, ApiError> {
+    #[cfg(not(feature = "matter"))]
+    let _ = &state;
     let timeout_secs = request.timeout_secs.unwrap_or(300);
     if !(60..=900).contains(&timeout_secs) {
         return Err(ApiError::BadRequest("Enhanced Commissioning timeout must be between 60 and 900 seconds".into()));
@@ -263,6 +267,8 @@ pub async fn open_enhanced_commissioning_window(
 }
 
 pub async fn revoke_enhanced_commissioning(State(state): State<AppState>) -> Result<Json<CommissioningWindowResponse>, ApiError> {
+    #[cfg(not(feature = "matter"))]
+    let _ = &state;
     #[cfg(feature = "matter")]
     if let Some(admin) = state.matter_admin.read().await.clone() {
         admin.revoke_commissioning().await.map_err(ApiError::Unavailable)?;
@@ -272,6 +278,8 @@ pub async fn revoke_enhanced_commissioning(State(state): State<AppState>) -> Res
 }
 
 pub async fn remove_fabric(State(state): State<AppState>, Path(fabric_index): Path<u8>) -> Result<Json<MatterFabricsResponse>, ApiError> {
+    #[cfg(not(feature = "matter"))]
+    let _ = (&state, fabric_index);
     #[cfg(feature = "matter")]
     if let Some(admin) = state.matter_admin.read().await.clone() {
         admin.remove_fabric(fabric_index).await.map_err(ApiError::Unavailable)?;
@@ -284,11 +292,17 @@ pub async fn remove_fabric(State(state): State<AppState>, Path(fabric_index): Pa
     Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
 }
 
+fn valid_fabric_reset_confirmation(value: &str) -> bool {
+    value == "RESET_ALL_FABRICS"
+}
+
 #[derive(Debug, Deserialize)]
 pub struct MatterFabricResetRequest { pub confirmation: String }
 
 pub async fn reset_all_fabrics(State(state): State<AppState>, Json(request): Json<MatterFabricResetRequest>) -> Result<Json<serde_json::Value>, ApiError> {
-    if request.confirmation != "RESET_ALL_FABRICS" {
+    #[cfg(not(feature = "matter"))]
+    let _ = &state;
+    if !valid_fabric_reset_confirmation(&request.confirmation) {
         return Err(ApiError::BadRequest("Explicit confirmation RESET_ALL_FABRICS is required".into()));
     }
     #[cfg(feature = "matter")]
@@ -297,6 +311,19 @@ pub async fn reset_all_fabrics(State(state): State<AppState>, Json(request): Jso
         return Ok(Json(serde_json::json!({"success": true, "message": "All external Matter Fabrics were removed; WallVision was recommissioned as the local administrator."})));
     }
     Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
+}
+
+#[cfg(test)]
+mod reset_confirmation_tests {
+    use super::valid_fabric_reset_confirmation;
+
+    #[test]
+    fn reset_requires_the_exact_confirmation_phrase() {
+        assert!(valid_fabric_reset_confirmation("RESET_ALL_FABRICS"));
+        assert!(!valid_fabric_reset_confirmation("reset_all_fabrics"));
+        assert!(!valid_fabric_reset_confirmation("RESET_ALL_FABRICS "));
+        assert!(!valid_fabric_reset_confirmation("yes"));
+    }
 }
 
 #[cfg(all(test, feature = "matter"))]

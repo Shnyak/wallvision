@@ -69,6 +69,8 @@ jobs:
         run: cargo check --locked --features matter
       - name: Compile Matter-enabled unit tests
         run: cargo test --locked --features matter --no-run
+      - name: Run Matter-enabled unit tests serially
+        run: cargo test --locked --features matter --lib -- --test-threads=1
       - name: Run unit tests serially (they share process-wide singleton state)
         run: cargo test --locked -- --test-threads=1
       - name: Run native-pipeline unit tests serially

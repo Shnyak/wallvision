@@ -1082,16 +1082,18 @@ def add_forwarding(request):
     changed = state["ip_forward_changed"]
     guard_created = state.get("guard_created", False)
     guard_active = forwarding_guard_enabled(state)
+    bridge_state = None
+    if CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        bridge_state = load_active_camera_bridge()
+    elif camera_bridge_reserved_interfaces():
+        raise BrokerError("Camera Bridge activation is pending; wait for confirmation or rollback before adding port forwarding")
     if not state["rules"]:
-        if CAMERA_BRIDGE_ACTIVE_PATH.exists():
-            bridge_state = load_active_camera_bridge()
+        if bridge_state:
             original = bridge_state["original_ip_forward"]
             changed = original == "0"
             guard_active = changed or bridge_state["original_guard_present"]
             guard_created = changed and not bridge_state["original_guard_present"]
         else:
-            if camera_bridge_reserved_interfaces():
-                raise BrokerError("Camera Bridge activation is pending; wait for confirmation or rollback before adding port forwarding")
             original = current_ip_forward()
             changed = original == "0"
             guard_present = nft_chain_exists("forward_guard")
@@ -1099,6 +1101,14 @@ def add_forwarding(request):
             # delete a guard that pre-dated WallVision's forwarding features.
             guard_created = changed and not guard_present
             guard_active = changed or guard_present
+    elif bridge_state:
+        bridge_guard_active = (
+            bridge_state["original_ip_forward"] == "0"
+            or bridge_state["original_guard_present"]
+        )
+        guard_active = guard_active or bridge_guard_active
+        if bridge_state["original_ip_forward"] == "0" and not bridge_state["original_guard_present"]:
+            guard_created = True
     rule_id = uuid.uuid4().hex
     token = secrets.token_urlsafe(32)
     rule = {
@@ -1120,6 +1130,11 @@ def add_forwarding(request):
         start_forwarding_timer(rule_id)
         guard_forwarding = forwarding_guard_enabled(state)
         ensure_nft_chains(guard_forwarding)
+        if guard_forwarding:
+            for existing_rule in original_rules:
+                guard_tag = forwarding_comment(existing_rule["id"]) + ":guard"
+                if not nft_rule_handle("forward_guard", guard_tag):
+                    add_nft_guard_rule(existing_rule)
         add_nft_prerouting_rule(rule)
         prerouting_added = True
         add_nft_forward_rule(rule, guard_forwarding)

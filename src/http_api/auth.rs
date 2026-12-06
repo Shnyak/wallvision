@@ -370,6 +370,7 @@ pub async fn logout(headers: HeaderMap) -> Response {
 
 fn camera_write_route(method: &Method, path: &str) -> bool {
     (method == &Method::POST && path == "/api/cameras")
+        || (method == &Method::PUT && path == "/api/matter/settings")
         || ((method == &Method::PUT || method == &Method::DELETE)
             && path
                 .strip_prefix("/api/cameras/")

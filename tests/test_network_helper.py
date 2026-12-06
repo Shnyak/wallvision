@@ -155,6 +155,25 @@ class NetworkBrokerTests(unittest.TestCase):
                     helper.ensure_interface_not_camera_bridge_reserved(interface)
             helper.ensure_interface_not_camera_bridge_reserved("wlan0")
 
+    def test_camera_bridge_refuses_adapters_with_pending_network_profile_transactions(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
+             patch.object(helper, "validate_camera_bridge", return_value={"configuration": config}), \
+             patch.object(helper, "pending_network_profile_interfaces", return_value={"wlan1"}), \
+             patch.object(helper, "camera_bridge_snapshot") as snapshot:
+            with self.assertRaisesRegex(helper.BrokerError, "unconfirmed NetworkManager profile"):
+                helper.apply_camera_bridge({
+                    "op": "apply_camera_bridge", **{
+                        key: value for key, value in config.items()
+                    },
+                })
+            snapshot.assert_not_called()
+
     def test_camera_bridge_apply_persists_token_digest_and_starts_rollback_before_mutation(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",

@@ -176,6 +176,76 @@ def masquerade_plan(config):
     ]
 
 
+
+def activation_plan(config):
+    """Return ordered, narrowly scoped host commands for bridge activation.
+
+    The privileged broker must execute this only inside a persisted timed
+    transaction after rechecking interface MACs and reserving the policy
+    table/rule priority. No command flushes an interface or global firewall.
+    """
+    config = validate_bridge_request(config)
+    camera_if = config["camera_interface"]
+    uplink_if = config["uplink_interface"]
+    camera_cidr = config["camera_cidr"]
+    camera_address = config["camera_address"] + "/" + str(
+        ipaddress.ip_network(camera_cidr).prefixlen
+    )
+    table = str(config["table"])
+    priority = str(config["rule_priority"])
+    return [
+        ["/usr/sbin/ip", "link", "set", "dev", camera_if, "up"],
+        ["/usr/sbin/ip", "addr", "replace", camera_address, "dev", camera_if],
+        ["/usr/sbin/ip", "-4", "route", "replace", camera_cidr, "dev", camera_if,
+         "src", config["camera_address"], "table", table],
+        ["/usr/sbin/ip", "-4", "route", "replace", "default", "via",
+         config["uplink_gateway"], "dev", uplink_if, "table", table],
+        ["/usr/sbin/ip", "-4", "rule", "add", "priority", priority,
+         "from", camera_cidr, "table", table],
+        ["/usr/sbin/nft", "add", "chain", "ip", "wallvision", "camera_forward",
+         "{", "type", "filter", "hook", "forward", "priority", "-5", ";", "policy",
+         "accept", ";", "}"],
+        ["/usr/sbin/nft", "add", "rule", "ip", "wallvision", "camera_forward",
+         "iifname", camera_if, "oifname", uplink_if, "ip", "saddr", camera_cidr,
+         "accept", "comment", "wallvision:camera-bridge:forward"],
+        ["/usr/sbin/nft", "add", "rule", "ip", "wallvision", "camera_forward",
+         "iifname", uplink_if, "oifname", camera_if, "ip", "daddr", camera_cidr,
+         "ct", "state", "established,related", "accept",
+         "comment", "wallvision:camera-bridge:return"],
+        ["/usr/sbin/nft", "add", "chain", "ip", "wallvision", "camera_postrouting",
+         "{", "type", "nat", "hook", "postrouting", "priority", "srcnat", ";",
+         "policy", "accept", ";", "}"],
+        ["/usr/sbin/nft", "add", "rule", "ip", "wallvision", "camera_postrouting",
+         "oifname", uplink_if, "ip", "saddr", camera_cidr, "masquerade",
+         "comment", "wallvision:camera-bridge:masquerade"],
+    ]
+
+
+def rollback_plan(config):
+    """Return inverse operations, scoped to resources owned by Camera Bridge."""
+    config = validate_bridge_request(config)
+    camera_if = config["camera_interface"]
+    camera_address = config["camera_address"] + "/" + str(
+        ipaddress.ip_network(config["camera_cidr"]).prefixlen
+    )
+    return [
+        ["/usr/sbin/nft", "delete", "rule", "ip", "wallvision", "camera_postrouting",
+         "comment", "wallvision:camera-bridge:masquerade"],
+        ["/usr/sbin/nft", "delete", "rule", "ip", "wallvision", "camera_forward",
+         "comment", "wallvision:camera-bridge:return"],
+        ["/usr/sbin/nft", "delete", "rule", "ip", "wallvision", "camera_forward",
+         "comment", "wallvision:camera-bridge:forward"],
+        ["/usr/sbin/nft", "delete", "chain", "ip", "wallvision", "camera_postrouting"],
+        ["/usr/sbin/nft", "delete", "chain", "ip", "wallvision", "camera_forward"],
+        ["/usr/sbin/ip", "-4", "rule", "del", "priority", str(config["rule_priority"]),
+         "from", config["camera_cidr"], "table", str(config["table"])],
+        ["/usr/sbin/ip", "-4", "route", "del", "default", "table", str(config["table"])],
+        ["/usr/sbin/ip", "-4", "route", "del", config["camera_cidr"],
+         "table", str(config["table"])],
+        ["/usr/sbin/ip", "addr", "del", camera_address, "dev", camera_if],
+    ]
+
+
 def interfaces_are_distinct_and_bound(config, camera_device, uplink_device):
     """Fail closed if runtime names or MACs no longer match the saved intent."""
     config = validate_bridge_request(config)

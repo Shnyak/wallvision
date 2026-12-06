@@ -307,7 +307,9 @@ class NetworkBrokerTests(unittest.TestCase):
 
     def test_nat_rollback_timer_cli_dispatches_rule_id(self):
         rule_id = "7" * 32
-        with patch.object(helper.os, "geteuid", return_value=0), \
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "STATE_DIR", Path(temporary)), \
+             patch.object(helper.os, "geteuid", return_value=0), \
              patch.object(helper.sys, "argv", ["network-helper.py", "--rollback-forwarding", rule_id]), \
              patch.object(helper, "rollback_forwarding") as rollback:
             self.assertEqual(helper.main(), 0)

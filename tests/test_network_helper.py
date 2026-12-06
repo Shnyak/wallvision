@@ -615,10 +615,10 @@ class NetworkBrokerTests(unittest.TestCase):
             with (
                 patch.object(helper, "CAMERA_DHCP_CONFIG_PATH", config_path),
                 patch.object(helper, "CAMERA_DHCP_UNIT_PATH", unit_path),
+                patch.object(helper, "camera_dhcp_file_contents", return_value=("dhcp config\\n", "unit contents\\n")),
             ):
-                config_text, unit_text = helper.camera_dhcp_file_contents(config)
-                config_path.write_text(config_text, encoding="utf-8")
-                unit_path.write_text(unit_text, encoding="utf-8")
+                config_path.write_text("dhcp config\\n", encoding="utf-8")
+                unit_path.write_text("unit contents\\n", encoding="utf-8")
                 with patch.object(helper, "run_exec") as run:
                     result = helper.stop_camera_dhcp_service(config)
         self.assertFalse(result["camera_dhcp_active"])

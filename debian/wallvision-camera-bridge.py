@@ -297,7 +297,7 @@ def rollback_plan(config):
     ]
 
 
-def build_transaction_state(config, transaction_id, token_sha256, original_link_up, original_addresses, original_ip_forward, original_guard_present=False, camera_forward_created=False, camera_postrouting_created=False):
+def build_transaction_state(config, transaction_id, token_sha256, original_link_up, original_addresses, original_ip_forward, original_guard_present=False, camera_forward_created=False, camera_postrouting_created=False, original_connection_uuid="", original_nm_managed=False, camera_nm_unmanaged_config_created=False):
     """Build the durable, secret-free state for a pending bridge activation."""
     config = validate_bridge_request(config)
     if not isinstance(transaction_id, str) or not re.fullmatch(r"[0-9a-f]{32}", transaction_id):
@@ -322,6 +322,15 @@ def build_transaction_state(config, transaction_id, token_sha256, original_link_
         raise BridgeConfigError("invalid original forwarding guard state")
     if not isinstance(camera_forward_created, bool) or not isinstance(camera_postrouting_created, bool):
         raise BridgeConfigError("invalid camera firewall ownership state")
+    if original_connection_uuid and (
+        not isinstance(original_connection_uuid, str)
+        or not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", original_connection_uuid)
+    ):
+        raise BridgeConfigError("invalid original NetworkManager connection UUID")
+    if not isinstance(original_nm_managed, bool) or not isinstance(camera_nm_unmanaged_config_created, bool):
+        raise BridgeConfigError("invalid NetworkManager ownership state")
+    if original_nm_managed and not original_connection_uuid:
+        raise BridgeConfigError("managed camera interface must have an active connection profile")
     return {
         "id": transaction_id, "kind": "camera_bridge", "status": "preparing",
         "config": config, "token_sha256": token_sha256,
@@ -331,6 +340,9 @@ def build_transaction_state(config, transaction_id, token_sha256, original_link_
         "original_guard_present": original_guard_present,
         "camera_forward_created": camera_forward_created,
         "camera_postrouting_created": camera_postrouting_created,
+        "original_connection_uuid": original_connection_uuid,
+        "original_nm_managed": original_nm_managed,
+        "camera_nm_unmanaged_config_created": camera_nm_unmanaged_config_created,
         "created_at": None,
     }
 
@@ -351,6 +363,8 @@ def validate_transaction_state(state, transaction_id):
         state["original_link_up"], state["original_addresses"],
         state["original_ip_forward"], state["original_guard_present"],
         state["camera_forward_created"], state["camera_postrouting_created"],
+        state.get("original_connection_uuid", ""), state.get("original_nm_managed", False),
+        state.get("camera_nm_unmanaged_config_created", False),
     )
     return {**rebuilt, "status": state["status"], "created_at": state.get("created_at")}
 

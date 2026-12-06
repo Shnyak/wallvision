@@ -87,6 +87,8 @@ class DebianIdentityTests(unittest.TestCase):
         helper = self.read("debian/wallvision-network-helper.py")
         restore = self.read("debian/wallvision-network-restore.service")
         postinst = self.read("debian/postinst")
+        control = self.read("debian/control")
+        self.assertIn("nftables", control.split("Recommends:", 1)[1].splitlines()[0])
         self.assertIn("network-helper.py", rules)
         self.assertIn("SO_PEERCRED", helper)
         self.assertIn("ReadWritePaths=/etc/NetworkManager/system-connections", service)

@@ -1141,7 +1141,10 @@ defaults:
         assert!(cfg.matter.enabled);
         assert_eq!(cfg.matter.network_interface.as_deref(), Some("wlan0"));
 
-        let invalid = valid.replace("network_interface: wlan0", "network_interface: interface-name-too-long");
+        let invalid = valid.replace(
+            "network_interface: wlan0",
+            "network_interface: interface-name-too-long",
+        );
         assert!(Config::from_yaml(&invalid).is_err());
     }
 

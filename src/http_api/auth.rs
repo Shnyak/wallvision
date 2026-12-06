@@ -411,6 +411,7 @@ fn privileged_write_route(method: &Method, path: &str) -> bool {
                 || single_path_segment(path, "/api/network/profiles/")
                 || single_path_segment(path, "/api/network/forwarding/")
                 || single_path_segment(path, "/api/panels/")
+                || single_path_segment(path, "/api/cameras/")
                 || path == "/api/network/camera-bridge"))
         || (method == &Method::PUT
             && (single_path_segment(path, "/api/cameras/")

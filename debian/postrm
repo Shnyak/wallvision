@@ -5,7 +5,10 @@ WV_USER=wallvision
 
 case "$1" in
 purge)
+    # Purge all package-owned and runtime-created credentials as well as
+    # device-local secret material. A normal remove deliberately preserves them.
     rm -f /etc/wallvision/wallvision.yaml
+    rm -f /etc/wallvision/auth.json /etc/wallvision/restart.env
     rmdir /etc/wallvision 2>/dev/null || true
     rm -rf /var/lib/wallvision
     if command -v deluser >/dev/null 2>&1; then

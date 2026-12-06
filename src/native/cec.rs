@@ -30,7 +30,7 @@
 //! not it pauses off screen.
 
 use super::ffi::*;
-use rustix::event::{poll, PollFd, PollFlags};
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use rustix::ioctl::{self, opcode, Getter, Setter, Updater};
 use std::fs::File;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -269,9 +269,11 @@ impl Bus {
         let addr = unsafe { ioctl::ioctl(&self.adapter, PhysAddr::new()) }
             .unwrap_or(CEC_PHYS_ADDR_INVALID as u16);
         self.address_changed(addr);
+        let poll_timeout = Timespec::try_from(Duration::from_millis(100))
+            .expect("100ms is a valid rustix poll timeout");
         loop {
             let mut fds = [PollFd::new(&self.adapter, PollFlags::IN | PollFlags::PRI)];
-            if let Err(e) = poll(&mut fds, Some(Duration::from_millis(100))) {
+            if let Err(e) = poll(&mut fds, Some(&poll_timeout)) {
                 eprintln!("{}: CEC: {e}; no longer watching", self.name);
                 self.set(true, "");
                 return;

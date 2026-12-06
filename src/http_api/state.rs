@@ -216,6 +216,11 @@ impl AppState {
 
         let panels = Arc::new(RwLock::new(cfg.panels.clone()));
         let active_panel = Arc::new(RwLock::new(cfg.initial_panel()));
+        let matter_status = Arc::new(RwLock::new(if cfg!(feature = "matter") {
+            "disabled".to_string()
+        } else {
+            "unavailable".to_string()
+        }));
 
         let manager = Arc::new(PanelManager::new_with_feed_management(
             cfg.panels.clone(),

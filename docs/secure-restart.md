@@ -10,12 +10,30 @@ It receives only the supplementary `video` and `render` groups and the
 specific systemd capability required for reboot. It does not run as root and
 has no general sudo or polkit grant.
 
-Every `/api/*` route requires either a valid Web Manager session or the
-installation Bearer token. The browser uses a master password and a 12-hour
-HttpOnly, SameSite session cookie. Home Assistant and local command-line
-clients can use the installation token. Keep port 8080 on a trusted LAN or
-behind a correctly configured TLS reverse proxy; the default HTTP listener is
-not encrypted.
+The API deliberately separates public local operation from protected
+configuration:
+
+- The static Manager shell, authentication status/login/logout, read-only
+  inventory/status, discovery, and live playback/display controls are available
+  without a master-password session. Camera RTSP credentials are masked in
+  camera API responses. Treat these endpoints and their metadata as visible to
+  clients on the trusted LAN.
+- Configuration and system mutations require either a valid Web Manager
+  session or the installation Bearer token. This includes camera and panel
+  CRUD/reordering, display settings, Matter administration, NetworkManager
+  profiles, Camera Bridge and forwarding changes, reload/restart, and update
+  installation.
+- Initial master-password setup is one-time and requires the installation
+  Bearer token. Login and logout are public authentication endpoints; state
+  changing requests with an Origin header are rejected unless the Origin host
+  matches the request Host.
+- The browser uses a 12-hour HttpOnly, SameSite=Strict session cookie. It
+  retries a protected action once after prompting for the master password when
+  the session has expired. Home Assistant and local command-line clients can
+  use the installation token for protected operations.
+
+Keep port 8080 on a trusted LAN or behind a correctly configured TLS reverse
+proxy; the default HTTP listener is not encrypted.
 
 An administrator can read the initial token locally:
 

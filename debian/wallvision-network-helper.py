@@ -4,6 +4,7 @@
 The HTTP daemon connects through a systemd socket. Every request is bounded,
 strictly typed, and authorized with SO_PEERCRED; no shell or secret argv.
 """
+import contextlib
 import fcntl
 import hashlib
 import hmac
@@ -972,7 +973,45 @@ def remove_all_forwarding():
     return {"removed": removed}
 
 
+@contextlib.contextmanager
+def forwarding_state_lock():
+    """Serialize NAT state changes against confirmation and rollback timers."""
+    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_path = STATE_DIR / "forwarding.lock"
+    with lock_path.open("a", encoding="ascii") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(stream, fcntl.LOCK_UN)
+
+
 def dispatch(request):
+    operation = request.get("op")
+    if operation in {
+        "add_forwarding", "confirm_forwarding", "delete_forwarding",
+        "list_forwarding",
+    }:
+        with forwarding_state_lock():
+            return dispatch_forwarding(request)
+    return dispatch_non_forwarding(request)
+
+
+def dispatch_forwarding(request):
+    operation = request.get("op")
+    if operation == "add_forwarding":
+        return add_forwarding(request)
+    if operation == "list_forwarding":
+        validate_keys(request, ("op",))
+        return list_forwarding()
+    if operation == "delete_forwarding":
+        return delete_forwarding(request)
+    if operation == "confirm_forwarding":
+        return confirm_forwarding(request)
+    raise BrokerError("unsupported forwarding operation")
+
+
+def dispatch_non_forwarding(request):
     operation = request.get("op")
     if operation == "apply_profile":
         return apply_profile(request)
@@ -1027,13 +1066,16 @@ def main():
         rollback_transaction(sys.argv[2])
         return 0
     if sys.argv[1:] == ["--restore-network-state"]:
-        restore_network_state()
+        with forwarding_state_lock():
+            restore_network_state()
         return 0
     if sys.argv[1:] == ["--remove-network-state"]:
-        remove_all_network_state()
+        with forwarding_state_lock():
+            remove_all_network_state()
         return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--rollback-forwarding":
-        rollback_forwarding(sys.argv[2])
+        with forwarding_state_lock():
+            rollback_forwarding(sys.argv[2])
         return 0
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=os.dup(3))
     connection, _address = server.accept()

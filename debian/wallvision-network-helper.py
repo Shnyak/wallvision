@@ -1214,6 +1214,20 @@ def load_active_camera_bridge():
         raise BrokerError("confirmed camera bridge state is unavailable or invalid") from error
 
 
+def camera_bridge_status():
+    if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        return {"active": False}
+    state = load_active_camera_bridge()
+    config = state["config"]
+    return {
+        "active": True,
+        "camera_interface": config["camera_interface"],
+        "uplink_interface": config["uplink_interface"],
+        "camera_cidr": config["camera_cidr"],
+        "camera_address": config["camera_address"],
+    }
+
+
 def restore_active_camera_bridge():
     if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
         return {"camera_bridge_restored": False}
@@ -1367,7 +1381,7 @@ def dispatch(request):
     if operation in {
         "add_forwarding", "confirm_forwarding", "delete_forwarding",
         "list_forwarding", "apply_camera_bridge", "confirm_camera_bridge",
-        "rollback_camera_bridge", "deactivate_camera_bridge",
+        "rollback_camera_bridge", "deactivate_camera_bridge", "camera_bridge_status",
     }:
         with forwarding_state_lock():
             return dispatch_forwarding(request) if operation in {
@@ -1578,6 +1592,8 @@ def apply_camera_bridge(request):
                             "uplink_gateway", "uplink_dns"),
                   ("camera_cidr", "camera_address", "pool_start", "pool_end",
                    "lease", "occupied_networks", "rule_priority", "table"))
+    if CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        raise BrokerError("camera bridge is already active; deactivate it before applying a new configuration")
     intent = {key: value for key, value in request.items() if key != "op"}
     preflight = validate_camera_bridge({"op": "validate_camera_bridge", **intent})
     config = preflight["configuration"]
@@ -1680,6 +1696,9 @@ def confirm_camera_bridge(request):
 
 def dispatch_non_forwarding(request):
     operation = request.get("op")
+    if operation == "camera_bridge_status":
+        validate_keys(request, ("op",))
+        return camera_bridge_status()
     if operation == "validate_camera_bridge":
         return validate_camera_bridge(request)
     if operation == "apply_camera_bridge":

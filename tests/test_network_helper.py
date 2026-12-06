@@ -603,6 +603,28 @@ class NetworkBrokerTests(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertIn([helper.SYSTEMCTL, "start", helper.CAMERA_DHCP_UNIT], commands)
         self.assertFalse(any(command[1:2] == ["enable"] for command in commands))
+    def test_camera_bridge_status_exposes_only_confirmed_configuration(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "active.json"):
+            self.assertEqual(helper.dispatch_non_forwarding({"op": "camera_bridge_status"}), {"active": False})
+            state = helper.camera_bridge.build_transaction_state(
+                config, "a" * 32, hashlib.sha256(b"never-return-this-token").hexdigest(),
+                False, [], "0", False,
+            )
+            state["status"] = "active"
+            helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
+            status = helper.dispatch_non_forwarding({"op": "camera_bridge_status"})
+        self.assertTrue(status["active"])
+        self.assertEqual(status["camera_interface"], "eth0")
+        self.assertEqual(status["uplink_interface"], "wlan1")
+        self.assertNotIn("token", status)
+        self.assertNotIn("token_sha256", status)
+
     def test_deactivate_refuses_when_camera_bridge_adapter_mac_changed(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",

@@ -599,7 +599,25 @@
         '</article>';
     }).join("") || '<p class="muted">NetworkManager не обнаружил сетевых интерфейсов.</p>';
     if (!wifiDevices.length) $("wifi-networks").innerHTML = '<p class="muted">Wi-Fi адаптеры не обнаружены.</p>';
+    await refreshCameraBridgeStatus();
   };
+  var refreshCameraBridgeStatus = async function () {
+    try {
+      var status = await api("/api/network/camera-bridge");
+      var active = !!status.active;
+      $("bridge-deactivate").hidden = !active;
+      $("bridge-apply").disabled = active || !cameraBridgeValidated;
+      if (active) {
+        $("bridge-result").textContent = "Camera Bridge подтверждён: камера " + status.camera_interface +
+          " · uplink " + status.uplink_interface + " · " + status.camera_cidr + ".";
+      }
+      return status;
+    } catch (error) {
+      $("bridge-deactivate").hidden = true;
+      return { active: false, error: error.message || String(error) };
+    }
+  };
+
   var openNetworkConfig = function (device, ssid, security) {
     if (!device) return;
     $("network-config-form").reset();
@@ -1640,7 +1658,7 @@
       });
       cameraBridgeTransaction = null;
       $("bridge-transaction").hidden = true;
-      $("bridge-deactivate").hidden = false;
+      await refreshCameraBridgeStatus();
       $("bridge-result").textContent = "Camera Bridge подтверждён и будет восстановлен после перезагрузки.";
       toast("Camera Bridge сохранён.");
     } catch (error) {
@@ -1667,19 +1685,25 @@
     $("bridge-deactivate").disabled = true;
     try {
       await api("/api/network/camera-bridge", { method: "DELETE" });
-      $("bridge-deactivate").hidden = true;
+      cameraBridgeValidated = false;
+      cameraBridgeRequest = null;
+      $("bridge-apply").disabled = true;
+      await refreshCameraBridgeStatus();
       $("bridge-result").textContent = "Camera Bridge отключён. Исходное состояние сети восстановлено.";
       toast("Camera Bridge отключён.");
     } catch (error) {
       $("bridge-result").textContent = "Не удалось отключить мост: " + (error.message || String(error));
     } finally { $("bridge-deactivate").disabled = false; }
   });
-  $("bridge-camera-interface").addEventListener("change", function () {
-    cameraBridgeValidated = false; $("bridge-apply").disabled = true; updateBridgeInterfaceFields();
-  });
-  $("bridge-uplink-interface").addEventListener("change", function () {
-    cameraBridgeValidated = false; $("bridge-apply").disabled = true; updateBridgeInterfaceFields();
-  });
+  var invalidateCameraBridgeValidation = function () {
+    cameraBridgeValidated = false;
+    cameraBridgeRequest = null;
+    $("bridge-apply").disabled = true;
+  };
+  $("camera-bridge-form").addEventListener("input", invalidateCameraBridgeValidation);
+  $("camera-bridge-form").addEventListener("change", invalidateCameraBridgeValidation);
+  $("bridge-camera-interface").addEventListener("change", updateBridgeInterfaceFields);
+  $("bridge-uplink-interface").addEventListener("change", updateBridgeInterfaceFields);
   $("bridge-uplink-gateway").addEventListener("input", function () {
     $("bridge-uplink-gateway").dataset.userEdited = "true";
   });

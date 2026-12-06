@@ -218,7 +218,7 @@
 
         <section class="panel" id="camera-bridge">
           <h2>Камера как отдельная сеть (Camera Bridge)</h2>
-          <p class="muted">Предварительная проверка конфигурации без изменения сети. Камера подключается к Ethernet-порту Raspberry Pi, выбранный uplink обеспечивает выход в основную сеть. Интерфейсы и MAC-адреса задаются явно; встроенный Wi-Fi не выбирается автоматически. Активация пока отключена.</p>
+          <p class="muted">Камера подключается к Ethernet-порту Raspberry Pi, выбранный uplink обеспечивает выход в основную сеть. Перед активацией выполняется проверка конфигурации; изменения применяются временно с автоматическим откатом через 90 секунд, если их не подтвердить.</p>
           <form id="camera-bridge-form" class="form-grid">
             <label>Интерфейс камеры (Ethernet)<select id="bridge-camera-interface" required><option value="">Выберите Ethernet</option></select></label>
             <label>MAC камеры-интерфейса<input id="bridge-camera-mac" readonly required></label>

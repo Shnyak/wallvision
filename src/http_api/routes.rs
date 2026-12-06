@@ -80,7 +80,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/network/camera-bridge",
-            axum::routing::delete(network::deactivate_camera_bridge),
+            get(network::camera_bridge_status).delete(network::deactivate_camera_bridge),
         )
         .route("/api/network/confirm", post(network::confirm_profile))
         .route("/api/network/rollback", post(network::rollback_profile))

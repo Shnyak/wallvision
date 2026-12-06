@@ -58,7 +58,7 @@ class NetworkBrokerTests(unittest.TestCase):
             if command[1:5] == ["-4", "route", "show", "table"]:
                 return ""
             raise AssertionError("unexpected command: " + repr(command))
-        with patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
+        with patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \
              patch.object(helper, "run_exec", side_effect=fake_run) as run:
             result = helper.validate_camera_bridge(self.camera_bridge_request())
         self.assertTrue(result["validated"])
@@ -90,7 +90,7 @@ class NetworkBrokerTests(unittest.TestCase):
             if command[1:5] == ["-4", "route", "show", "table"]:
                 return ""
             raise AssertionError("unexpected command: " + repr(command))
-        with patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
+        with patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \
              patch.object(helper, "run_exec", side_effect=fake_run):
             with self.assertRaisesRegex(helper.BrokerError, "priority is already occupied"):
                 helper.validate_camera_bridge(self.camera_bridge_request())

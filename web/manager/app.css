@@ -37,3 +37,5 @@ details label{margin-top:8px}
 .checkbox-row input{width:auto}
 .button-row{display:flex;gap:10px;flex-wrap:wrap}
 .error-pill{border-color:var(--danger);color:var(--danger)}
+
+.matter-qr-image{display:block;width:min(100%,280px);height:auto;padding:12px;background:#fff;border:1px solid var(--line);border-radius:10px;image-rendering:pixelated}

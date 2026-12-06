@@ -1,5 +1,4 @@
 name: matter-controller-lock-bootstrap
-
 on:
   push:
     branches:
@@ -7,10 +6,8 @@ on:
     paths:
       - Cargo.toml
       - .github/workflows/matter-controller-lock-bootstrap.yml
-
 permissions:
-  contents: read
-
+  contents: write
 jobs:
   resolve-and-compile:
     runs-on: ubuntu-latest
@@ -19,9 +16,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Resolve lockfile and compile optional Matter controller
         run: cargo check --features matter --lib
-      - uses: actions/upload-artifact@v4
-        with:
-          name: matter-controller-lockfile
-          path: Cargo.lock
-          if-no-files-found: error
-          retention-days: 1
+      - name: Commit resolved lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Cargo.lock is already up to date"
+          else
+            git commit -m "build(matter): lock controller dependency graph"
+            git push
+          fi

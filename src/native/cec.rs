@@ -331,7 +331,8 @@ impl Bus {
                                 self.claimed = false;
                                 Ok(())
                             } else {
-                                Err("could not transmit the HDMI-CEC Inactive Source command".into())
+                                Err("could not transmit the HDMI-CEC Inactive Source command"
+                                    .into())
                             }
                         }
                         Some(_) => {

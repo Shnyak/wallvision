@@ -24,7 +24,9 @@ use tokio::{
 
 use crate::http_api::{
     errors::ApiError,
-    handlers::discovery::{interface_ipv4_address, parse_cidr, valid_discovery_interface, Ipv4Cidr},
+    handlers::discovery::{
+        interface_ipv4_address, parse_cidr, valid_discovery_interface, Ipv4Cidr,
+    },
 };
 
 static RTSP_SCAN_SEMAPHORE: Semaphore = Semaphore::const_new(1);
@@ -76,10 +78,13 @@ pub struct RtspDiscoveryResponse {
 pub async fn discover_rtsp_devices(
     Json(request): Json<RtspDiscoveryRequest>,
 ) -> Result<Json<RtspDiscoveryResponse>, ApiError> {
-    let _permit = RTSP_SCAN_SEMAPHORE.try_acquire()
+    let _permit = RTSP_SCAN_SEMAPHORE
+        .try_acquire()
         .map_err(|_| ApiError::Unavailable("RTSP discovery is already running".into()))?;
     if request.additional_cidrs.len() > 16 {
-        return Err(ApiError::bad_request("at most 16 additional CIDR ranges are allowed"));
+        return Err(ApiError::bad_request(
+            "at most 16 additional CIDR ranges are allowed",
+        ));
     }
 
     let selected_interface = match request.interface.as_deref() {
@@ -106,11 +111,15 @@ pub async fn discover_rtsp_devices(
         cidrs.push(subnet);
     }
     for cidr in &request.additional_cidrs {
-        if cidr.len() > 64 { return Err(ApiError::bad_request("additional CIDR entry is too long")); }
+        if cidr.len() > 64 {
+            return Err(ApiError::bad_request("additional CIDR entry is too long"));
+        }
         cidrs.push(parse_cidr(cidr).map_err(ApiError::bad_request)?);
     }
     if cidrs.is_empty() {
-        return Err(ApiError::bad_request("select a network interface or enter at least one IPv4 CIDR range"));
+        return Err(ApiError::bad_request(
+            "select a network interface or enter at least one IPv4 CIDR range",
+        ));
     }
 
     let mut hosts = HashSet::new();
@@ -124,16 +133,28 @@ pub async fn discover_rtsp_devices(
             if Some(host) != local_address {
                 hosts.insert(host);
                 if hosts.len() > MAX_SCAN_HOSTS {
-                    return Err(ApiError::bad_request("RTSP scan is limited to 4096 IPv4 hosts"));
+                    return Err(ApiError::bad_request(
+                        "RTSP scan is limited to 4096 IPv4 hosts",
+                    ));
                 }
             }
         }
     }
-    if hosts.is_empty() { return Err(ApiError::bad_request("the selected scan ranges contain no remote hosts")); }
+    if hosts.is_empty() {
+        return Err(ApiError::bad_request(
+            "the selected scan ranges contain no remote hosts",
+        ));
+    }
 
-    let mut ports = if request.ports.is_empty() { DEFAULT_PORTS.to_vec() } else { request.ports.clone() };
+    let mut ports = if request.ports.is_empty() {
+        DEFAULT_PORTS.to_vec()
+    } else {
+        request.ports.clone()
+    };
     if ports.len() > MAX_SCAN_PORTS || ports.contains(&0) {
-        return Err(ApiError::bad_request("RTSP scan accepts 1-8 valid TCP ports"));
+        return Err(ApiError::bad_request(
+            "RTSP scan accepts 1-8 valid TCP ports",
+        ));
     }
     ports.sort_unstable();
     ports.dedup();
@@ -160,7 +181,10 @@ pub async fn discover_rtsp_devices(
     devices.sort_by(|left, right| left.host.cmp(&right.host).then(left.port.cmp(&right.port)));
 
     Ok(Json(RtspDiscoveryResponse {
-        devices, scanned_hosts, scanned_ports, scanned_targets,
+        devices,
+        scanned_hosts,
+        scanned_ports,
+        scanned_targets,
         elapsed_ms: started.elapsed().as_millis() as u64,
     }))
 }
@@ -174,25 +198,36 @@ async fn default_route_interface() -> Result<String, ApiError> {
     )
     .await
     .map_err(|_| ApiError::Unavailable("timed out while reading the default IPv4 route".into()))?
-    .map_err(|error| ApiError::Unavailable(format!("could not read the default IPv4 route: {error}")))?;
+    .map_err(|error| {
+        ApiError::Unavailable(format!("could not read the default IPv4 route: {error}"))
+    })?;
     if !output.status.success() {
-        return Err(ApiError::Unavailable("ip route could not determine the default IPv4 interface".into()));
+        return Err(ApiError::Unavailable(
+            "ip route could not determine the default IPv4 interface".into(),
+        ));
     }
     let routes = String::from_utf8_lossy(&output.stdout);
     parse_default_route_interface(&routes)
         .filter(|interface| valid_discovery_interface(interface))
         .map(str::to_string)
-        .ok_or_else(|| ApiError::Unavailable(
-            "could not determine the default IPv4 interface; select one or enter a CIDR range".into(),
-        ))
+        .ok_or_else(|| {
+            ApiError::Unavailable(
+                "could not determine the default IPv4 interface; select one or enter a CIDR range"
+                    .into(),
+            )
+        })
 }
 
 fn parse_default_route_interface(routes: &str) -> Option<&str> {
     routes.lines().find_map(|line| {
         let mut words = line.split_whitespace();
-        if words.next()? != "default" { return None; }
+        if words.next()? != "default" {
+            return None;
+        }
         while let Some(word) = words.next() {
-            if word == "dev" { return words.next(); }
+            if word == "dev" {
+                return words.next();
+            }
         }
         None
     })
@@ -201,8 +236,16 @@ fn parse_default_route_interface(routes: &str) -> Option<&str> {
 fn cidr_is_local(cidr: Ipv4Cidr) -> bool {
     let size = 1u64 << (32 - cidr.prefix);
     let network = u64::from(cidr.network);
-    let first = if cidr.prefix <= 30 { network + 1 } else { network };
-    let last = if cidr.prefix <= 30 { network + size - 2 } else { network + size - 1 };
+    let first = if cidr.prefix <= 30 {
+        network + 1
+    } else {
+        network
+    };
+    let last = if cidr.prefix <= 30 {
+        network + size - 2
+    } else {
+        network + size - 1
+    };
     is_private_or_link_local(Ipv4Addr::from(first as u32))
         && is_private_or_link_local(Ipv4Addr::from(last as u32))
 }
@@ -218,77 +261,140 @@ fn is_private_or_link_local(address: Ipv4Addr) -> bool {
 fn enumerate_hosts(cidr: Ipv4Cidr, max_hosts: usize) -> Result<Vec<Ipv4Addr>, String> {
     let size = 1u64 << (32 - cidr.prefix);
     let network = u64::from(cidr.network);
-    let (first, last) = if cidr.prefix <= 30 { (network + 1, network + size - 2) }
-        else { (network, network + size - 1) };
+    let (first, last) = if cidr.prefix <= 30 {
+        (network + 1, network + size - 2)
+    } else {
+        (network, network + size - 1)
+    };
     let count = last.saturating_sub(first).saturating_add(1);
     if count > max_hosts as u64 {
         return Err(format!("RTSP scan is limited to {MAX_SCAN_HOSTS} IPv4 hosts; split the range into smaller CIDRs"));
     }
-    Ok((first..=last).map(|value| Ipv4Addr::from(value as u32)).collect())
+    Ok((first..=last)
+        .map(|value| Ipv4Addr::from(value as u32))
+        .collect())
 }
 
 async fn probe_rtsp(host: Ipv4Addr, port: u16, probe_timeout: Duration) -> Option<RtspDevice> {
     let address = SocketAddr::from((host, port));
-    let mut stream = timeout(probe_timeout, TcpStream::connect(address)).await.ok()?.ok()?;
-    let request = format!("OPTIONS rtsp://{host}:{port}/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: WallVision\r\n\r\n");
-    timeout(probe_timeout, stream.write_all(request.as_bytes())).await.ok()?.ok()?;
+    let mut stream = timeout(probe_timeout, TcpStream::connect(address))
+        .await
+        .ok()?
+        .ok()?;
+    let request = format!(
+        "OPTIONS rtsp://{host}:{port}/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: WallVision\r\n\r\n"
+    );
+    timeout(probe_timeout, stream.write_all(request.as_bytes()))
+        .await
+        .ok()?
+        .ok()?;
     let mut buffer = [0u8; 4096];
-    let size = timeout(probe_timeout, stream.read(&mut buffer)).await.ok()?.ok()?;
-    if size == 0 { return None; }
+    let size = timeout(probe_timeout, stream.read(&mut buffer))
+        .await
+        .ok()?
+        .ok()?;
+    if size == 0 {
+        return None;
+    }
     parse_rtsp_response(host, port, &String::from_utf8_lossy(&buffer[..size]))
 }
 
 fn parse_rtsp_response(host: Ipv4Addr, port: u16, response: &str) -> Option<RtspDevice> {
     let status_line = response.lines().next()?.trim();
-    if !status_line.starts_with("RTSP/1.0 ") && !status_line.starts_with("RTSP/2.0 ") { return None; }
+    if !status_line.starts_with("RTSP/1.0 ") && !status_line.starts_with("RTSP/2.0 ") {
+        return None;
+    }
     let status_code = status_line.split_whitespace().nth(1)?.parse::<u16>().ok()?;
     let server = response.lines().find_map(|line| {
         let (key, value) = line.split_once(':')?;
-        key.eq_ignore_ascii_case("server").then(|| value.trim().chars().take(128).collect::<String>())
+        key.eq_ignore_ascii_case("server")
+            .then(|| value.trim().chars().take(128).collect::<String>())
     });
-    let requires_auth = status_code == 401 || response.lines().any(|line| {
-        line.split_once(':').is_some_and(|(key, _)| key.eq_ignore_ascii_case("www-authenticate"))
-    });
+    let requires_auth = status_code == 401
+        || response.lines().any(|line| {
+            line.split_once(':')
+                .is_some_and(|(key, _)| key.eq_ignore_ascii_case("www-authenticate"))
+        });
     let vendor = detect_vendor(server.as_deref());
     let host_text = host.to_string();
-    let candidates = candidate_paths(vendor.as_deref()).into_iter().map(|(label, path)| RtspStreamCandidate {
-        label: label.to_string(), path: path.to_string(),
-        uri: format!("rtsp://{host_text}:{port}{path}"),
-    }).collect();
-    Some(RtspDevice { host: host_text, port, status_code, server, vendor, requires_auth, candidates })
+    let candidates = candidate_paths(vendor.as_deref())
+        .into_iter()
+        .map(|(label, path)| RtspStreamCandidate {
+            label: label.to_string(),
+            path: path.to_string(),
+            uri: format!("rtsp://{host_text}:{port}{path}"),
+        })
+        .collect();
+    Some(RtspDevice {
+        host: host_text,
+        port,
+        status_code,
+        server,
+        vendor,
+        requires_auth,
+        candidates,
+    })
 }
 
 fn detect_vendor(server: Option<&str>) -> Option<String> {
     let server = server?.to_ascii_lowercase();
-    if server.contains("hikvision") || server.contains("hik-webs") { Some("Hikvision".into()) }
-    else if server.contains("dahua") || server.contains("dvr") { Some("Dahua".into()) }
-    else if server.contains("reolink") { Some("Reolink".into()) }
-    else if server.contains("axis") { Some("Axis".into()) }
-    else if server.contains("uniview") || server.contains("unv") { Some("Uniview".into()) }
-    else { None }
+    if server.contains("hikvision") || server.contains("hik-webs") {
+        Some("Hikvision".into())
+    } else if server.contains("dahua") || server.contains("dvr") {
+        Some("Dahua".into())
+    } else if server.contains("reolink") {
+        Some("Reolink".into())
+    } else if server.contains("axis") {
+        Some("Axis".into())
+    } else if server.contains("uniview") || server.contains("unv") {
+        Some("Uniview".into())
+    } else {
+        None
+    }
 }
 
 fn candidate_paths(vendor: Option<&str>) -> Vec<(&'static str, &'static str)> {
     match vendor {
-        Some("Hikvision") => vec![("Основной поток", "/Streaming/Channels/101"), ("Дополнительный поток", "/Streaming/Channels/102")],
-        Some("Dahua") => vec![("Основной поток", "/cam/realmonitor?channel=1&subtype=0"), ("Дополнительный поток", "/cam/realmonitor?channel=1&subtype=1")],
-        Some("Reolink") => vec![("Основной поток", "/h264Preview_01_main"), ("Дополнительный поток", "/h264Preview_01_sub")],
+        Some("Hikvision") => vec![
+            ("Основной поток", "/Streaming/Channels/101"),
+            ("Дополнительный поток", "/Streaming/Channels/102"),
+        ],
+        Some("Dahua") => vec![
+            ("Основной поток", "/cam/realmonitor?channel=1&subtype=0"),
+            (
+                "Дополнительный поток",
+                "/cam/realmonitor?channel=1&subtype=1",
+            ),
+        ],
+        Some("Reolink") => vec![
+            ("Основной поток", "/h264Preview_01_main"),
+            ("Дополнительный поток", "/h264Preview_01_sub"),
+        ],
         Some("Axis") => vec![("Поток", "/axis-media/media.amp")],
         Some("Uniview") => vec![("Поток", "/unicast/c1/s0/live")],
-        _ => vec![("RTSP live", "/live"), ("Поток 1", "/stream1"), ("H.264 preview", "/h264Preview_01_main")],
+        _ => vec![
+            ("RTSP live", "/live"),
+            ("Поток 1", "/stream1"),
+            ("H.264 preview", "/h264Preview_01_main"),
+        ],
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_paths, cidr_is_local, detect_vendor, enumerate_hosts, parse_default_route_interface, parse_rtsp_response};
+    use super::{
+        candidate_paths, cidr_is_local, detect_vendor, enumerate_hosts,
+        parse_default_route_interface, parse_rtsp_response,
+    };
     use crate::http_api::handlers::discovery::{parse_cidr, Ipv4Cidr};
     use std::net::Ipv4Addr;
 
     #[test]
     fn default_route_parser_uses_the_interface_from_ip_route_output() {
         assert_eq!(
-            parse_default_route_interface("default via 172.20.23.1 dev wlan0 proto dhcp metric 600\n"),
+            parse_default_route_interface(
+                "default via 172.20.23.1 dev wlan0 proto dhcp metric 600\n"
+            ),
             Some("wlan0"),
         );
         assert_eq!(parse_default_route_interface(""), None);
@@ -306,19 +412,36 @@ mod tests {
 
     #[test]
     fn cidr_enumeration_excludes_network_and_broadcast_addresses() {
-        let hosts = enumerate_hosts(Ipv4Cidr { network: u32::from(Ipv4Addr::new(192,168,1,0)), prefix: 30 }, 10).unwrap();
-        assert_eq!(hosts, vec![Ipv4Addr::new(192,168,1,1), Ipv4Addr::new(192,168,1,2)]);
+        let hosts = enumerate_hosts(
+            Ipv4Cidr {
+                network: u32::from(Ipv4Addr::new(192, 168, 1, 0)),
+                prefix: 30,
+            },
+            10,
+        )
+        .unwrap();
+        assert_eq!(
+            hosts,
+            vec![Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(192, 168, 1, 2)]
+        );
     }
 
     #[test]
     fn cidr_enumeration_rejects_large_ranges_before_scanning() {
-        assert!(enumerate_hosts(Ipv4Cidr { network: 0, prefix: 16 }, 4096).is_err());
+        assert!(enumerate_hosts(
+            Ipv4Cidr {
+                network: 0,
+                prefix: 16
+            },
+            4096
+        )
+        .is_err());
     }
 
     #[test]
     fn rtsp_server_banner_identifies_vendor_and_auth_requirement() {
         let response = "RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\nServer: Hikvision-Webs\r\nWWW-Authenticate: Digest realm=\"IP Camera\"\r\n\r\n";
-        let device = parse_rtsp_response(Ipv4Addr::new(192,168,1,20), 554, response).unwrap();
+        let device = parse_rtsp_response(Ipv4Addr::new(192, 168, 1, 20), 554, response).unwrap();
         assert_eq!(device.vendor.as_deref(), Some("Hikvision"));
         assert!(device.requires_auth);
         assert_eq!(device.candidates[0].path, "/Streaming/Channels/101");

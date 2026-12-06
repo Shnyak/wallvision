@@ -5,7 +5,9 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
-pub struct LogsQuery { limit: Option<usize> }
+pub struct LogsQuery {
+    limit: Option<usize>,
+}
 
 #[derive(Debug, Serialize)]
 pub struct LogsResponse {
@@ -17,7 +19,11 @@ pub struct LogsResponse {
 pub async fn get_logs(Query(query): Query<LogsQuery>) -> Json<LogsResponse> {
     let limit = query.limit.unwrap_or(200).clamp(1, 500);
     let entries = crate::log_buffer::snapshot(limit);
-    Json(LogsResponse { returned: entries.len(), entries, capacity: 500 })
+    Json(LogsResponse {
+        returned: entries.len(),
+        entries,
+        capacity: 500,
+    })
 }
 
 #[cfg(test)]

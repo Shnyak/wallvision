@@ -27,7 +27,9 @@ pub struct Card(File, u32);
 
 impl Card {
     /// DRM card index used to match its HDMI-CEC connector in sysfs.
-    pub fn card_number(&self) -> u32 { self.1 }
+    pub fn card_number(&self) -> u32 {
+        self.1
+    }
 }
 
 impl AsFd for Card {
@@ -218,7 +220,9 @@ impl Card {
             .write(true)
             .open(path)
             .map_err(|e| format!("open {path}: {e} (are you root, or in the video group?)"))?;
-        let card_number = path.rsplit('/').next()
+        let card_number = path
+            .rsplit('/')
+            .next()
             .and_then(|name| name.strip_prefix("card"))
             .and_then(|number| number.parse::<u32>().ok())
             .ok_or_else(|| format!("could not determine DRM card number from {path}"))?;

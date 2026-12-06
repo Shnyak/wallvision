@@ -848,8 +848,12 @@ fn run(config: &Config) -> Result<(), String> {
                 "ON" => {
                     let _ = input_tx.send(RendererCommand::DisplayPower(true));
                 }
-                "CEC_SHOW" => { let _ = input_tx.send(RendererCommand::CecShow); }
-                "CEC_RETURN" => { let _ = input_tx.send(RendererCommand::CecReturn); }
+                "CEC_SHOW" => {
+                    let _ = input_tx.send(RendererCommand::CecShow);
+                }
+                "CEC_RETURN" => {
+                    let _ = input_tx.send(RendererCommand::CecReturn);
+                }
                 "STOP" => {
                     input_shutdown.store(true, Ordering::Release);
                     let _ = input_tx.send(RendererCommand::Stop);
@@ -1221,8 +1225,14 @@ fn build(
         println!("a display arrived");
     }
     let tv = match cec::watch_output(card.card_number(), &out.name) {
-        Ok(tv) => { println!("{}: HDMI-CEC source control available", out.name); Some(tv) }
-        Err(error) => { eprintln!("{}: HDMI-CEC unavailable: {error}", out.name); None }
+        Ok(tv) => {
+            println!("{}: HDMI-CEC source control available", out.name);
+            Some(tv)
+        }
+        Err(error) => {
+            eprintln!("{}: HDMI-CEC unavailable: {error}", out.name);
+            None
+        }
     };
     // A configured resolution is looked up among the modes the display
     // offers; without one it keeps whatever it is already in.
@@ -1601,13 +1611,17 @@ fn run_walls(
             match command {
                 RendererCommand::DisplayPower(on) => display_requested_on = on,
                 RendererCommand::CecShow => {
-                    let result = walls.first().and_then(|wall| wall.tv.as_ref())
+                    let result = walls
+                        .first()
+                        .and_then(|wall| wall.tv.as_ref())
                         .ok_or_else(|| "HDMI-CEC is unavailable for this display".to_string())
                         .and_then(|tv| tv.show());
                     report_cec_result("show", result);
                 }
                 RendererCommand::CecReturn => {
-                    let result = walls.first().and_then(|wall| wall.tv.as_ref())
+                    let result = walls
+                        .first()
+                        .and_then(|wall| wall.tv.as_ref())
                         .ok_or_else(|| "HDMI-CEC is unavailable for this display".to_string())
                         .and_then(|tv| tv.return_to_previous());
                     report_cec_result("return", result);

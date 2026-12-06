@@ -180,21 +180,41 @@ impl NativeRendererController {
         let mut receiver = self.cec_result.subscribe();
         {
             let mut guard = self.child.lock().await;
-            let running = guard.as_mut().ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
-            if running.child.try_wait()?.is_some() { anyhow::bail!("native renderer is not running"); }
-            running.stdin.write_all(format!("{command}\n").as_bytes()).await?;
+            let running = guard
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
+            if running.child.try_wait()?.is_some() {
+                anyhow::bail!("native renderer is not running");
+            }
+            running
+                .stdin
+                .write_all(format!("{command}\n").as_bytes())
+                .await?;
             running.stdin.flush().await?;
         }
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            let result = receiver.borrow().as_ref().cloned()
+            let result = receiver
+                .borrow()
+                .as_ref()
+                .cloned()
                 .filter(|v| v.get("command").and_then(|x| x.as_str()) == Some(expected));
             if let Some(result) = result {
-                if result.get("ok").and_then(|v| v.as_bool()) == Some(true) { return Ok(()); }
-                anyhow::bail!("{}", result.get("error").and_then(|v| v.as_str()).unwrap_or("HDMI-CEC command failed"));
+                if result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                    return Ok(());
+                }
+                anyhow::bail!(
+                    "{}",
+                    result
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("HDMI-CEC command failed")
+                );
             }
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() { anyhow::bail!("timed out waiting for HDMI-CEC command result"); }
+            if remaining.is_zero() {
+                anyhow::bail!("timed out waiting for HDMI-CEC command result");
+            }
             match tokio::time::timeout(remaining, receiver.changed()).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => anyhow::bail!("native renderer status channel closed"),
@@ -287,7 +307,9 @@ impl NativeRendererController {
                     }
                 } else if let Some(payload) = line.strip_prefix("WALLVISION_CEC_RESULT ") {
                     match serde_json::from_str::<serde_json::Value>(payload) {
-                        Ok(result) => { cec_result.send_replace(Some(result)); }
+                        Ok(result) => {
+                            cec_result.send_replace(Some(result));
+                        }
                         Err(error) => tracing::warn!("invalid native CEC result: {error}"),
                     }
                 } else if let Some(payload) = line.strip_prefix("WALLVISION_DECODER_STATUS ") {

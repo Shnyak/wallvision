@@ -116,14 +116,19 @@ pub async fn run(
                 }
                 WallCommand::CecShow(acknowledgement) => {
                     let result = match &command_renderer {
-                        Some(renderer) => renderer.show_tv().await.map_err(|error| error.to_string()),
+                        Some(renderer) => {
+                            renderer.show_tv().await.map_err(|error| error.to_string())
+                        }
                         None => Err("native HDMI-CEC renderer is not enabled".into()),
                     };
                     let _ = acknowledgement.send(result);
                 }
                 WallCommand::CecReturn(acknowledgement) => {
                     let result = match &command_renderer {
-                        Some(renderer) => renderer.return_tv().await.map_err(|error| error.to_string()),
+                        Some(renderer) => renderer
+                            .return_tv()
+                            .await
+                            .map_err(|error| error.to_string()),
                         None => Err("native HDMI-CEC renderer is not enabled".into()),
                     };
                     let _ = acknowledgement.send(result);

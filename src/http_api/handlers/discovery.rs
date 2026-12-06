@@ -630,7 +630,9 @@ pub(crate) fn valid_discovery_interface(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':'))
 }
 
-pub(crate) async fn interface_ipv4_address(interface: &str) -> Result<(Ipv4Addr, Ipv4Cidr), ApiError> {
+pub(crate) async fn interface_ipv4_address(
+    interface: &str,
+) -> Result<(Ipv4Addr, Ipv4Cidr), ApiError> {
     let output = tokio::time::timeout(
         Duration::from_secs(3),
         Command::new("/usr/sbin/ip")

@@ -41,26 +41,40 @@ pub async fn resume(State(state): State<AppState>) -> Result<Json<OkResponse>, A
 /// Ask the television to switch to the WallVision HDMI input via HDMI-CEC.
 pub async fn show_tv(State(state): State<AppState>) -> Result<Json<OkResponse>, ApiError> {
     let (tx, rx) = oneshot::channel();
-    state.command_tx.send(WallCommand::CecShow(tx)).await
+    state
+        .command_tx
+        .send(WallCommand::CecShow(tx))
+        .await
         .map_err(|_| ApiError::Unavailable("renderer command channel is closed".into()))?;
     match tokio::time::timeout(Duration::from_secs(7), rx).await {
         Ok(Ok(Ok(()))) => Ok(Json(OkResponse::ok())),
         Ok(Ok(Err(error))) => Err(ApiError::Unavailable(error)),
-        Ok(Err(_)) => Err(ApiError::Unavailable("renderer acknowledgement channel closed".into())),
-        Err(_) => Err(ApiError::Unavailable("timed out waiting for HDMI-CEC source switch".into())),
+        Ok(Err(_)) => Err(ApiError::Unavailable(
+            "renderer acknowledgement channel closed".into(),
+        )),
+        Err(_) => Err(ApiError::Unavailable(
+            "timed out waiting for HDMI-CEC source switch".into(),
+        )),
     }
 }
 
 /// Relinquish the WallVision HDMI input. The television decides which source to show next.
 pub async fn return_tv(State(state): State<AppState>) -> Result<Json<OkResponse>, ApiError> {
     let (tx, rx) = oneshot::channel();
-    state.command_tx.send(WallCommand::CecReturn(tx)).await
+    state
+        .command_tx
+        .send(WallCommand::CecReturn(tx))
+        .await
         .map_err(|_| ApiError::Unavailable("renderer command channel is closed".into()))?;
     match tokio::time::timeout(Duration::from_secs(7), rx).await {
         Ok(Ok(Ok(()))) => Ok(Json(OkResponse::ok())),
         Ok(Ok(Err(error))) => Err(ApiError::Unavailable(error)),
-        Ok(Err(_)) => Err(ApiError::Unavailable("renderer acknowledgement channel closed".into())),
-        Err(_) => Err(ApiError::Unavailable("timed out waiting for HDMI-CEC source release".into())),
+        Ok(Err(_)) => Err(ApiError::Unavailable(
+            "renderer acknowledgement channel closed".into(),
+        )),
+        Err(_) => Err(ApiError::Unavailable(
+            "timed out waiting for HDMI-CEC source release".into(),
+        )),
     }
 }
 

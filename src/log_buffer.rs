@@ -22,16 +22,39 @@ impl LogBuffer {
         let line = String::from_utf8_lossy(bytes);
         let mut line = redact_line(&line);
         if line.chars().count() > MAX_LINE_CHARS {
-            line = line.chars().rev().take(MAX_LINE_CHARS).collect::<String>().chars().rev().collect();
+            line = line
+                .chars()
+                .rev()
+                .take(MAX_LINE_CHARS)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
         }
-        let mut lines = self.lines.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut lines = self
+            .lines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         lines.push_back(line);
-        while lines.len() > MAX_LINES { lines.pop_front(); }
+        while lines.len() > MAX_LINES {
+            lines.pop_front();
+        }
     }
 
     fn snapshot(&self, limit: usize) -> Vec<String> {
-        let lines = self.lines.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        lines.iter().rev().take(limit).cloned().collect::<Vec<_>>().into_iter().rev().collect()
+        let lines = self
+            .lines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        lines
+            .iter()
+            .rev()
+            .take(limit)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
     }
 }
 
@@ -58,7 +81,11 @@ pub struct LogBufferWriter {
 impl<'a> MakeWriter<'a> for LogBufferMakeWriter {
     type Writer = LogBufferWriter;
     fn make_writer(&'a self) -> Self::Writer {
-        LogBufferWriter { stdout: io::stdout(), pending: Vec::new(), buffer: global() }
+        LogBufferWriter {
+            stdout: io::stdout(),
+            pending: Vec::new(),
+            buffer: global(),
+        }
     }
 }
 
@@ -99,11 +126,27 @@ impl Write for LogBufferWriter {
 
 fn redact_line(line: &str) -> String {
     let mut output = redact_rtsp_urls(line);
-    for key in ["password=", "passwd=", "pwd=", "username=", "user=", "auth=", "credential=", "credentials=", "token=", "api_key=", "apikey=", "secret=", "authorization="] {
+    for key in [
+        "password=",
+        "passwd=",
+        "pwd=",
+        "username=",
+        "user=",
+        "auth=",
+        "credential=",
+        "credentials=",
+        "token=",
+        "api_key=",
+        "apikey=",
+        "secret=",
+        "authorization=",
+    ] {
         let mut cursor = 0;
         loop {
             let lower = output.to_ascii_lowercase();
-            let Some(relative) = lower.get(cursor..).and_then(|tail| tail.find(key)) else { break };
+            let Some(relative) = lower.get(cursor..).and_then(|tail| tail.find(key)) else {
+                break;
+            };
             let at = cursor + relative;
             let value_start = at + key.len();
             if output[value_start..].starts_with("[redacted]") {
@@ -111,13 +154,21 @@ fn redact_line(line: &str) -> String {
                 continue;
             }
             let value_end = output[value_start..]
-                .find(|character: char| character.is_whitespace() || matches!(character, '&' | ',' | ';' | '"' | '\'' | '}'))
-                .map(|offset| value_start + offset).unwrap_or(output.len());
-            if value_end == value_start { break; }
+                .find(|character: char| {
+                    character.is_whitespace()
+                        || matches!(character, '&' | ',' | ';' | '"' | '\'' | '}')
+                })
+                .map(|offset| value_start + offset)
+                .unwrap_or(output.len());
+            if value_end == value_start {
+                break;
+            }
             let was_end = value_end == output.len();
             output.replace_range(value_start..value_end, "[redacted]");
             cursor = value_start + "[redacted]".len();
-            if was_end { break; }
+            if was_end {
+                break;
+            }
         }
     }
     output
@@ -128,14 +179,22 @@ fn redact_rtsp_urls(line: &str) -> String {
     let mut cursor = 0;
     while cursor < line.len() {
         let tail = &line[cursor..];
-        let next = ["rtsp://", "rtspt://"].iter()
+        let next = ["rtsp://", "rtspt://"]
+            .iter()
             .filter_map(|scheme| tail.find(scheme).map(|offset| (offset, *scheme)))
             .min_by_key(|(offset, _)| *offset);
-        let Some((offset, scheme)) = next else { output.push_str(tail); break };
+        let Some((offset, scheme)) = next else {
+            output.push_str(tail);
+            break;
+        };
         let start = cursor + offset;
         output.push_str(&line[cursor..start]);
-        let end = line[start..].find(|character: char| character.is_whitespace() || matches!(character, '"' | '\'' | ')' | ']' | ',' | ';'))
-            .map(|offset| start + offset).unwrap_or(line.len());
+        let end = line[start..]
+            .find(|character: char| {
+                character.is_whitespace() || matches!(character, '"' | '\'' | ')' | ']' | ',' | ';')
+            })
+            .map(|offset| start + offset)
+            .unwrap_or(line.len());
         output.push_str(&redact_rtsp_url(&line[start..end], scheme));
         cursor = end;
     }
@@ -144,14 +203,18 @@ fn redact_rtsp_urls(line: &str) -> String {
 
 fn redact_rtsp_url(url: &str, scheme: &str) -> String {
     let rest = &url[scheme.len()..];
-    let authority_end = rest.find(|character| matches!(character, '/' | '?' | '#')).unwrap_or(rest.len());
+    let authority_end = rest
+        .find(|character| matches!(character, '/' | '?' | '#'))
+        .unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     let mut result = String::new();
     result.push_str(scheme);
     if let Some((_credentials, host)) = authority.rsplit_once('@') {
         result.push_str("[redacted]@");
         result.push_str(host);
-    } else { result.push_str(authority); }
+    } else {
+        result.push_str(authority);
+    }
     result.push_str(&rest[authority_end..]);
     result
 }
@@ -163,13 +226,17 @@ mod tests {
     #[test]
     fn log_buffer_is_bounded_and_returns_oldest_first() {
         let buffer = LogBuffer::default();
-        for index in 0..(MAX_LINES + 3) { buffer.push(format!("line {index}").as_bytes()); }
+        for index in 0..(MAX_LINES + 3) {
+            buffer.push(format!("line {index}").as_bytes());
+        }
         assert_eq!(buffer.snapshot(2), vec!["line 501", "line 502"]);
     }
 
     #[test]
     fn log_redaction_masks_rtsp_user_info_and_sensitive_assignments() {
-        let redacted = redact_line("RTSP rtsp://alice:secret@192.168.1.10/live?token=abc&profile=1 password=hidden");
+        let redacted = redact_line(
+            "RTSP rtsp://alice:secret@192.168.1.10/live?token=abc&profile=1 password=hidden",
+        );
         assert!(!redacted.contains("alice:secret"));
         assert!(!redacted.contains("token=abc"));
         assert!(!redacted.contains("password=hidden"));

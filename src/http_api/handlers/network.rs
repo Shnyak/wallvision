@@ -652,7 +652,9 @@ pub async fn rollback_camera_bridge(
 
 /// Return the persisted state of the confirmed Camera Bridge without exposing secrets.
 pub async fn camera_bridge_status() -> Result<Json<Value>, ApiError> {
-    Ok(Json(broker_request(json!({"op": "camera_bridge_status"})).await?))
+    Ok(Json(
+        broker_request(json!({"op": "camera_bridge_status"})).await?,
+    ))
 }
 
 /// Deactivate the confirmed bridge and restore the saved interface state.

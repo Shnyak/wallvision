@@ -1217,7 +1217,7 @@ def validate_camera_bridge(request):
         raise BrokerError("selected uplink is not the active route to its gateway")
 
     rules = run_exec([IP, "-4", "rule", "show"], timeout=5)
-    if re.search(r"^\\s*" + str(config["rule_priority"]) + r":", rules, re.MULTILINE):
+    if re.search(r"^\s*" + str(config["rule_priority"]) + r":", rules, re.MULTILINE):
         raise BrokerError("camera bridge policy rule priority is already occupied")
     table_routes = run_exec([IP, "-4", "route", "show", "table", str(config["table"])], timeout=5)
     if table_routes.strip():

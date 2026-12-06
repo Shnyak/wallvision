@@ -48,7 +48,8 @@ pub fn snapshot(limit: usize) -> Vec<String> {
 #[derive(Clone, Copy, Default)]
 pub struct LogBufferMakeWriter;
 
-struct LogBufferWriter {
+#[doc(hidden)]
+pub struct LogBufferWriter {
     stdout: io::Stdout,
     pending: Vec<u8>,
     buffer: &'static LogBuffer,
@@ -95,12 +96,14 @@ fn redact_line(line: &str) -> String {
             let lower = output.to_ascii_lowercase();
             let Some(at) = lower.find(key) else { break };
             let value_start = at + key.len();
+            if output[value_start..].starts_with("[redacted]") { break; }
             let value_end = output[value_start..]
                 .find(|character: char| character.is_whitespace() || matches!(character, '&' | ',' | ';' | '"' | '\'' | '}'))
                 .map(|offset| value_start + offset).unwrap_or(output.len());
             if value_end == value_start { break; }
+            let was_end = value_end == output.len();
             output.replace_range(value_start..value_end, "[redacted]");
-            if value_end == output.len() { break; }
+            if was_end { break; }
         }
     }
     output
@@ -127,7 +130,7 @@ fn redact_rtsp_urls(line: &str) -> String {
 
 fn redact_rtsp_url(url: &str, scheme: &str) -> String {
     let rest = &url[scheme.len()..];
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority_end = rest.find(|character| matches!(character, '/' | '?' | '#')).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     let mut result = String::new();
     result.push_str(scheme);

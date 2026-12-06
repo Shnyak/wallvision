@@ -34,10 +34,7 @@ where
     match tokio::time::timeout(timeout, future).await {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(format!("{operation} failed: {error}")),
-        Err(_) => Err(format!(
-            "{operation} timed out after {} seconds",
-            timeout.as_secs()
-        )),
+        Err(_) => Err(format!("{operation} timed out after {timeout:?}")),
     }
 }
 const DEVELOPMENT_VENDOR_ID: u16 = 0xFFF1;
@@ -207,7 +204,7 @@ impl MatterAdminRuntime {
             controller.node(node.node_id).list_fabrics(),
         )
         .await
-        .map_err(|error| anyhow!(error))?;
+        .map_err(anyhow::Error::msg)?;
         if !device_fabrics
             .iter()
             .any(|f| f.fabric_id == local_fabric_id)
@@ -279,10 +276,12 @@ impl MatterAdminRuntime {
         options.timeout_s = timeout_secs;
         options.vendor_id = Some(DEVELOPMENT_VENDOR_ID);
         options.product_id = Some(DEVELOPMENT_PRODUCT_ID);
-        let window = node
-            .open_commissioning_window(options)
-            .await
-            .map_err(|e| e.to_string())?;
+        let window = case_request(
+            CASE_OPERATION_TIMEOUT,
+            "opening the enhanced Matter commissioning window",
+            node.open_commissioning_window(options),
+        )
+        .await?;
         Ok(MatterOnboardingData {
             manual_code: window.manual_code,
             qr_payload: window.qr_code.unwrap_or_default(),
@@ -332,7 +331,12 @@ impl MatterAdminRuntime {
             self.controller.node(old_node_id).revoke_commissioning(),
         )
         .await?;
-        let onboarding = self.control.factory_reset().await?;
+        let onboarding = case_request(
+            CASE_OPERATION_TIMEOUT,
+            "factory-resetting the Matter bridge",
+            self.control.factory_reset(),
+        )
+        .await?;
         // Keep the old controller-side node record until recommissioning has
         // succeeded. The device has already been factory-reset, so the old
         // CASE session cannot be used; retaining the record lets startup
@@ -384,7 +388,7 @@ mod tests {
         .await;
         assert_eq!(
             result.unwrap_err(),
-            "simulated CASE request timed out after 0 seconds"
+            "simulated CASE request timed out after 1ms"
         );
     }
 
@@ -468,10 +472,13 @@ async fn commission_local_bridge(
     controller: &MatterController,
     control: &MatterRuntimeControl,
 ) -> anyhow::Result<matter_controller::NodeInfo> {
-    let onboarding = control
-        .open_commissioning_window(COMMISSIONING_TIMEOUT_SECS)
-        .await
-        .map_err(|e| anyhow!("opening the initial Basic Commissioning window: {e}"))?;
+    let onboarding = case_request(
+        CASE_OPERATION_TIMEOUT,
+        "opening the initial Basic Commissioning window",
+        control.open_commissioning_window(COMMISSIONING_TIMEOUT_SECS),
+    )
+    .await
+    .map_err(anyhow::Error::msg)?;
     commission_with_onboarding(controller, control, onboarding).await
 }
 
@@ -485,7 +492,12 @@ async fn commission_with_onboarding(
         controller.commission(&onboarding.manual_code, Some(LOCAL_ADMIN_LABEL.to_string())),
     )
     .await;
-    let close_result = control.close_commissioning_window().await;
+    let close_result = case_request(
+        CASE_OPERATION_TIMEOUT,
+        "closing the Basic Commissioning window",
+        control.close_commissioning_window(),
+    )
+    .await;
     let info = match commissioned {
         Ok(Ok(info)) => info,
         Ok(Err(e)) => {

@@ -392,51 +392,50 @@ fn single_path_segment(path: &str, prefix: &str) -> bool {
         .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
 }
 
-fn privileged_write_route(method: &Method, path: &str) -> bool {
-    (method == &Method::POST
-        && matches!(
+fn single_path_segment_with_suffix(path: &str, prefix: &str, suffix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .and_then(|tail| tail.strip_suffix(suffix))
+        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
+}
+
+/// Explicit allowlist for non-configuration operations that may be used on a
+/// trusted LAN without a master-password session. New write routes are denied
+/// by default until deliberately classified here.
+fn public_operational_write_route(method: &Method, path: &str) -> bool {
+    method == Method::POST
+        && (matches!(
             path,
-            "/api/cameras"
-                | "/api/network/apply"
-                | "/api/network/confirm"
-                | "/api/network/rollback"
-                | "/api/network/camera-bridge/apply"
-                | "/api/network/camera-bridge/confirm"
-                | "/api/network/camera-bridge/rollback"
-                | "/api/network/forwarding"
-                | "/api/reload"
-                | "/api/restart"
-                | "/api/update/install"
-                | "/api/panels"
-        ))
-        || (method == &Method::PUT
-            && matches!(
-                path,
-                "/api/matter/settings" | "/api/settings" | "/api/panels/order"
-            ))
-        || (method == &Method::POST
-            && (path == "/api/matter/commissioning/open"
-                || path == "/api/matter/commissioning/close"
-                || path == "/api/matter/admin/commissioning/open"
-                || path == "/api/matter/admin/commissioning/revoke"
-                || path == "/api/matter/admin/reset"
-                || path == "/api/network/forwarding"))
-        || (method == &Method::POST
-            && path
-                .strip_prefix("/api/network/forwarding/")
-                .and_then(|tail| tail.strip_suffix("/confirm"))
-                .is_some_and(|rule_id| !rule_id.is_empty() && !rule_id.contains('/')))
-        || (method == &Method::DELETE
-            && (single_path_segment(path, "/api/matter/admin/fabrics/")
-                || single_path_segment(path, "/api/network/profiles/")
-                || single_path_segment(path, "/api/network/forwarding/")
-                || single_path_segment(path, "/api/panels/")
-                || single_path_segment(path, "/api/cameras/")
-                || path == "/api/network/camera-bridge"))
-        || (method == &Method::PUT
-            && (single_path_segment(path, "/api/cameras/")
-                || single_path_segment(path, "/api/network/profiles/")
-                || single_path_segment(path, "/api/panels/")))
+            "/api/backup/export"
+                | "/api/backup/restore"
+                | "/api/discovery/onvif"
+                | "/api/discovery/onvif/device-info"
+                | "/api/discovery/onvif/profiles"
+                | "/api/discovery/onvif/stream-uri"
+                | "/api/discovery/nvr/channels"
+                | "/api/discovery/rtsp"
+                | "/api/network/wifi/scan"
+                | "/api/network/camera-bridge/validate"
+                | "/api/pause"
+                | "/api/resume"
+                | "/api/tv/show"
+                | "/api/tv/return"
+                | "/api/grid"
+                | "/api/fullscreen"
+        ) || single_path_segment_with_suffix(path, "/api/cameras/", "/test")
+            || single_path_segment_with_suffix(path, "/api/panels/", "/activate"))
+}
+
+fn requires_master_session(method: &Method, path: &str) -> bool {
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return false;
+    }
+    if public_manager_asset(method, path) || public_auth_route(method, path) {
+        return false;
+    }
+    if method == Method::POST && path == "/api/auth/setup" {
+        return false;
+    }
+    !public_operational_write_route(method, path)
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
@@ -455,9 +454,9 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
             ApiError::Unauthorized.into_response()
         };
     }
-    // Playback controls and read-only inventory remain available on the trusted LAN.
-    // Configuration, network, backup, update and system mutations require an operator session.
-    if privileged_write_route(&method, &path)
+    // Default-deny all state-changing routes. Only explicitly classified
+    // operational/discovery actions bypass the master-password session.
+    if requires_master_session(&method, &path)
         && !bearer_authorized(request.headers())
         && !valid_session(request.headers())
     {
@@ -470,8 +469,9 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
 mod tests {
     use super::{
         clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
-        origin_is_same_origin, origin_matches, privileged_write_route, public_auth_route,
-        public_manager_asset, same_origin_browser_request, valid_session, SESSIONS,
+        origin_is_same_origin, origin_matches, public_auth_route, public_manager_asset,
+        public_operational_write_route, requires_master_session, same_origin_browser_request,
+        valid_session, SESSIONS,
     };
     use axum::http::{HeaderMap, HeaderValue, Method};
     use std::time::{Duration, Instant};
@@ -561,6 +561,7 @@ mod tests {
             (Method::DELETE, "/api/matter/admin/fabrics/2"),
             (Method::POST, "/api/matter/admin/reset"),
             (Method::POST, "/api/matter/commissioning/open"),
+            (Method::POST, "/api/matter/commissioning/close"),
             (Method::POST, "/api/network/apply"),
             (Method::POST, "/api/network/confirm"),
             (Method::POST, "/api/network/rollback"),
@@ -578,8 +579,58 @@ mod tests {
             (Method::POST, "/api/reload"),
         ] {
             assert!(
-                privileged_write_route(&method, path),
-                "expected protected route: {method} {path}"
+                requires_master_session(&method, path),
+                "expected master-password protection: {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_explicit_operational_writes_are_public() {
+        for path in [
+            "/api/backup/export",
+            "/api/backup/restore",
+            "/api/discovery/onvif",
+            "/api/discovery/onvif/device-info",
+            "/api/discovery/onvif/profiles",
+            "/api/discovery/onvif/stream-uri",
+            "/api/discovery/nvr/channels",
+            "/api/discovery/rtsp",
+            "/api/network/wifi/scan",
+            "/api/network/camera-bridge/validate",
+            "/api/pause",
+            "/api/resume",
+            "/api/tv/show",
+            "/api/tv/return",
+            "/api/grid",
+            "/api/fullscreen",
+            "/api/cameras/front/test",
+            "/api/panels/garage/activate",
+        ] {
+            assert!(
+                public_operational_write_route(&Method::POST, path),
+                "expected explicit operational allowlist entry: POST {path}"
+            );
+            assert!(
+                !requires_master_session(&Method::POST, path),
+                "operational route should not require master session: POST {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn unclassified_mutations_are_protected_by_default() {
+        for (method, path) in [
+            (Method::POST, "/api/new-feature/mutate"),
+            (Method::PATCH, "/api/cameras/front"),
+            (Method::DELETE, "/api/new-feature/item"),
+            (Method::PUT, "/api/network/new-setting"),
+            (Method::POST, "/api/cameras/front/test/extra"),
+            (Method::POST, "/api/panels/garage/activate/extra"),
+        ] {
+            assert!(
+                requires_master_session(&method, path),
+                "unclassified mutation must default to protected: {method} {path}"
             );
         }
     }
@@ -589,6 +640,8 @@ mod tests {
         for (method, path) in [
             (Method::GET, "/api/cameras"),
             (Method::GET, "/api/matter/admin/fabrics"),
+            (Method::GET, "/api/status"),
+            (Method::GET, "/api/logs"),
             (Method::POST, "/api/cameras/front/test"),
             (Method::POST, "/api/network/wifi/scan"),
             (Method::POST, "/api/discovery/rtsp"),
@@ -599,18 +652,10 @@ mod tests {
             (Method::POST, "/api/panels/garage/activate"),
         ] {
             assert!(
-                !privileged_write_route(&method, path),
-                "unexpectedly protected operational route: {method} {path}"
+                !requires_master_session(&method, path),
+                "unexpected master-password requirement: {method} {path}"
             );
         }
-        assert!(!privileged_write_route(
-            &Method::DELETE,
-            "/api/matter/admin/fabrics/2/extra"
-        ));
-        assert!(!privileged_write_route(
-            &Method::DELETE,
-            "/api/network/profiles/uuid/extra"
-        ));
     }
 
     #[test]

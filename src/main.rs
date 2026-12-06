@@ -17,11 +17,11 @@ use tracing_subscriber::EnvFilter;
 use wallvision::config::Config;
 use wallvision::http_api;
 use wallvision::kms::{DisplayBackend, HeadlessBackend};
+#[cfg(feature = "matter")]
+use wallvision::matter_runtime::{self, MatterRuntimeConfig, MatterRuntimeStatus};
 use wallvision::native_controller::NativeRendererController;
 use wallvision::wall::Resolution;
 use wallvision::{cec, DEFAULT_API_BIND, DEFAULT_CONFIG_PATH};
-#[cfg(feature = "matter")]
-use wallvision::matter_runtime::{self, MatterRuntimeConfig, MatterRuntimeStatus};
 
 fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()

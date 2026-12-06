@@ -514,23 +514,27 @@ class NetworkBrokerTests(unittest.TestCase):
                 "guard_created": True, "rules": [],
             }
             helper.atomic_json(state_path, state)
+            commands = []
+            def fake_run(command, **_kwargs):
+                commands.append(list(command))
+                return ""
             with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
                  patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
                  patch.object(helper, "IP_FORWARD_PATH", sysctl), \
-                 patch.object(helper, "run_exec") as run:
+                 patch.object(helper, "run_exec", side_effect=fake_run):
                 self.assertFalse(helper.cleanup_empty_forwarding_state(state))
                 self.assertTrue(state_path.exists())
                 self.assertEqual(sysctl.read_text(encoding="ascii"), "1")
-                self.assertFalse(any(call.args[0][:6] == [
+                self.assertFalse(any(command[:6] == [
                     helper.NFT, "delete", "chain", "ip", "wallvision", "forward_guard"
-                ] for call in run.call_args_list))
+                ] for command in commands))
                 active_path.unlink()
                 self.assertTrue(helper.cleanup_empty_forwarding_state(state))
             self.assertFalse(state_path.exists())
             self.assertEqual(sysctl.read_text(encoding="ascii"), "0\n")
-            self.assertTrue(any(call.args[0][:6] == [
+            self.assertTrue(any(command[:6] == [
                 helper.NFT, "delete", "chain", "ip", "wallvision", "forward_guard"
-            ] for call in run.call_args_list))
+            ] for command in commands))
 
     def test_empty_forwarding_cleanup_preserves_a_preexisting_guard_chain(self):
         with tempfile.TemporaryDirectory() as temporary:

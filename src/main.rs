@@ -216,6 +216,7 @@ fn main() -> anyhow::Result<()> {
         info!("shutting down: stopping Matter Bridge, renderer and decoders cleanly");
         #[cfg(feature = "matter")]
         if let Some(task) = matter_admin_task { task.abort(); }
+        #[cfg(feature = "matter")]
         if let Some(runtime) = matter_runtime { runtime.shutdown().await; }
         if let Some(renderer) = &native_renderer {
             renderer.stop().await;

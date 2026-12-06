@@ -44,7 +44,7 @@
     $("master-password").value = "";
     $("auth-title").textContent = authConfigured ? "Подтвердите изменение камер" : "Защита настроек камер";
     $("auth-description").textContent = authConfigured
-      ? "Мастер-пароль нужен только для изменения списка камер."
+      ? "Мастер-пароль нужен для изменения списка камер и параметров Matter Bridge."
       : "Создайте мастер-пароль. Для первичной настройки потребуется одноразовый токен службы.";
     $("auth-submit").textContent = authConfigured ? "Разрешить изменение камер" : "Создать мастер-пароль";
     $("login").hidden = false;
@@ -73,7 +73,7 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadMatterSettings()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -908,6 +908,43 @@
     $("pause-off-screen").checked = !!s.pause_off_screen;
     $("debug-overlay").checked = !!s.debug_overlay;
   };
+  var loadMatterSettings = async function () {
+    var results = await Promise.all([
+      api("/api/matter/settings"),
+      api("/api/matter/status")
+    ]);
+    var settings = results[0];
+    var status = results[1];
+    $("matter-enabled").checked = !!settings.enabled;
+    $("matter-development-credentials").checked = !!settings.development_credentials;
+    $("matter-network-interface").value = settings.network_interface || "";
+    $("matter-unavailable").hidden = !!status.available;
+    $("matter-save").disabled = !status.available;
+    $("matter-enabled").disabled = !status.available;
+    $("matter-development-credentials").disabled = !status.available;
+    $("matter-network-interface").disabled = !status.available;
+    $("matter-restart").hidden = !status.restart_required;
+    var labels = {
+      disabled: "Выключен",
+      unavailable: "Нет Matter в сборке",
+      starting: "Запускается",
+      running: "Работает",
+      restart_required: "Нужен перезапуск",
+      stopped: "Остановлен"
+    };
+    var runtime = String(status.runtime || "unknown");
+    $("matter-status").textContent = labels[runtime] || (runtime.indexOf("failed:") === 0 ? "Ошибка запуска" : runtime);
+    $("matter-status").className = "status-pill " + (runtime === "running" ? "active-pill" : (runtime.indexOf("failed:") === 0 ? "error-pill" : "pending"));
+    if (!status.available) {
+      $("matter-message").textContent = "Установлен пакет без Matter runtime. Поддержка Matter включается в ARM64-сборках.";
+    } else if (runtime.indexOf("failed:") === 0) {
+      $("matter-message").textContent = runtime.slice(7);
+    } else if (status.restart_required) {
+      $("matter-message").textContent = "Настройки сохранены. Перезапустите Raspberry Pi для применения.";
+    } else {
+      $("matter-message").textContent = "";
+    }
+  };
   var escapeHtml = function (value) {
     return String(value).replace(/[&<>"']/g, function (ch) {
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch];
@@ -1708,12 +1745,42 @@
     $("bridge-uplink-gateway").dataset.userEdited = "true";
   });
   $("camera-bridge-form").addEventListener("submit", validateCameraBridge);
+  $("matter-save").addEventListener("click", async function () {
+    $("matter-message").textContent = "";
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      var settings = {
+        enabled: $("matter-enabled").checked,
+        development_credentials: $("matter-development-credentials").checked,
+        network_interface: $("matter-network-interface").value.trim() || null
+      };
+      await api("/api/matter/settings", { method: "PUT", body: JSON.stringify(settings) });
+      await loadMatterSettings();
+      $("matter-message").textContent = "Настройки сохранены. Перезапустите Raspberry Pi для применения.";
+      $("matter-restart").hidden = false;
+      toast("Настройки Matter сохранены.");
+    } catch (error) {
+      showError("matter-message", error);
+    }
+  });
+  $("matter-restart").addEventListener("click", async function () {
+    if (!window.confirm("Перезапустить Raspberry Pi и применить настройки Matter?")) return;
+    $("matter-restart").disabled = true;
+    try {
+      await api("/api/restart", { method: "POST" });
+      $("matter-message").textContent = "Команда перезапуска отправлена. Соединение скоро прервётся.";
+    } catch (error) {
+      showError("matter-message", error);
+      $("matter-restart").disabled = false;
+    }
+  });
   initializeAuth();
   Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
     button.addEventListener("click", function () {
       Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (b) { b.classList.toggle("active", b === button); });
       Array.prototype.forEach.call(document.querySelectorAll(".tab-page"), function (page) { page.hidden = page.id !== "tab-" + button.dataset.tab; });
       if (button.dataset.tab === "network" || button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
+      if (button.dataset.tab === "integrations") loadMatterSettings().catch(function (error) { showError("matter-message", error); });
     });
   });
 }());

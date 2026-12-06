@@ -1777,6 +1777,13 @@
       });
       $("matter-manual-code").textContent = result.manual_code || "";
       $("matter-qr-payload").textContent = result.qr_payload || "";
+      if (result.qr_svg) {
+        $("matter-qr-image").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.qr_svg);
+        $("matter-qr-image").hidden = false;
+      } else {
+        $("matter-qr-image").removeAttribute("src");
+        $("matter-qr-image").hidden = true;
+      }
       $("matter-pairing-data").hidden = false;
       $("matter-close-window").hidden = false;
       $("matter-pairing-message").textContent = "Окно сопряжения открыто на 5 минут. Не передавайте код посторонним.";
@@ -1793,6 +1800,8 @@
       if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/commissioning/close", { method: "POST" });
       $("matter-pairing-data").hidden = true;
+      $("matter-qr-image").removeAttribute("src");
+      $("matter-qr-image").hidden = true;
       $("matter-close-window").hidden = true;
       $("matter-pairing-message").textContent = "Окно сопряжения закрыто.";
     } catch (error) {

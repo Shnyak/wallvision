@@ -1055,8 +1055,6 @@ def restore_forwarding():
     if not state["rules"]:
         if FORWARDING_STATE_PATH.exists():
             cleanup_empty_forwarding_state(state)
-        else:
-            remove_forwarding_guard()
         return {"restored": 0, "rolled_back": rolled_back}
     guard_forwarding = forwarding_guard_enabled(state)
     set_ip_forward("1")
@@ -1102,11 +1100,8 @@ def remove_all_forwarding():
     for rule in list(state["rules"]):
         delete_forwarding({"op": "delete_forwarding", "rule_id": rule["id"]})
         removed += 1
-    if not state["rules"]:
-        if FORWARDING_STATE_PATH.exists():
-            cleanup_empty_forwarding_state(state)
-        else:
-            remove_forwarding_guard()
+    if not state["rules"] and FORWARDING_STATE_PATH.exists():
+        cleanup_empty_forwarding_state(state)
     return {"removed": removed}
 
 

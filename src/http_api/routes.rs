@@ -9,8 +9,8 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::http_api::handlers::{
-    backup, cameras, control, discovery, matter, network, nvr_discovery, panels, restart, settings, status,
-    update,
+    backup, cameras, control, discovery, matter, network, nvr_discovery, panels, restart, settings,
+    status, update,
 };
 use crate::http_api::manager;
 use crate::http_api::state::AppState;

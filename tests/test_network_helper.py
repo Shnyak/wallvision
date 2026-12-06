@@ -84,7 +84,8 @@ class NetworkBrokerTests(unittest.TestCase):
                  {"kind": "ethernet", "mac": "02:00:00:00:00:01"},
                  {"kind": "wifi", "mac": "02:00:00:00:00:02"},
              ]), \
-             patch.object(helper, "ensure_nft_chains", side_effect=lambda: events.append("nft-base")), \
+             patch.object(helper, "nft_chain_exists", return_value=False), \
+             patch.object(helper, "ensure_nft_chains", side_effect=lambda guard_forwarding=False: events.append("nft-base")), \
              patch.object(helper, "run_exec", side_effect=lambda command, **_kw: events.append(command)), \
              patch.object(helper, "set_ip_forward", side_effect=lambda value: events.append("forward-" + value)):
             result = helper.apply_camera_bridge({
@@ -122,6 +123,7 @@ class NetworkBrokerTests(unittest.TestCase):
                 commands = []
                 with patch.object(helper.camera_bridge, "rollback_plan", return_value=[["nft", "delete", "owned-chain"]]), \
                      patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)), \
+                     patch.object(helper, "delete_nft_rule"), \
                      patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \
                      patch.object(helper, "set_ip_forward") as set_forward, \
                      patch.object(helper, "stop_camera_bridge_rollback_timer"):

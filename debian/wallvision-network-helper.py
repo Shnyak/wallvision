@@ -1298,6 +1298,10 @@ def camera_bridge_snapshot(interface):
 def restore_camera_bridge_state(transaction_id, state):
     config = state["config"]
     for command in camera_bridge.rollback_plan(config):
+        if "camera_forward" in command and not state["camera_forward_created"]:
+            continue
+        if "camera_postrouting" in command and not state["camera_postrouting_created"]:
+            continue
         run_exec(command, timeout=10, check=False)
     interface = config["camera_interface"]
     camera_address = config["camera_address"] + "/" + str(
@@ -1357,6 +1361,8 @@ def apply_camera_bridge(request):
         original_ip_forward = current_ip_forward()
     except Exception as error:
         raise BrokerError("cannot snapshot IPv4 forwarding state") from error
+    if nft_chain_exists("camera_forward") or nft_chain_exists("camera_postrouting"):
+        raise BrokerError("camera bridge firewall chains are already present")
     transaction_id = uuid.uuid4().hex
     token = secrets.token_urlsafe(32)
     original_guard_present = nft_chain_exists("forward_guard")
@@ -1380,9 +1386,13 @@ def apply_camera_bridge(request):
             raise BrokerError("selected adapter identity changed before activation")
         guard_required = original_guard_present or original_ip_forward == "0"
         ensure_nft_chains(guard_forwarding=guard_required)
-        if nft_chain_exists("camera_forward") or nft_chain_exists("camera_postrouting"):
-            raise BrokerError("camera bridge firewall chains are already present")
         for command in camera_bridge.activation_plan(config):
+            if command[1:4] == ["add", "chain", "ip"] and "camera_forward" in command:
+                state["camera_forward_created"] = True
+                atomic_json(state_path, state)
+            elif command[1:4] == ["add", "chain", "ip"] and "camera_postrouting" in command:
+                state["camera_postrouting_created"] = True
+                atomic_json(state_path, state)
             run_exec(command, timeout=10)
         if guard_required:
             for command in camera_bridge.guard_activation_plan(config):

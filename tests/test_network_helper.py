@@ -209,6 +209,7 @@ class NetworkBrokerTests(unittest.TestCase):
                 with patch.object(helper, "run_exec") as run, patch.object(helper, "stop_rollback_timer") as stop:
                     result = helper.confirm_transaction({"op": "confirm", "transaction_id": txn, "token": token})
                 self.assertTrue(result["confirmed"])
+                self.assertTrue(candidate_file.exists())
                 self.assertFalse((root / (txn + ".json")).exists())
                 stop.assert_called_once_with(txn)
                 self.assertIn("connection.autoconnect", run.call_args.args[0])

@@ -857,11 +857,18 @@ def read_forwarding_state():
         with FORWARDING_STATE_PATH.open("r", encoding="utf-8") as stream:
             state = json.load(stream)
     except FileNotFoundError:
-        return {"ip_forward_original": None, "ip_forward_changed": False, "rules": []}
+        return {
+            "ip_forward_original": None, "ip_forward_changed": False,
+            "guard_created": False, "guard_active": False, "rules": [],
+        }
     except (OSError, ValueError) as error:
         raise BrokerError("forwarding state is unavailable") from error
     if not isinstance(state, dict) or not isinstance(state.get("rules"), list):
         raise BrokerError("forwarding state is invalid")
+    state.setdefault("guard_created", state.get("ip_forward_changed", False))
+    state.setdefault("guard_active", state.get("ip_forward_original") == "0")
+    if type(state["guard_created"]) is not bool or type(state["guard_active"]) is not bool:
+        raise BrokerError("forwarding ownership state is invalid")
     return state
 
 
@@ -915,7 +922,7 @@ def ensure_nft_chains(guard_forwarding=False):
 
 
 def forwarding_guard_enabled(state):
-    return state.get("ip_forward_original") == "0"
+    return state.get("guard_active", state.get("ip_forward_original") == "0")
 
 
 def remove_forwarding_guard():
@@ -1074,12 +1081,24 @@ def add_forwarding(request):
     original = state["ip_forward_original"]
     changed = state["ip_forward_changed"]
     guard_created = state.get("guard_created", False)
+    guard_active = forwarding_guard_enabled(state)
     if not state["rules"]:
-        original = current_ip_forward()
-        changed = original == "0"
-        # Record ownership before creating the shared guard chain. Never
-        # delete a guard that pre-dated WallVision's forwarding rules.
-        guard_created = changed and not nft_chain_exists("forward_guard")
+        if CAMERA_BRIDGE_ACTIVE_PATH.exists():
+            bridge_state = load_active_camera_bridge()
+            original = bridge_state["original_ip_forward"]
+            changed = original == "0"
+            guard_active = changed or bridge_state["original_guard_present"]
+            guard_created = changed and not bridge_state["original_guard_present"]
+        else:
+            if camera_bridge_reserved_interfaces():
+                raise BrokerError("Camera Bridge activation is pending; wait for confirmation or rollback before adding port forwarding")
+            original = current_ip_forward()
+            changed = original == "0"
+            guard_present = nft_chain_exists("forward_guard")
+            # Record ownership before creating the shared guard chain. Never
+            # delete a guard that pre-dated WallVision's forwarding features.
+            guard_created = changed and not guard_present
+            guard_active = changed or guard_present
     rule_id = uuid.uuid4().hex
     token = secrets.token_urlsafe(32)
     rule = {
@@ -1090,6 +1109,7 @@ def add_forwarding(request):
     state["ip_forward_original"] = original
     state["ip_forward_changed"] = changed
     state["guard_created"] = guard_created
+    state["guard_active"] = guard_active
     state["rules"] = original_rules + [rule]
     prerouting_added = False
     forward_added = False

@@ -429,6 +429,8 @@ def apply_profile(request):
     token = secrets.token_urlsafe(32)
     profile["candidate_uuid"] = candidate_uuid
     old_uuid = device["connection_uuid"]
+    if old_uuid and (not isinstance(old_uuid, str) or not UUID_RE.fullmatch(old_uuid)):
+        raise BrokerError("active NetworkManager profile UUID is invalid")
     state = {
         "id": transaction_id, "status": "preparing", "interface": profile["interface"],
         "old_uuid": old_uuid, "candidate_uuid": candidate_uuid,
@@ -437,9 +439,9 @@ def apply_profile(request):
     }
     state_file = transaction_path(transaction_id)
     atomic_json(state_file, state)
-    PROFILE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     keyfile = profile_keyfile_path(candidate_uuid)
     try:
+        PROFILE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(build_keyfile(profile))

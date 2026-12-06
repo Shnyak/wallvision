@@ -15,6 +15,7 @@ import pwd
 import re
 import secrets
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -31,7 +32,7 @@ IP = "/usr/sbin/ip"
 IP_FORWARD_PATH = Path("/proc/sys/net/ipv4/ip_forward")
 STATE_DIR = Path("/var/lib/wallvision/network")
 FORWARDING_STATE_PATH = STATE_DIR / "forwarding.json"
-RUNTIME_DIR = Path("/run/wallvision-network")
+PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 MAX_REQUEST = 65536
 MAX_OUTPUT = 65536
 ROLLBACK_SECONDS = 90
@@ -376,6 +377,23 @@ def atomic_json(path, value):
             pass
 
 
+def profile_keyfile_path(profile_uuid):
+    if not isinstance(profile_uuid, str) or not UUID_RE.fullmatch(profile_uuid):
+        raise BrokerError("invalid NetworkManager profile UUID")
+    return PROFILE_DIR / (profile_uuid.lower() + ".nmconnection")
+
+
+def ensure_persistent_profile_file(profile_uuid):
+    path = profile_keyfile_path(profile_uuid)
+    try:
+        metadata = path.lstat()
+    except OSError as error:
+        raise BrokerError("persistent NetworkManager profile file is missing") from error
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600:
+        raise BrokerError("persistent NetworkManager profile file has unsafe ownership or permissions")
+    return path
+
+
 def transaction_path(transaction_id):
     if not isinstance(transaction_id, str) or not TXN_RE.fullmatch(transaction_id):
         raise BrokerError("invalid network transaction identifier")
@@ -419,12 +437,14 @@ def apply_profile(request):
     }
     state_file = transaction_path(transaction_id)
     atomic_json(state_file, state)
-    RUNTIME_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    keyfile = RUNTIME_DIR / (candidate_uuid + ".nmconnection")
+    PROFILE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    keyfile = profile_keyfile_path(candidate_uuid)
     try:
-        fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(build_keyfile(profile))
+            stream.flush()
+            os.fsync(stream.fileno())
         run_exec([NMCLI, "connection", "load", str(keyfile)], timeout=15)
         start_rollback_timer(transaction_id)
         run_exec([
@@ -436,6 +456,10 @@ def apply_profile(request):
     except Exception as error:
         stop_rollback_timer(transaction_id)
         run_exec([NMCLI, "connection", "delete", "uuid", candidate_uuid], timeout=10, check=False)
+        try:
+            keyfile.unlink()
+        except FileNotFoundError:
+            pass
         if old_uuid:
             run_exec([NMCLI, "connection", "up", "uuid", old_uuid, "ifname", profile["interface"]], timeout=25, check=False)
         try:
@@ -445,11 +469,6 @@ def apply_profile(request):
         if isinstance(error, BrokerError):
             raise
         raise BrokerError("network profile could not be activated; previous connection restored") from error
-    finally:
-        try:
-            keyfile.unlink()
-        except FileNotFoundError:
-            pass
     return {
         "transaction_id": transaction_id, "token": token,
         "rollback_seconds": ROLLBACK_SECONDS, "interface": profile["interface"],
@@ -469,6 +488,10 @@ def load_transaction(transaction_id):
         raise BrokerError("network transaction state is invalid")
     if not INTERFACE_RE.fullmatch(str(state["interface"])):
         raise BrokerError("network transaction interface is invalid")
+    if not isinstance(state["candidate_uuid"], str) or not UUID_RE.fullmatch(state["candidate_uuid"]):
+        raise BrokerError("network transaction candidate UUID is invalid")
+    if state["old_uuid"] and (not isinstance(state["old_uuid"], str) or not UUID_RE.fullmatch(state["old_uuid"])):
+        raise BrokerError("network transaction previous UUID is invalid")
     return path, state
 
 
@@ -498,6 +521,7 @@ def confirm_transaction(request):
             raise BrokerError("network transaction confirmation failed")
         if state.get("status") != "pending":
             raise BrokerError("network transaction is not awaiting confirmation")
+        ensure_persistent_profile_file(state["candidate_uuid"])
         run_exec([
             NMCLI, "connection", "modify", "uuid", state["candidate_uuid"],
             "connection.autoconnect", "yes",
@@ -527,6 +551,10 @@ def rollback_transaction(transaction_id):
         if old_uuid:
             run_exec([NMCLI, "connection", "up", "uuid", old_uuid, "ifname", interface], timeout=30)
         run_exec([NMCLI, "connection", "delete", "uuid", candidate_uuid], timeout=15, check=False)
+        try:
+            profile_keyfile_path(candidate_uuid).unlink()
+        except FileNotFoundError:
+            pass
         stop_rollback_timer(transaction_id)
         path.unlink()
         return {"rolled_back": True, "interface": interface}
@@ -606,6 +634,10 @@ def delete_profile(request):
     if profile["active"]:
         raise BrokerError("active connection profile cannot be deleted")
     run_exec([NMCLI, "connection", "delete", "uuid", profile["uuid"]], timeout=10)
+    try:
+        profile_keyfile_path(profile["uuid"]).unlink()
+    except FileNotFoundError:
+        pass
     return {"deleted": True, "uuid": profile["uuid"]}
 
 

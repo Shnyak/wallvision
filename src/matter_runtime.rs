@@ -455,10 +455,16 @@ struct MatterUplinkNetifs {
 }
 
 impl NetifDiag for MatterUplinkNetifs {
-    fn netifs(&self, callback: &mut dyn FnMut(&NetifInfo) -> Result<(), Error>) -> Result<(), Error> {
+    fn netifs(
+        &self,
+        callback: &mut dyn FnMut(&NetifInfo) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let interfaces = SysNetifs.get()?;
         let mut found = false;
-        for interface in interfaces.iter().filter(|interface| interface.name == self.interface) {
+        for interface in interfaces
+            .iter()
+            .filter(|interface| interface.name == self.interface)
+        {
             found = true;
             callback(&interface.to_netif_info())?;
         }
@@ -930,7 +936,10 @@ mod tests {
     #[test]
     fn default_route_uses_the_lowest_metric_interface() {
         let routes = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\nwlan0 00000000 0100A8C0 0003 0 0 600 00000000 0 0 0\neth0 00000000 0100A8C0 0003 0 0 100 00000000 0 0 0\nlo 00000000 00000000 0001 0 0 1 00000000 0 0 0";
-        assert_eq!(parse_default_route_interface(routes).as_deref(), Some("eth0"));
+        assert_eq!(
+            parse_default_route_interface(routes).as_deref(),
+            Some("eth0")
+        );
     }
 
     #[test]

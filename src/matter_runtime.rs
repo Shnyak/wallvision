@@ -31,11 +31,12 @@ use rs_matter::dm::clusters::decl::bridged_device_basic_information::{
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
-use rs_matter::dm::networks::eth::{EthNetwork, SysNetifs};
+use rs_matter::dm::networks::eth::EthNetwork;
+use rs_matter::dm::networks::SysNetifs;
 use rs_matter::dm::{
-    Async, AsyncHandler, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler,
-    Endpoint, HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata,
-    Node, ReadContext, ReadReply, WriteContext,
+    Async, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler, Endpoint,
+    Handler, HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata,
+    Node, NonBlockingHandler, ReadContext, ReadReply, WriteContext,
 };
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::persist::{DirKvBlobStore, VENDOR_KEYS_START};
@@ -245,10 +246,10 @@ impl bridged_device_basic_information::ClusterHandler for BridgedHandler {
     const CLUSTER: Cluster<'static> = Self::CLUSTER;
 
     fn dataver(&self) -> u32 {
-        self.dataver.dataver()
+        self.dataver.get()
     }
 
-    fn dataver_changed(&mut self) {
+    fn dataver_changed(&self) {
         self.dataver.changed();
     }
 
@@ -275,7 +276,7 @@ impl bridged_device_basic_information::ClusterHandler for BridgedHandler {
     fn handle_keep_active(
         &self,
         _ctx: impl InvokeContext,
-        _request: KeepActiveRequest,
+        _request: KeepActiveRequest<'_>,
     ) -> Result<(), Error> {
         Ok(())
     }
@@ -299,9 +300,7 @@ impl EndpointHandlers {
         rng: &mut impl Rng,
     ) -> Self {
         let desc = desc::DescHandler::new(Dataver::new_rand(rng)).adapt();
-        let bridged = bridged_device_basic_information::ClusterHandler::adapt(
-            BridgedHandler::new(Dataver::new_rand(rng), unique_id, label),
-        );
+        let bridged = BridgedHandler::new(Dataver::new_rand(rng), unique_id, label).adapt();
         let hooks = PanelHooks {
             target,
             commands,
@@ -328,13 +327,12 @@ struct PanelDispatcher {
     handlers: BTreeMap<u16, EndpointHandlers>,
 }
 
-impl AsyncHandler for PanelDispatcher {
+impl Handler for PanelDispatcher {
     fn read(
         &self,
         ctx: impl ReadContext,
         reply: impl ReadReply,
-    ) -> impl Future<Output = Result<(), Error>> + MaybeSend {
-        async move {
+    ) -> Result<(), Error> {
             let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
             let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
             let handler = self
@@ -343,13 +341,12 @@ impl AsyncHandler for PanelDispatcher {
                 .ok_or(ErrorCode::EndpointNotFound)?;
 
             if cluster_id == desc::DescHandler::CLUSTER.id {
-                handler.desc.read(ctx, reply).await
+                handler.desc.read(ctx, reply)
             } else if cluster_id == BridgedHandler::CLUSTER.id {
-                handler.bridged.read(ctx, reply).await
+                handler.bridged.read(ctx, reply)
             } else if cluster_id == PanelHooks::CLUSTER.id {
                 on_off::HandlerAdaptor(&handler.on_off)
                     .read(ctx, reply)
-                    .await
             } else {
                 Err(ErrorCode::AttributeNotFound.into())
             }
@@ -359,8 +356,7 @@ impl AsyncHandler for PanelDispatcher {
     fn write(
         &self,
         ctx: impl WriteContext,
-    ) -> impl Future<Output = Result<(), Error>> + MaybeSend {
-        async move {
+    ) -> Result<(), Error> {
             let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
             let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
             let handler = self
@@ -369,11 +365,11 @@ impl AsyncHandler for PanelDispatcher {
                 .ok_or(ErrorCode::EndpointNotFound)?;
 
             if cluster_id == desc::DescHandler::CLUSTER.id {
-                handler.desc.write(ctx).await
+                handler.desc.write(ctx)
             } else if cluster_id == BridgedHandler::CLUSTER.id {
-                handler.bridged.write(ctx).await
+                handler.bridged.write(ctx)
             } else if cluster_id == PanelHooks::CLUSTER.id {
-                on_off::HandlerAdaptor(&handler.on_off).write(ctx).await
+                on_off::HandlerAdaptor(&handler.on_off).write(ctx)
             } else {
                 Err(ErrorCode::AttributeNotFound.into())
             }
@@ -384,8 +380,7 @@ impl AsyncHandler for PanelDispatcher {
         &self,
         ctx: impl InvokeContext,
         reply: impl InvokeReply,
-    ) -> impl Future<Output = Result<(), Error>> + MaybeSend {
-        async move {
+    ) -> Result<(), Error> {
             let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
             let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
             let handler = self
@@ -394,13 +389,12 @@ impl AsyncHandler for PanelDispatcher {
                 .ok_or(ErrorCode::EndpointNotFound)?;
 
             if cluster_id == desc::DescHandler::CLUSTER.id {
-                handler.desc.invoke(ctx, reply).await
+                handler.desc.invoke(ctx, reply)
             } else if cluster_id == BridgedHandler::CLUSTER.id {
-                handler.bridged.invoke(ctx, reply).await
+                handler.bridged.invoke(ctx, reply)
             } else if cluster_id == PanelHooks::CLUSTER.id {
                 on_off::HandlerAdaptor(&handler.on_off)
                     .invoke(ctx, reply)
-                    .await
             } else {
                 Err(ErrorCode::CommandNotFound.into())
             }
@@ -454,6 +448,8 @@ impl AsyncHandler for PanelDispatcher {
         }
     }
 }
+
+impl NonBlockingHandler for PanelDispatcher {}
 
 struct MatterMetadata {
     node: DynamicNode<'static, MAX_ENDPOINTS>,
@@ -695,7 +691,6 @@ fn run_stack(
         panel_states,
         display_state,
         commands,
-        Arc::new(AtomicBool::new(false)),
     );
 
     let matter_future = stack.run_eth(
@@ -721,7 +716,7 @@ fn run_stack(
 
     pin_mut!(matter_future, shutdown_future);
     status.send_replace(MatterRuntimeStatus::Running);
-    match futures::future::select(matter_future, shutdown_future).await {
+    match futures_lite::future::block_on(select(matter_future, shutdown_future)) {
         Either::Left((result, _)) => {
             result.context("Matter network stack exited")?;
         }
@@ -738,8 +733,7 @@ fn build_data_model<'a>(
     panel_states: HashMap<String, watch::Receiver<bool>>,
     display_state: watch::Receiver<bool>,
     commands: mpsc::UnboundedSender<MatterCommand>,
-    _ready: Arc<AtomicBool>,
-) -> impl DataModel + 'a {
+ ) -> impl DataModel + 'a {
     let mut node = DynamicNode::<MAX_ENDPOINTS>::new();
     assert!(node.add(root_endpoint!(eth)).is_ok());
     assert!(node

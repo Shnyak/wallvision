@@ -15,5 +15,5 @@ ProtectSystem=strict
 ProtectHome=yes
 StateDirectory=wallvision
 StateDirectoryMode=0755
-ReadWritePaths=/etc/NetworkManager/system-connections
+ReadWritePaths=/etc/NetworkManager/system-connections /etc/NetworkManager/conf.d
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

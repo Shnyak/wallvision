@@ -75,16 +75,16 @@ class NetworkBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "90-wallvision-camera-bridge.conf"
             commands = []
-            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \\
-                 patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)), \\
+            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \
+                 patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)), \
                  patch.object(helper, "device_snapshot", return_value={
                      "mac": config["camera_mac"], "managed": False,
                  }):
                 self.assertTrue(helper.ensure_camera_nm_unmanaged(config))
             self.assertEqual(
                 path.read_text(encoding="utf-8"),
-                "[device-wallvision-camera-bridge]\\n"
-                "match-device=mac:02:00:00:00:00:01\\nmanaged=0\\n",
+                "[device-wallvision-camera-bridge]\n"
+                "match-device=mac:02:00:00:00:00:01\nmanaged=0\n",
             )
             self.assertEqual(commands, [
                 [helper.NMCLI, "general", "reload"],
@@ -99,8 +99,8 @@ class NetworkBrokerTests(unittest.TestCase):
         })
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "90-wallvision-camera-bridge.conf"
-            path.write_text("[device-other]\\nmanaged=0\\n", encoding="utf-8")
-            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \\
+            path.write_text("[device-other]\nmanaged=0\n", encoding="utf-8")
+            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \
                  patch.object(helper, "run_exec") as run:
                 with self.assertRaisesRegex(helper.BrokerError, "belongs to another configuration"):
                     helper.ensure_camera_nm_unmanaged(config)
@@ -121,7 +121,7 @@ class NetworkBrokerTests(unittest.TestCase):
             path = Path(temporary) / "90-wallvision-camera-bridge.conf"
             path.write_text(helper.camera_nm_unmanaged_contents(config), encoding="utf-8")
             commands = []
-            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \\
+            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \
                  patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)):
                 self.assertTrue(helper.restore_camera_network_manager(config, state))
             self.assertFalse(path.exists())
@@ -144,9 +144,9 @@ class NetworkBrokerTests(unittest.TestCase):
             "original_ip_forward": "0", "original_guard_present": False,
             "camera_forward_created": True, "camera_postrouting_created": True,
         }
-        with tempfile.TemporaryDirectory() as temporary, \\
-             patch.object(helper, "STATE_DIR", Path(temporary)), \\
-             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "STATE_DIR", Path(temporary)), \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
              patch.object(helper, "load_active_camera_bridge", return_value=active):
             helper.CAMERA_BRIDGE_ACTIVE_PATH.write_text("active", encoding="utf-8")
             self.assertEqual(helper.camera_bridge_reserved_interfaces(), {"eth0", "wlan1"})

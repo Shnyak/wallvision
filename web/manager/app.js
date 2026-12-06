@@ -30,6 +30,14 @@
     window.setTimeout(function () { $("toast").className = "toast"; }, 3500);
   };
   var showError = function (id, error) { $(id).textContent = error.message || String(error); };
+  var applyRtspCredentials = function (rawUrl, username, password) {
+    if (!username && !password) return rawUrl;
+    var parsed = new URL(rawUrl);
+    if (parsed.protocol !== "rtsp:" && parsed.protocol !== "rtspt:") throw new Error("Укажите корректный RTSP URL.");
+    parsed.username = username;
+    parsed.password = password;
+    return parsed.toString();
+  };
   var connect = async function () {
     $("login").hidden = true;
     $("manager").hidden = false;
@@ -182,6 +190,8 @@
           $("camera-name").value = camera.name;
           $("camera-name").readOnly = true;
           $("camera-url").value = camera.url;
+          $("camera-username").value = "";
+          $("camera-password").value = "";
           $("camera-fullscreen").value = camera.fullscreen_url || "";
           $("camera-decoder").value = camera.decoder || "auto";
           $("camera-submit").textContent = "Сохранить изменения";
@@ -1131,8 +1141,11 @@
   $("camera-form").addEventListener("submit", async function (event) {
     event.preventDefault(); $("camera-error").textContent = "";
     var name = $("camera-name").value.trim(), url = $("camera-url").value.trim(), full = $("camera-fullscreen").value.trim();
-    var payload = { name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
+    var username = $("camera-username").value.trim(), password = $("camera-password").value;
     try {
+      url = applyRtspCredentials(url, username, password);
+      if (full) full = applyRtspCredentials(full, username, password);
+      var payload = { name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
       if (!await ensureCameraAuthorization()) return;
       if (editingCamera) await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) });
       else await api("/api/cameras", { method: "POST", body: JSON.stringify(payload) });
@@ -1271,6 +1284,8 @@
           $("camera-name").value = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_" + device.port;
           $("camera-name").readOnly = false;
           $("camera-url").value = candidate.uri;
+          $("camera-username").value = "";
+          $("camera-password").value = "";
           $("camera-fullscreen").value = "";
           $("camera-submit").textContent = "Сохранить камеру";
           $("camera-form").hidden = false;

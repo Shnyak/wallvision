@@ -75,7 +75,10 @@
         <div class="section-heading"><div><h1>Камеры</h1><p class="muted">Управление RTSP-источниками</p></div><button id="camera-add-toggle">Добавить камеру</button></div>
         <form id="camera-form" class="panel form-grid" hidden>
           <label>Идентификатор<input id="camera-name" required pattern="[A-Za-z0-9_-]+" maxlength="48"></label>
-          <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://user:password@camera/stream"></label>
+          <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
+          <label>Логин RTSP<input id="camera-username" autocomplete="off"></label>
+          <label>Пароль RTSP<input id="camera-password" type="password" autocomplete="new-password"></label>
+          <p class="muted wide">Логин и пароль будут добавлены к RTSP URL при сохранении. При изменении камеры для замены учётных данных заполните оба поля; пустые поля сохраняют текущий пароль.</p>
           <label class="wide">URL основного потока для fullscreen (необязательно)<input id="camera-fullscreen" type="text" placeholder="rtsp://..."></label>
           <label>Декодер<select id="camera-decoder"><option value="auto">Автоматически</option><option value="hardware">Аппаратный</option><option value="software">Программный</option></select></label>
           <div class="actions wide"><button id="camera-submit" type="submit">Сохранить камеру</button><button type="button" id="camera-cancel" class="secondary">Отмена</button></div>

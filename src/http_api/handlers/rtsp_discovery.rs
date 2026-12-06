@@ -137,11 +137,16 @@ pub async fn discover_rtsp_devices(
     let scanned_targets = scanned_hosts.saturating_mul(scanned_ports);
     let probe_timeout = Duration::from_millis(request.timeout_ms.unwrap_or(900).clamp(250, 2000));
     let started = Instant::now();
-    let targets = hosts.into_iter().flat_map(|host| ports.iter().copied().map(move |port| (host, port)));
+    // Materialize the bounded target list so the async handler does not
+    // retain a borrow of the local ports vector across the stream pipeline.
+    let targets: Vec<(Ipv4Addr, u16)> = hosts
+        .into_iter()
+        .flat_map(|host| ports.iter().copied().map(move |port| (host, port)))
+        .collect();
     let mut devices: Vec<RtspDevice> = futures::stream::iter(targets)
         .map(|(host, port)| async move { probe_rtsp(host, port, probe_timeout).await })
         .buffer_unordered(64)
-        .filter_map(async move |device| device)
+        .filter_map(|device| async move { device })
         .collect()
         .await;
     devices.sort_by(|left, right| left.host.cmp(&right.host).then(left.port.cmp(&right.port)));

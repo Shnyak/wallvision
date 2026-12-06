@@ -148,7 +148,7 @@ class NetworkBrokerTests(unittest.TestCase):
     def test_wifi_profile_rejects_invalid_unicode_without_uncaught_exception(self):
         for field, value in (("ssid", "\ud800"), ("password", "\ud800")):
             request = {
-                "op": "apply_profile", "interface": "wlan0", "expected_mac": "",
+                "op": "apply_profile", "interface": "wlan0", "expected_mac": "aa:bb:cc:dd:ee:ff",
                 "kind": "wifi", "ssid": "Office", "security": "sae",
                 "password": "sae-password", "ipv4": {"method": "auto"},
             }
@@ -167,6 +167,14 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertIn("key-mgmt=sae", keyfile)
         self.assertIn("pmf=3", keyfile)
         self.assertIn("psk=sae-password", keyfile)
+
+    def test_network_profile_requires_a_valid_adapter_mac(self):
+        request = {
+            "op": "apply_profile", "interface": "eth0", "expected_mac": "",
+            "kind": "ethernet", "ipv4": {"method": "auto"},
+        }
+        with self.assertRaises(helper.BrokerError):
+            helper.validate_profile_request(request)
 
     def test_stale_adapter_mac_is_rejected_before_profile_write(self):
         with patch.object(helper, "device_snapshot", return_value={
@@ -228,10 +236,22 @@ class NetworkBrokerTests(unittest.TestCase):
                     "op": "set_profile_priority", "uuid": profile["uuid"], "priority": 50
                 })
 
+    def test_forwarding_requires_mac_binding_for_both_adapters(self):
+        base = {
+            "op": "add_forwarding", "ingress_interface": "eth0",
+            "ingress_mac": "aa:bb:cc:dd:ee:01", "egress_interface": "eth1",
+            "egress_mac": "aa:bb:cc:dd:ee:02", "source_cidr": "192.168.1.0/24",
+            "protocol": "tcp", "external_port": 8554,
+            "destination_ip": "192.168.1.50", "destination_port": 554,
+        }
+        for field in ("ingress_mac", "egress_mac"):
+            with self.subTest(field=field), self.assertRaises(helper.BrokerError):
+                helper.validate_forwarding_request({**base, field: ""})
+
     def test_forwarding_validation_rejects_unsafe_targets_and_ports(self):
         base = {
-            "op": "add_forwarding", "ingress_interface": "eth0", "ingress_mac": "",
-            "egress_interface": "eth1", "egress_mac": "", "source_cidr": "192.168.1.0/24", "protocol": "tcp",
+            "op": "add_forwarding", "ingress_interface": "eth0", "ingress_mac": "aa:bb:cc:dd:ee:01",
+            "egress_interface": "eth1", "egress_mac": "aa:bb:cc:dd:ee:02", "source_cidr": "192.168.1.0/24", "protocol": "tcp",
             "external_port": 8554, "destination_ip": "192.168.1.50", "destination_port": 554,
         }
         self.assertEqual(helper.validate_forwarding_request(base)["destination_ip"], "192.168.1.50")

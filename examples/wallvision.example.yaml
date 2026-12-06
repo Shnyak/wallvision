@@ -81,3 +81,9 @@ panels:
 defaults:
   panel: outside                    # panel activated at startup
   rotation_interval: 20             # seconds between panel rotations (5-3600)
+
+# Optional Matter Bridge. Keep disabled until test credentials are deliberately enabled.
+matter:
+  enabled: false
+  development_credentials: false
+  # network_interface: wlan0  # empty/omitted selects the default-route interface

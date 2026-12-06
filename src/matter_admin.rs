@@ -286,17 +286,21 @@ impl MatterAdminRuntime {
                 "Matter reset restored the bridge on an unexpected administrator Fabric".into(),
             );
         }
+        // Switch the live runtime to the newly commissioned node before
+        // attempting stale-record cleanup. If cleanup fails, the operation
+        // reports the persistence issue but subsequent requests still use the
+        // valid CASE session established by recommissioning.
+        *self.node_id.write().await = info.node_id;
         if info.node_id != old_node_id {
             self.controller
                 .forget_node(old_node_id)
                 .await
                 .map_err(|e| {
                     format!(
-                        "recommissioning succeeded but stale controller node cleanup failed: {e}"
+                        "recommissioning succeeded and the live node was updated, but stale controller node cleanup failed: {e}"
                     )
                 })?;
         }
-        *self.node_id.write().await = info.node_id;
         Ok(())
     }
 }

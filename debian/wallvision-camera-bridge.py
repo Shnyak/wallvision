@@ -146,7 +146,8 @@ def render_dnsmasq_config(config, lease_file="/var/lib/wallvision/network/camera
         "dhcp-authoritative",
         "dhcp-range=" + config["pool_start"] + "," + config["pool_end"] + "," + config["lease"],
         "dhcp-option=option:router," + config["camera_address"],
-        "dhcp-option=option:dns-server," + config["camera_address"],
+        # port=0 disables dnsmasq DNS; advertise real upstream resolvers.
+        "dhcp-option=option:dns-server," + ",".join(config["uplink_dns"]),
         "dhcp-leasefile=" + lease_file,
         "no-resolv",
     ]
@@ -184,8 +185,8 @@ def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-
         "ProtectSystem=strict",
         "ProtectHome=true",
         "ReadWritePaths=/var/lib/wallvision/network",
-        "CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN",
-        "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN",
+        "CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW",
+        "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW",
         "",
         "[Install]",
         "WantedBy=multi-user.target",

@@ -87,7 +87,8 @@ class NetworkBrokerTests(unittest.TestCase):
              patch.object(helper, "nft_chain_exists", return_value=False), \
              patch.object(helper, "ensure_nft_chains", side_effect=lambda guard_forwarding=False: events.append(("nft-base", guard_forwarding))), \
              patch.object(helper, "run_exec", side_effect=lambda command, **_kw: events.append(command)), \
-             patch.object(helper, "set_ip_forward", side_effect=lambda value: events.append("forward-" + value)):
+             patch.object(helper, "set_ip_forward", side_effect=lambda value: events.append("forward-" + value)), \
+             patch.object(helper, "ensure_camera_dhcp_service", side_effect=lambda _config: events.append("dhcp-start")):
             result = helper.apply_camera_bridge({
                 "op": "apply_camera_bridge", "camera_interface": "eth0",
                 "camera_mac": "02:00:00:00:00:01", "uplink_interface": "wlan1",
@@ -102,6 +103,7 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertEqual(state["token_sha256"], hashlib.sha256(result["token"].encode("ascii")).hexdigest())
             self.assertEqual(events[0], "timer")
             self.assertIn(("nft-base", True), events)
+            self.assertEqual(events[-1], "dhcp-start")
             self.assertTrue(any(isinstance(item, list) and "wallvision:camera-bridge:guard-forward" in item for item in events))
             self.assertTrue(any(isinstance(item, list) and "wallvision:camera-bridge:guard-return" in item for item in events))
             self.assertTrue(result["pending_confirmation"])
@@ -128,13 +130,15 @@ class NetworkBrokerTests(unittest.TestCase):
                      patch.object(helper, "delete_nft_rule"), \
                      patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \
                      patch.object(helper, "set_ip_forward") as set_forward, \
-                     patch.object(helper, "stop_camera_bridge_rollback_timer"):
+                     patch.object(helper, "stop_camera_bridge_rollback_timer"), \
+                     patch.object(helper, "stop_camera_dhcp_service") as stop_dhcp:
                     result = helper.rollback_camera_bridge_transaction(transaction_id)
                 self.assertTrue(result["rolled_back"])
                 self.assertIn([helper.IP, "addr", "del", "192.168.50.1/24", "dev", "eth0"], commands)
                 self.assertIn([helper.IP, "addr", "replace", "192.168.50.2/24", "dev", "eth0"], commands)
                 self.assertIn([helper.IP, "link", "set", "dev", "eth0", "down"], commands)
                 self.assertFalse(any("flush" in command or "wlan0" in command for command in commands))
+                stop_dhcp.assert_called_once_with(config)
                 set_forward.assert_called_once_with("0")
                 self.assertFalse(helper.transaction_path(transaction_id).exists())
 
@@ -570,7 +574,8 @@ class NetworkBrokerTests(unittest.TestCase):
              patch.object(helper, "nft_rule_handle", return_value="9"), \
              patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \
              patch.object(helper, "remove_forwarding_guard") as remove_guard, \
-             patch.object(helper, "set_ip_forward") as set_forward:
+             patch.object(helper, "set_ip_forward") as set_forward, \
+             patch.object(helper, "ensure_camera_dhcp_service") as ensure_dhcp:
             helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
             result = helper.deactivate_camera_bridge()
         self.assertTrue(result["camera_bridge_deactivated"])
@@ -643,6 +648,7 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertTrue(result["camera_bridge_restored"])
         ensure.assert_called_once_with(guard_forwarding=True)
         set_forward.assert_called_once_with("1")
+        ensure_dhcp.assert_called_once_with(config)
         self.assertIn([helper.IP, "addr", "replace", "192.168.50.1/24", "dev", "eth0"], commands)
         self.assertTrue(any(command[1:4] == ["-4", "rule", "add"] for command in commands))
         self.assertFalse(any("wlan0" in command for command in commands))
@@ -960,6 +966,9 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertIn("port=0\nbind-interfaces\ninterface=eth0", rendered)
         self.assertIn("dhcp-range=192.168.50.100,192.168.50.150,7d", rendered)
         self.assertIn("dhcp-option=option:router,192.168.50.1", rendered)
+        # DHCP-only mode disables dnsmasq's DNS listener; advertise the
+        # upstream resolver instead of the Pi address.
+        self.assertIn("dhcp-option=option:dns-server,172.20.23.1", rendered)
         self.assertIn("server=172.20.23.1", rendered)
         self.assertNotIn("interface=wlan1", rendered)
         with self.assertRaises(planner.BridgeConfigError):
@@ -974,6 +983,7 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertIn("ProtectSystem=strict", unit)
         self.assertIn("ReadWritePaths=/var/lib/wallvision/network", unit)
         self.assertIn("CAP_NET_ADMIN", unit)
+        self.assertIn("CAP_NET_RAW", unit)
         self.assertNotIn("dnsmasq.service", unit)
         self.assertIn("\n[Service]\n", unit)
         self.assertTrue(unit.endswith("\n"))

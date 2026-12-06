@@ -34,6 +34,9 @@ IP_FORWARD_PATH = Path("/proc/sys/net/ipv4/ip_forward")
 STATE_DIR = Path("/var/lib/wallvision/network")
 FORWARDING_STATE_PATH = STATE_DIR / "forwarding.json"
 CAMERA_BRIDGE_ACTIVE_PATH = STATE_DIR / "camera-bridge-active.json"
+CAMERA_DHCP_CONFIG_PATH = STATE_DIR / "camera-dhcp.conf"
+CAMERA_DHCP_UNIT_PATH = Path("/etc/systemd/system/wallvision-camera-dhcp.service")
+CAMERA_DHCP_UNIT = "wallvision-camera-dhcp.service"
 PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 MAX_REQUEST = 65536
 MAX_OUTPUT = 65536
@@ -383,6 +386,84 @@ def atomic_json(path, value):
             os.unlink(temporary)
         except FileNotFoundError:
             pass
+
+
+def atomic_text(path, value, mode=0o600):
+    """Atomically install generated text with explicit permissions."""
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 65536:
+        raise BrokerError("generated network configuration is invalid or too large")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".wallvision-", dir=str(path.parent))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(value)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        os.chmod(path, mode)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def camera_dhcp_file_contents(config):
+    return (
+        camera_bridge.render_dnsmasq_config(config),
+        camera_bridge.render_dnsmasq_systemd_unit(str(CAMERA_DHCP_CONFIG_PATH)),
+    )
+
+
+def ensure_camera_dhcp_service(config):
+    """Install and start a DHCP-only dnsmasq unit bound to the camera port."""
+    config_text, unit_text = camera_dhcp_file_contents(config)
+    for path, expected, mode in (
+        (CAMERA_DHCP_CONFIG_PATH, config_text, 0o600),
+        (CAMERA_DHCP_UNIT_PATH, unit_text, 0o644),
+    ):
+        if path.exists():
+            try:
+                metadata = path.lstat()
+                actual = path.read_text(encoding="utf-8")
+            except OSError as error:
+                raise BrokerError("camera DHCP service file is unavailable") from error
+            if not stat.S_ISREG(metadata.st_mode) or actual != expected:
+                raise BrokerError("camera DHCP service file is owned by another configuration")
+        else:
+            atomic_text(path, expected, mode)
+    run_exec([SYSTEMCTL, "daemon-reload"], timeout=15)
+    run_exec([SYSTEMCTL, "enable", "--now", CAMERA_DHCP_UNIT], timeout=20)
+    return {"camera_dhcp_active": True}
+
+
+def stop_camera_dhcp_service(config):
+    """Stop only WallVision DHCP and remove only its exact generated files."""
+    config_text, unit_text = camera_dhcp_file_contents(config)
+    if CAMERA_DHCP_UNIT_PATH.exists():
+        try:
+            metadata = CAMERA_DHCP_UNIT_PATH.lstat()
+            actual_unit = CAMERA_DHCP_UNIT_PATH.read_text(encoding="utf-8")
+        except OSError as error:
+            raise BrokerError("camera DHCP service unit is unavailable") from error
+        if not stat.S_ISREG(metadata.st_mode) or actual_unit != unit_text:
+            raise BrokerError("camera DHCP service unit was changed outside WallVision")
+    run_exec([SYSTEMCTL, "disable", "--now", CAMERA_DHCP_UNIT], timeout=20, check=False)
+    for path, expected in (
+        (CAMERA_DHCP_CONFIG_PATH, config_text),
+        (CAMERA_DHCP_UNIT_PATH, unit_text),
+    ):
+        try:
+            metadata = path.lstat()
+            if stat.S_ISREG(metadata.st_mode) and path.read_text(encoding="utf-8") == expected:
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            raise BrokerError("could not safely remove generated camera DHCP files") from error
+    run_exec([SYSTEMCTL, "daemon-reload"], timeout=15, check=False)
+    return {"camera_dhcp_active": False}
 
 
 def profile_keyfile_path(profile_uuid):
@@ -1166,7 +1247,8 @@ def restore_active_camera_bridge():
             if not nft_rule_handle("forward_guard", command[-1]):
                 run_exec(command, timeout=10)
     set_ip_forward("1")
-    return {"camera_bridge_restored": True, "camera_interface": config["camera_interface"]}
+    ensure_camera_dhcp_service(config)
+    return {"camera_bridge_restored": True, "camera_interface": config["camera_interface"], "camera_dhcp_active": True}
 
 
 def deactivate_camera_bridge(preserve_shared=False):
@@ -1191,6 +1273,8 @@ def deactivate_camera_bridge(preserve_shared=False):
     }
     if table_routes.strip() and any(line.strip() not in allowed_routes for line in table_routes.splitlines()):
         raise BrokerError("camera bridge routing table contains foreign routes; refusing deactivation")
+    # Stop DHCP before removing the camera-facing address and routes.
+    stop_camera_dhcp_service(config)
     # Delete only the dedicated chains created by this feature.
     for command in camera_bridge.rollback_plan(config):
         if command[1:4] == ["flush", "chain", "ip"] or command[1:4] == ["delete", "chain", "ip"]:
@@ -1435,6 +1519,7 @@ def camera_bridge_snapshot(interface):
 
 def restore_camera_bridge_state(transaction_id, state):
     config = state["config"]
+    stop_camera_dhcp_service(config)
     for command in camera_bridge.rollback_plan(config):
         if "camera_forward" in command and not state["camera_forward_created"]:
             continue
@@ -1536,6 +1621,7 @@ def apply_camera_bridge(request):
             for command in camera_bridge.guard_activation_plan(config):
                 run_exec(command, timeout=10)
         set_ip_forward("1")
+        ensure_camera_dhcp_service(config)
         state["status"] = "pending"
         atomic_json(state_path, state)
     except Exception as error:

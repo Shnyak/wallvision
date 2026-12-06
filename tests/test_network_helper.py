@@ -174,6 +174,107 @@ class NetworkBrokerTests(unittest.TestCase):
                 })
             snapshot.assert_not_called()
 
+    def test_network_dispatch_refreshes_policy_default_after_dhcp_gateway_change(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            active_path = Path(temporary) / "camera-bridge-active.json"
+            helper.atomic_json(active_path, state)
+            commands = []
+            camera_route = "192.168.50.0/24 dev eth0 src 192.168.50.1"
+            def fake_run(command, **_kwargs):
+                commands.append(list(command))
+                if command[1:5] == ["-4", "route", "show", "table"]:
+                    return camera_route + "\n" + "default via 192.0.2.1 dev wlan1\n"
+                if command[1:4] == ["--get-values", "IP4.GATEWAY", "device"]:
+                    return "192.0.2.254\n"
+                if command[1:4] == ["-4", "route", "get"]:
+                    return "192.0.2.254 dev wlan1 src 192.0.2.10"
+                return ""
+            with patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
+                 patch.object(helper, "device_snapshot", return_value={"mac": config["uplink_mac"]}), \
+                 patch.object(helper, "run_exec", side_effect=fake_run):
+                result = helper.refresh_camera_uplink("wlan1", "dhcp4-change")
+            updated = json.loads(active_path.read_text(encoding="utf-8"))
+            self.assertTrue(result["camera_bridge_uplink_refreshed"])
+            self.assertEqual(result["gateway"], "192.0.2.254")
+            self.assertEqual(updated["config"]["uplink_gateway"], "192.0.2.254")
+            self.assertIn([
+                helper.IP, "-4", "route", "replace", "default", "via",
+                "192.0.2.254", "dev", "wlan1", "table", "200",
+            ], commands)
+
+    def test_network_dispatch_down_removes_only_the_owned_policy_default(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            active_path = Path(temporary) / "camera-bridge-active.json"
+            helper.atomic_json(active_path, state)
+            commands = []
+            def fake_run(command, **_kwargs):
+                commands.append(list(command))
+                if command[1:5] == ["-4", "route", "show", "table"]:
+                    return (
+                        "192.168.50.0/24 dev eth0 src 192.168.50.1\n"
+                        "default via 192.0.2.1 dev wlan1\n"
+                    )
+                return ""
+            with patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
+                 patch.object(helper, "device_snapshot", return_value={"mac": config["uplink_mac"]}), \
+                 patch.object(helper, "run_exec", side_effect=fake_run):
+                result = helper.refresh_camera_uplink("wlan1", "down")
+            self.assertIsNone(result["gateway"])
+            self.assertIn([
+                helper.IP, "-4", "route", "del", "default", "via",
+                "192.0.2.1", "dev", "wlan1", "table", "200",
+            ], commands)
+
+    def test_network_dispatch_ignores_unselected_adapters_and_refuses_foreign_routes(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            active_path = Path(temporary) / "camera-bridge-active.json"
+            helper.atomic_json(active_path, state)
+            with patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
+                 patch.object(helper, "device_snapshot") as snapshot, \
+                 patch.object(helper, "run_exec") as run:
+                ignored = helper.refresh_camera_uplink("wlan0", "up")
+                self.assertFalse(ignored["camera_bridge_uplink_refreshed"])
+                snapshot.assert_not_called()
+                run.assert_not_called()
+                snapshot.return_value = {"mac": config["uplink_mac"]}
+                run.return_value = "default via 198.51.100.1 dev wlan1\n"
+                with self.assertRaisesRegex(helper.BrokerError, "route not owned"):
+                    helper.refresh_camera_uplink("wlan1", "up")
+                run.assert_called_once()
+
     def test_camera_bridge_apply_persists_token_digest_and_starts_rollback_before_mutation(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",

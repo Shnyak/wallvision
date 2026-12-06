@@ -581,6 +581,7 @@ def apply_profile(request):
         raise BrokerError("selected adapter type changed")
     if not device["mac"] or device["mac"] != profile["expected_mac"]:
         raise BrokerError("selected adapter MAC address changed")
+    ensure_interface_not_camera_bridge_reserved(profile["interface"])
 
     transaction_id = uuid.uuid4().hex
     candidate_uuid = str(uuid.uuid4())
@@ -681,6 +682,7 @@ def confirm_transaction(request):
             raise BrokerError("network transaction confirmation failed")
         if state.get("status") != "pending":
             raise BrokerError("network transaction is not awaiting confirmation")
+        ensure_interface_not_camera_bridge_reserved(state["interface"])
         ensure_persistent_profile_file(state["candidate_uuid"])
         run_exec([
             NMCLI, "connection", "modify", "uuid", state["candidate_uuid"],
@@ -777,6 +779,7 @@ def owned_profile(profile_uuid):
 def set_profile_priority(request):
     validate_keys(request, ("op", "uuid", "priority"))
     profile = owned_profile(request["uuid"])
+    ensure_interface_not_camera_bridge_reserved(profile["interface"])
     priority = request["priority"]
     if not isinstance(priority, int) or isinstance(priority, bool) or not -999 <= priority <= 999:
         raise BrokerError("invalid autoconnect priority")
@@ -791,6 +794,7 @@ def set_profile_priority(request):
 def delete_profile(request):
     validate_keys(request, ("op", "uuid"))
     profile = owned_profile(request["uuid"])
+    ensure_interface_not_camera_bridge_reserved(profile["interface"])
     if profile["active"]:
         raise BrokerError("active connection profile cannot be deleted")
     run_exec([NMCLI, "connection", "delete", "uuid", profile["uuid"]], timeout=10)
@@ -1305,6 +1309,59 @@ def load_active_camera_bridge():
         raise BrokerError("confirmed camera bridge state is unavailable or invalid") from error
 
 
+def camera_bridge_reserved_interfaces():
+    """Return both adapters reserved by active or pending Camera Bridge state."""
+    reserved = set()
+    if CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        active = load_active_camera_bridge()
+        reserved.update((
+            active["config"]["camera_interface"],
+            active["config"]["uplink_interface"],
+        ))
+    for path in STATE_DIR.glob("*.json"):
+        if path == CAMERA_BRIDGE_ACTIVE_PATH or path == FORWARDING_STATE_PATH:
+            continue
+        try:
+            with path.open("r", encoding="utf-8") as stream:
+                raw = json.load(stream)
+        except (OSError, ValueError):
+            continue
+        if isinstance(raw, dict) and raw.get("kind") == "camera_bridge":
+            try:
+                pending = camera_bridge.validate_transaction_state(raw, path.stem)
+            except camera_bridge.BridgeConfigError as error:
+                raise BrokerError("pending camera bridge state is invalid") from error
+            reserved.update((
+                pending["config"]["camera_interface"],
+                pending["config"]["uplink_interface"],
+            ))
+    return reserved
+
+
+def pending_network_profile_interfaces():
+    """Find adapters with an unconfirmed NetworkManager profile transaction."""
+    pending = set()
+    for path in STATE_DIR.glob("*.json"):
+        if path in (CAMERA_BRIDGE_ACTIVE_PATH, FORWARDING_STATE_PATH):
+            continue
+        try:
+            with path.open("r", encoding="utf-8") as stream:
+                state = json.load(stream)
+        except (OSError, ValueError):
+            continue
+        if isinstance(state, dict) and "candidate_uuid" in state and "interface" in state:
+            interface = state["interface"]
+            if not isinstance(interface, str) or not INTERFACE_RE.fullmatch(interface):
+                raise BrokerError("pending NetworkManager profile state is invalid")
+            pending.add(interface)
+    return pending
+
+
+def ensure_interface_not_camera_bridge_reserved(interface):
+    if interface in camera_bridge_reserved_interfaces():
+        raise BrokerError("network adapter is reserved by the active or pending Camera Bridge; deactivate it first")
+
+
 def camera_bridge_status():
     if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
         return {"active": False}
@@ -1697,6 +1754,9 @@ def apply_camera_bridge(request):
     intent = {key: value for key, value in request.items() if key != "op"}
     preflight = validate_camera_bridge({"op": "validate_camera_bridge", **intent})
     config = preflight["configuration"]
+    pending_profiles = pending_network_profile_interfaces()
+    if {config["camera_interface"], config["uplink_interface"]} & pending_profiles:
+        raise BrokerError("selected adapter has an unconfirmed NetworkManager profile transaction")
     camera_up, original_addresses = camera_bridge_snapshot(config["camera_interface"])
     camera_nm = device_snapshot(config["camera_interface"])
     if camera_nm.get("mac", "").lower() != config["camera_mac"]:

@@ -255,7 +255,11 @@ impl AppState {
             matter_control: Arc::new(RwLock::new(None)),
             #[cfg(feature = "matter")]
             matter_admin: Arc::new(RwLock::new(None)),
-            matter_admin_status: Arc::new(RwLock::new(if cfg.matter.enabled { "starting".into() } else { "disabled".into() })),
+            matter_admin_status: Arc::new(RwLock::new(if cfg.matter.enabled {
+                "starting".into()
+            } else {
+                "disabled".into()
+            })),
             config: Arc::new(RwLock::new(cfg.clone())),
             config_update_lock: Arc::new(Mutex::new(())),
             manager,

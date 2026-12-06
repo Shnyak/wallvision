@@ -25,15 +25,20 @@ configuration:
   installation.
 - Initial master-password setup is one-time and requires the installation
   Bearer token. Login and logout are public authentication endpoints; state
-  changing requests with an Origin header are rejected unless the Origin host
-  matches the request Host.
-- The browser uses a 12-hour HttpOnly, SameSite=Strict session cookie. It
-  retries a protected action once after prompting for the master password when
-  the session has expired. Home Assistant and local command-line clients can
-  use the installation token for protected operations.
+  changing browser requests with an Origin header must match both the request
+  Host and the configured public scheme.
+- The browser uses a 12-hour HttpOnly, SameSite=Strict session cookie, with
+  the Secure attribute when the public scheme is HTTPS. It retries a protected
+  action once after prompting for the master password when the session has
+  expired. Home Assistant and local command-line clients can use the
+  installation token for protected operations.
 
 Keep port 8080 on a trusted LAN or behind a correctly configured TLS reverse
-proxy; the default HTTP listener is not encrypted.
+proxy; the default HTTP listener is not encrypted. When TLS terminates at a
+reverse proxy, set `WALLVISION_PUBLIC_SCHEME=https` in
+`/etc/wallvision/restart.env` and preserve the original Host header. Direct
+HTTP installations use the default `http` scheme. The daemon rejects an
+invalid scheme value rather than weakening the Origin check.
 
 An administrator can read the initial token locally:
 

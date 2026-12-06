@@ -13,17 +13,18 @@
 
 ## Текущий статус (проверено 2026-12-06)
 - Основной репозиторий: [Shnyak/wallvision](https://github.com/Shnyak/wallvision), ветка `feature/web-manager-matter`.
-- Основной PR: [#68](https://github.com/Shnyak/wallvision/pull/68), открыт, Draft, не слит.
-- Последний code HEAD: `9e1dce916e00e151ece86f85b5d32c29693738f9`; последние commits исправляют и расширяют Chromium browser E2E и устойчивость установки CI-зависимостей.
-- Сетевой блок уже опубликован в рабочей ветке, но по согласованному порядку текущая работа остаётся на Web Manager; к следующему блоку не переключаться до завершения Web acceptance.
-- CI для актуального code HEAD `9e1dce9`: [run 47573265761](https://github.com/Shnyak/wallvision/actions/runs/47573265761) — SUCCESS. Проверены installer/dependency setup, embedded JS, Rust/API tests, Chromium browser E2E, native-pipeline tests, FFmpeg/DRM renderer, `cargo fmt --check` и `cargo clippy --locked --all-targets`; package build skipped согласно политике. Browser E2E дополнительно проверяет неизвестную камеру, повторный ID слота, неизвестный grid slot и успешное сохранение корректной панели. Hardware camera/NVR и reboot acceptance не проводились.
-- Спецификация сетевого менеджера находится в `docs/NETWORK_MANAGER.md`; её реализация опубликована в рабочей ветке.
-- Полное удаление legacy identity `viewpie` ещё не выполнено; чистая установка без миграции остаётся обязательным требованием отдельного следующего этапа.
+- Основной PR: [#68](https://github.com/Shnyak/wallvision/pull/68), открыт, Draft, не слит; merge/release не выполнялись.
+- Последний проверенный code HEAD: `1d4d126837510afa0725986dbbd3ddf833e4f481`.
+- Push CI [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191) и PR CI [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) — SUCCESS. Прошли installer/helper, embedded JS, Rust/API tests, native pipeline, FFmpeg/DRM renderer, Chromium browser E2E, `cargo fmt --check` и `cargo clippy --locked --all-targets`. Package build jobs skipped согласно политике.
+- Web Manager базовая реализация и программные browser/CI проверки завершены; ручная cross-browser/device проверка, реальные камеры/NVR и reboot acceptance остаются.
+- NetworkManager UI/API, persistent profiles, transactional rollback, root broker и opt-in DNAT/NAT security hardening реализованы и прошли CI; аппаратная проверка адаптеров, восстановления сети и реального NAT ещё не проводилась.
+- Полное удаление legacy identity `viewpie` и clean install без миграции остаются отдельным обязательным этапом.
+- Спецификация сети: `docs/NETWORK_MANAGER.md`. Текущий DNAT не является отдельным camera-subnet masquerade bridge; этот мост остаётся следующим сетевым этапом.
 - Monitor: [PR #9](https://github.com/Shnyak/wallvision-monitor/pull/9), Draft, не слит; HEAD `29162cabae7c544be6028db41e100ac906f549f3`; [CI run 47500200080](https://github.com/Shnyak/wallvision-monitor/actions/runs/47500200080) — SUCCESS.
 - HDMI-CEC: WallVision [PR #63](https://github.com/Shnyak/wallvision/pull/63), Draft; HA integration [PR #48](https://github.com/Shnyak/wallvision-home-assistant-integration/pull/48), Draft. Аппаратная проверка не проводилась.
 - Последний опубликованный WallVision release: [v0.3.6](https://github.com/Shnyak/wallvision/releases/tag/v0.3.6). v0.3.7 и Monitor release не опубликованы.
-- Проверка на RegMon02/запасном SD: не проводилась. Работающие устройства не изменялись.
-- Готовый установочный комплект: не готов.
+- Проверка на RegMon02/запасном SD не проводилась. Работающие устройства и сеть не изменялись.
+- Готовый установочный комплект не готов; package matrix запускать только после завершения всех модулей.
 
 ## Реализованные части (не означают завершение родительских задач)
 - [x] Базовый Web Manager встроен в существующий Axum HTTP server; базовые camera/panel workflows и grid assignment editor присутствуют в PR #68.
@@ -55,7 +56,8 @@
 - [x] DONE — начальный password bootstrap/login, PBKDF2-HMAC-SHA256 verifier, 12h HttpOnly/SameSite session cookies, login rate limit и same-origin checks присутствуют в PR #68.
 - [ ] TODO — усилить до production: оценить KDF (Argon2id), CSRF/revocation/logout, recovery/reset, security audit и тесты.
 - [ ] IN PROGRESS — device-bound AES-256-GCM vault реализован: случайный ключ в /var/lib/wallvision, 0700/0600, автоматическая миграция plaintext URL при Config::load, шифрование при save_atomic, systemd доступ к каталогу. Symlink/TOCTOU защита усилена через pinned directory fd, openat/O_NOFOLLOW и проверку owner/type/mode ключевого файла и каталога; добавлены тесты symlink и plaintext с префиксом `wv1:`. RTSP credentials маскируются в CameraDto и Debug для FeedConfig/DecoderInner; дополнительно маскируются распространённые query-параметры `username`, `password`, `token`, `auth`, `api_key` и другие credential-like ключи. При редактировании неизменённые замаскированные user-info/query секреты восстанавливаются из сохранённой конфигурации, обычные параметры URL остаются редактируемыми. Добавлены unit tests для redaction/restore, включая совместное использование user-info и query credentials. Реализован portable backup/restore: YAML с расшифрованными URL существует только в памяти, архив защищён AES-256-GCM и PBKDF2-HMAC-SHA256 (600 000 итераций, случайная 16-byte salt, 12-byte nonce, 16-byte tag); отдельная парольная фраза 12–1024 bytes. Restore проверяет AEAD и валидирует Config до записи, затем повторно шифрует RTSP URL ключом целевого устройства; source key не экспортируется. API `/api/backup/export` и `/api/backup/restore`, UI формы добавлены в Web Manager; после restore требуется reboot. HTTP API integration test проверяет бинарный export, cache/no-store headers, отказ без токена и Origin, разрешение same-origin browser export/restore по отдельной backup passphrase без master camera session, запрет cross-origin, wrong passphrase, tampered archive, сохранность destination при ошибках и успешный restore. Unit/API tests, native pipeline, FFmpeg/DRM, fmt и Clippy прошли в [PR CI 47563707076](https://github.com/Shnyak/wallvision/actions/runs/47563707076) и [push CI 47563702555](https://github.com/Shnyak/wallvision/actions/runs/47563702555) на code HEAD `570ee5a`; package build skipped. Browser E2E и hardware reboot acceptance остаются.
-- [ ] TODO — завершить системную страницу: диагностика потоков/декодеров, логи без секретов, обновления и безопасный перезапуск; обзор расширен датой сборки и load average.
+- [x] DONE — базовая системная страница: uptime, CPU temperature/load, load average, RAM/root storage, decoder diagnostics, update check/install и безопасный host restart; Chromium E2E/CI прошли на HEAD `1d4d126`.
+- [ ] TODO — отдельный просмотр системных логов с обязательной редактировкой секретов; реальные обновление/перезагрузка и boot recovery проверить на Raspberry Pi.
 - [ ] TODO — реализовать реальные формы подключения Home Assistant и Matter commissioning; текущий раздел интеграций содержит только статические карточки.
 - [ ] TODO — проверить мобильный и desktop интерфейс в браузерах.
 - [x] DONE — добавлен Chromium/Playwright browser E2E на headless сервере: Manager открывается без master password; camera create/edit/delete требует мастер-сессию; session reload/logout; RTSP query-secret masking; backup download/restore без camera master session; mobile viewport smoke; NVR public-target rejection и Dahua/Hikvision manual RTSP URL construction. Скрипт `tests/web_manager_browser_e2e.js`, fixture `tests/fixtures/web_manager_browser.yaml`; latest push [47567895667](https://github.com/Shnyak/wallvision/actions/runs/47567895667) и PR [47567900737](https://github.com/Shnyak/wallvision/actions/runs/47567900737) SUCCESS.
@@ -69,20 +71,28 @@
 ### Сеть — встроенные и USB адаптеры
 Связанная задача: [#71 NetworkManager](https://github.com/Shnyak/wallvision/issues/71).
 - [x] DONE — read-only inventory перечисляет все NetworkManager устройства, включая дополнительные USB/виртуальные Ethernet и Wi-Fi; показывает MAC, driver, IPv4/IPv6, gateway и SSID активного Wi-Fi; сканирование привязано к явно выбранному Wi-Fi интерфейсу. Добавлены unit-тесты проверки имени интерфейса и точного выбора Wi-Fi адаптера. Проверено CI на commit `fcd93663`: Rust tests, native pipeline, FFmpeg/DRM renderer, fmt, clippy и все три package targets прошли в runs [47511709179](https://github.com/Shnyak/wallvision/actions/runs/47511709179) и [47511713907](https://github.com/Shnyak/wallvision/actions/runs/47511713907). Hardware validation не проводилась; сетевые профили не менялись.
-- [ ] IN PROGRESS — в staged batch реализованы независимые настройки всех обнаруженных Ethernet/Wi-Fi адаптеров, Wi-Fi open/WPA2/WPA3 SAE, сохранение нескольких профилей и приоритеты автоподключения; профили WallVision можно безопасно удалять только если они не активны.
-- [ ] IN PROGRESS — добавлены DHCP/static IPv4/IPv6, DNS, gateway, default-route metrics и статические маршруты; inventory показывает IPv4/IPv6 route table per interface.
-- [ ] IN PROGRESS — ONVIF WS-Discovery привязан к выбранному адаптеру; его подсеть определяется автоматически, дополнительные CIDR проверяются и объединяются с фильтром ответов. Это фильтрация multicast discovery results, не unicast port scan.
-- [ ] IN PROGRESS — root-owned Network Broker реализован в staged batch: strict bounded JSON, operation/field allowlist, SO_PEERCRED с точной проверкой UID `wallvision`, без shell, с mode-0600 NetworkManager keyfile и без секретов в argv/logs.
-- [ ] IN PROGRESS — реализована 90-секундная транзакция: candidate profile, одноразовый токен (хранится только hash), подтверждение из Web Manager и автоматический rollback при таймауте/ошибке; pending transactions откатываются также при boot после power loss.
-- [ ] TODO — проверить сценарии восстановления Ethernet и работу с несколькими USB адаптерами на RegMon02; аппаратная проверка ещё не проводилась.
+- [x] DONE — Web Manager настраивает все обнаруженные Ethernet/Wi-Fi адаптеры с обязательной MAC-привязкой; поддерживает open/WPA2/WPA3-SAE, несколько профилей, автоподключение и приоритеты. WPA3 пароль проверен Chromium E2E.
+- [x] DONE — DHCP/static IPv4/IPv6, DNS, gateway, default-route metrics, статические маршруты и per-interface route inventory реализованы.
+- [x] DONE — ONVIF WS-Discovery привязан к выбранному адаптеру; подсеть определяется автоматически, дополнительные CIDR проверяются и объединяются с фильтром ответов. Это фильтрация multicast discovery results, не unicast port scan.
+- [x] DONE — root-owned Network Broker: bounded JSON, operation/field allowlist, SO_PEERCRED с точной проверкой UID `wallvision`, без shell; Wi-Fi secrets не попадают в argv/logs.
+- [x] DONE — профили сохраняются как root-owned mode-0600 keyfiles в `/etc/NetworkManager/system-connections`; они переживают выход broker/reboot. Подтверждение проверяет наличие и права файла; rollback удаляет только candidate. Добавлена запись каталога в systemd sandbox.
+- [x] DONE — 90-секундная транзакция: candidate profile, одноразовый токен (хранится только hash), подтверждение из Web Manager, rollback при таймауте/ошибке и boot recovery после power loss.
+- [ ] TODO — аппаратно проверить восстановление Ethernet и работу с несколькими USB адаптерами на RegMon02.
 
 ### Проброс камер / NAT / firewall
-- [ ] IN PROGRESS — staged batch добавляет отдельный UI/API для входящего DNAT, явно выключенный по умолчанию. Для каждого правила обязательны входной/целевой интерфейсы, MAC, TCP/UDP, порты, private IPv4 камеры и разрешённая source CIDR. Новое правило требует отдельного одноразового подтверждения в течение 90 секунд; без подтверждения оно удаляется по таймеру или при следующей загрузке.
-- [ ] IN PROGRESS — nftables используется только в отдельной таблице `ip wallvision`; правила имеют индивидуальные handles/comments, чужие таблицы не flush/replace. Включение IPv4 forwarding фиксируется и откатывается, после reboot восстанавливаются только подтверждённые правила, а pending NAT rules откатываются.
-- [ ] IN PROGRESS — удаление пакета останавливает broker, откатывает pending network transactions и удаляет только принадлежащие WallVision NAT rules.
-- [ ] IN PROGRESS — добавлены тесты для NAT token hash, timer dispatch, удаления правил и sysctl rollback; автоматический CI ещё не запускался.
-- [ ] TODO — CI и аудит nftables command construction, внешних конфликтов портов, восстановления после reboot и удаления пакета.
-- [ ] TODO — документировать hairpin NAT, IPv4-only, CGNAT и внешний маршрутизатор; аппаратно проверить включение/выключение, интерфейсы и отсутствие непреднамеренного доступа.
+- [x] DONE — отдельный UI/API для входящего DNAT, выключенный по умолчанию. Требуются ingress/egress interfaces с MAC, TCP/UDP, ports, private IPv4 destination и explicit source CIDR; подтверждение отдельным токеном в течение 90 секунд, timeout/boot rollback.
+- [x] DONE — отдельная таблица `ip wallvision`; не flush/replace чужие таблицы. Локальные TCP listeners и UDP bindings на внешнем порту выявляются и блокируют конфликт; проверка `nft --version` выполняется до изменения `ip_forward`; пакет рекомендует `nftables`.
+- [x] DONE — если IPv4 forwarding был выключен до WallVision, включается `forward_guard` с policy drop: пропускает только заданный DNAT flow и established/related replies. Если forwarding был включён ранее, существующая политика не подменяется. Значение sysctl восстанавливается после удаления последнего правила.
+- [x] DONE — общая `flock` блокировка сериализует API, timer rollback, boot restore и delete; устранена гонка между подтверждением NAT и таймером.
+- [x] DONE — CI tests покрывают MAC binding, port conflicts, missing nftables, token hash, timer dispatch, guard chain, boot restore, deletion и sysctl rollback. Push [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191) и PR [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) SUCCESS; package build skipped.
+- [ ] TODO — аппаратно проверить реальную достижимость камеры через DNAT, reboot restore и удаление пакета; отдельно проверить конфликты с правилами сторонних nftables таблиц.
+- [ ] TODO — документировать hairpin NAT, IPv4-only, CGNAT и внешний маршрутизатор.
+
+### Camera passthrough / masquerade bridge — отдельная функция, не DNAT
+- [ ] TODO — отдельный opt-in мост: камера в Ethernet LAN `192.168.50.0/24`, адрес Pi `192.168.50.1`, DHCP через dnsmasq `192.168.50.100–150`, lease 7 дней, gateway/DNS `192.168.50.1`.
+- [ ] TODO — uplink выбирается по отдельной роли/сохранённому MAC; не переключать основной `wlan0`. Поддержать USB Wi-Fi uplink, безопасный autodetect и fail-closed при неоднозначности.
+- [ ] TODO — policy routing (table 200) для camera subnet через выбранный uplink, nftables masquerade и ограниченные camera ports `80, 8000, 8860, 8862`; без SADP relay.
+- [ ] TODO — transactional enable/disable, timed rollback, boot recovery, DHCP lease event handling и тесты, не меняющие реальную сеть в CI.
 
 ### Matter Bridge — универсальный, не HA-only
 Связанная задача: [#67](https://github.com/Shnyak/wallvision/issues/67). Архитектура: [docs/MATTER_BRIDGE.md](docs/MATTER_BRIDGE.md).
@@ -150,6 +160,9 @@
 
 2026-12-05T13:52:31Z — IN PROGRESS — staged implementation включает clean-install identity, NetworkManager broker, WPA2/WPA3 profiles, DHCP/static IPv4/IPv6, routes/metrics, per-interface ONVIF discovery, 90s profile rollback с boot recovery, opt-in DNAT с обязательным 90s confirmation, uninstall cleanup, тесты и manual package-build gate — [implementation commit 1b05d4a](https://github.com/Shnyak/wallvision/commit/1b05d4a64467fa86906a1f9274f6dcb06381c9d6). Branch ref не обновлён, CI и hardware validation не запускались.
 
+
+
+2026-12-06T05:48:35Z — DONE — сетевой менеджер и NAT hardening прошли полный CI на code HEAD `1d4d126`: persistent NetworkManager profiles, MAC-bound mutations, WPA3 browser E2E, NAT lock, local port conflict checks, nftables preflight и default-drop guard — [push CI 47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191), [PR CI 47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) SUCCESS; package build skipped. Hardware network/camera acceptance не проводилась; live network не менялась.
 
 ## Build policy
 - Push/PR CI runs tests, formatting and static checks only; it does not build Debian installation packages.

@@ -517,7 +517,7 @@
         (profile.active ? " disabled" : "") + '>Удалить</button></div></article>';
     }).join("") || '<p class="muted">Сохранённых подключений WallVision пока нет.</p>';
     var configurable = networkDevices.filter(function (device) {
-      return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен";
+      return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен" && !!device.mac;
     });
     var discoverySelect = $("discovery-interface");
     var previousDiscovery = discoverySelect.value;
@@ -559,10 +559,10 @@
     $("wifi-scan").disabled = wifiDevices.length === 0;
     $("network-devices").innerHTML = networkDevices.map(function (device) {
       var label = device.kind === "wifi" ? "Wi-Fi" : device.kind === "ethernet" ? "Ethernet" : device.kind;
-      var canConfigure = device.state !== "не обнаружен" && (device.kind === "wifi" || device.kind === "ethernet");
+      var canConfigure = device.state !== "не обнаружен" && !!device.mac && (device.kind === "wifi" || device.kind === "ethernet");
       return '<article class="list-item"><div><strong>' + escapeHtml(label + " · " + device.interface) + '</strong><small>' +
         escapeHtml(device.state) + (device.connection ? " · " + escapeHtml(device.connection) : "") + '</small>' +
-        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : '') +
+        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : (canConfigure ? '': '<small>Изменение отключено: MAC-адрес адаптера не определён</small>')) +
         (device.driver ? '<small>Драйвер: ' + escapeHtml(device.driver) + '</small>' : '') +
         (device.ssid ? '<small>SSID: ' + escapeHtml(device.ssid) + '</small>' : '') +
         (device.wifi_signal != null ? '<small>Сигнал Wi-Fi: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +

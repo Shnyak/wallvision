@@ -86,7 +86,7 @@ jobs:
       - run: cargo clippy --locked --all-targets
 
   build:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_packages == true
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) || github.ref == 'refs/heads/validation/network-package-build'
     needs: test
     runs-on: ubuntu-24.04
     strategy:
@@ -105,5 +105,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Cross-build the Debian package without Docker
         run: ./scripts/build-deb.sh ${{ matrix.distro }} ${{ matrix.arch }}
+      - name: Generate package checksums
+        run: sha256sum dist/*.deb > dist/SHA256SUMS && cat dist/SHA256SUMS
+      - name: Upload Debian package and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallvision-${{ matrix.distro }}-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
+          if-no-files-found: error
       # Debian packages are the deployable artifacts. CI deliberately does
       # not build container images; the supported install path is the package.

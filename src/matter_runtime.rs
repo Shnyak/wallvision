@@ -565,16 +565,22 @@ impl MatterRuntimeControl {
 
     pub async fn factory_reset(&self) -> Result<MatterOnboardingData, String> {
         let (reply, result) = oneshot::channel();
-        self.commands.send(MatterControlCommand::FactoryReset { reply })
+        self.commands
+            .send(MatterControlCommand::FactoryReset { reply })
             .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
-        result.await.map_err(|_| "Matter runtime stopped during factory reset".to_string())?
+        result
+            .await
+            .map_err(|_| "Matter runtime stopped during factory reset".to_string())?
     }
 
     pub async fn has_fabrics(&self) -> Result<bool, String> {
         let (reply, result) = oneshot::channel();
-        self.commands.send(MatterControlCommand::HasFabrics { reply })
+        self.commands
+            .send(MatterControlCommand::HasFabrics { reply })
             .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
-        result.await.map_err(|_| "Matter runtime stopped while reading its Fabric state".to_string())
+        result
+            .await
+            .map_err(|_| "Matter runtime stopped while reading its Fabric state".to_string())
     }
 }
 
@@ -878,10 +884,24 @@ fn run_stack(
                     let _ = reply.send(result);
                 }
                 MatterControlCommand::FactoryReset { reply } => {
-                    let result = stack.matter().factory_reset(stack.kv(reset_store.clone()))
+                    let result = stack
+                        .matter()
+                        .factory_reset(stack.kv(reset_store.clone()))
                         .map_err(|error| error.to_string())
-                        .and_then(|()| stack.matter().open_basic_comm_window(300, &crypto, &()).map_err(|error| error.to_string()))
-                        .and_then(|()| development_onboarding_data().map(|(manual_code, qr_payload)| MatterOnboardingData { manual_code, qr_payload }).map_err(|error| error.to_string()));
+                        .and_then(|()| {
+                            stack
+                                .matter()
+                                .open_basic_comm_window(300, &crypto, &())
+                                .map_err(|error| error.to_string())
+                        })
+                        .and_then(|()| {
+                            development_onboarding_data()
+                                .map(|(manual_code, qr_payload)| MatterOnboardingData {
+                                    manual_code,
+                                    qr_payload,
+                                })
+                                .map_err(|error| error.to_string())
+                        });
                     let _ = reply.send(result);
                 }
                 MatterControlCommand::HasFabrics { reply } => {

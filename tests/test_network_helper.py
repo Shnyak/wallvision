@@ -598,3 +598,89 @@ class NetworkBrokerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CameraBridgePlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.request = {
+            "camera_interface": "eth0", "camera_mac": "aa:bb:cc:dd:ee:01",
+            "uplink_interface": "wlan1", "uplink_mac": "aa:bb:cc:dd:ee:02",
+            "uplink_gateway": "172.20.23.1", "uplink_dns": ["172.20.23.1", "1.1.1.1"],
+            "occupied_networks": ["172.20.23.0/24"],
+        }
+
+    def load_planner(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "wallvision_camera_bridge", ROOT / "debian" / "wallvision-camera-bridge.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_default_camera_lan_and_dhcp_pool_are_seven_day_lease(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        self.assertEqual(config["camera_cidr"], "192.168.50.0/24")
+        self.assertEqual(config["camera_address"], "192.168.50.1")
+        self.assertEqual(config["pool_start"], "192.168.50.100")
+        self.assertEqual(config["pool_end"], "192.168.50.150")
+        self.assertEqual(config["lease"], "7d")
+
+    def test_bridge_rejects_same_adapter_bad_mac_and_wlan0_inference(self):
+        planner = self.load_planner()
+        invalid = dict(self.request, uplink_interface="eth0")
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.validate_bridge_request(invalid)
+        invalid = dict(self.request, camera_mac="not-a-mac")
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.validate_bridge_request(invalid)
+        # No default interface is inferred: both names and MACs are mandatory.
+        invalid = dict(self.request)
+        del invalid["uplink_interface"]
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.validate_bridge_request(invalid)
+
+    def test_bridge_rejects_subnet_overlap_and_bad_dhcp_ranges(self):
+        planner = self.load_planner()
+        with self.assertRaisesRegex(planner.BridgeConfigError, "overlaps"):
+            planner.validate_bridge_request(dict(self.request, occupied_networks=["192.168.50.0/24"]))
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.validate_bridge_request(dict(self.request, pool_start="192.168.50.1"))
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.validate_bridge_request(dict(self.request, pool_start="192.168.50.140", pool_end="192.168.50.110"))
+
+    def test_dnsmasq_is_dhcp_only_and_bound_to_camera_interface(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        rendered = planner.render_dnsmasq_config(config)
+        self.assertIn("port=0\nbind-interfaces\ninterface=eth0", rendered)
+        self.assertIn("dhcp-range=192.168.50.100,192.168.50.150,7d", rendered)
+        self.assertIn("dhcp-option=option:router,192.168.50.1", rendered)
+        self.assertIn("server=172.20.23.1", rendered)
+        self.assertNotIn("interface=wlan1", rendered)
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.render_dnsmasq_config(config, "/etc/dnsmasq.conf")
+
+    def test_policy_routing_and_masquerade_are_scoped_to_camera_subnet(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        commands = planner.policy_route_plan(config)
+        self.assertIn(["/usr/sbin/ip", "-4", "rule", "add", "priority", "12000",
+                       "from", "192.168.50.0/24", "table", "200"], commands)
+        self.assertIn("wlan1", commands[1])
+        self.assertNotIn("wlan0", str(commands))
+        nft = planner.masquerade_plan(config)
+        self.assertIn("oifname", nft)
+        self.assertIn("wlan1", nft)
+        self.assertIn("192.168.50.0/24", nft)
+        self.assertNotIn("flush", nft)
+
+    def test_runtime_interface_identity_requires_exact_mac_binding(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        camera = {"interface": "eth0", "mac": "aa:bb:cc:dd:ee:01"}
+        uplink = {"interface": "wlan1", "mac": "aa:bb:cc:dd:ee:02"}
+        self.assertTrue(planner.interfaces_are_distinct_and_bound(config, camera, uplink))
+        uplink["mac"] = "aa:bb:cc:dd:ee:03"
+        self.assertFalse(planner.interfaces_are_distinct_and_bound(config, camera, uplink))

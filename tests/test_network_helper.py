@@ -594,16 +594,17 @@ class NetworkBrokerTests(unittest.TestCase):
             "original_ip_forward": "0", "original_guard_present": False,
             "camera_forward_created": True, "camera_postrouting_created": True,
         }
-        with tempfile.TemporaryDirectory() as temporary, \
-             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
-             patch.object(helper, "device_snapshot", side_effect=[
-                 {"mac": "02:00:00:00:00:99"}, {"mac": config["uplink_mac"]},
-             ]), patch.object(helper, "run_exec") as run:
-            helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
-            with self.assertRaisesRegex(helper.BrokerError, "adapter identity changed"):
-                helper.deactivate_camera_bridge()
-        run.assert_not_called()
-        self.assertTrue(helper.CAMERA_BRIDGE_ACTIVE_PATH.exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            active_path = Path(temporary) / "camera-bridge-active.json"
+            with patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
+                 patch.object(helper, "device_snapshot", side_effect=[
+                     {"mac": "02:00:00:00:00:99"}, {"mac": config["uplink_mac"]},
+                 ]), patch.object(helper, "run_exec") as run:
+                helper.atomic_json(active_path, state)
+                with self.assertRaisesRegex(helper.BrokerError, "adapter identity changed"):
+                    helper.deactivate_camera_bridge()
+            run.assert_not_called()
+            self.assertTrue(active_path.exists())
 
     def test_boot_restore_reapplies_confirmed_camera_bridge_idempotently(self):
         config = helper.camera_bridge.validate_bridge_request({

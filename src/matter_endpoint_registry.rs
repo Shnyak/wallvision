@@ -28,7 +28,7 @@ pub enum RegistryError {
     Json(#[from] serde_json::Error),
     #[error("unsupported Matter endpoint registry version {0}")]
     UnsupportedVersion(u8),
-    #[error("invalid Matter endpoint ID {0}; expected 1..=253")]
+    #[error("invalid Matter endpoint ID {0}; expected 2..=254")]
     InvalidEndpointId(u16),
     #[error("duplicate Matter endpoint ID {0}")]
     DuplicateEndpointId(u16),

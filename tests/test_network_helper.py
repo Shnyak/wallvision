@@ -116,7 +116,7 @@ class NetworkBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with patch.object(helper, "STATE_DIR", root / "state"), \
-                 patch.object(helper, "RUNTIME_DIR", root / "runtime"), \
+                 patch.object(helper, "PROFILE_DIR", root / "profiles"), \
                  patch.object(helper, "device_snapshot", return_value={
                      "kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": "old-uuid"
                  }), patch.object(helper, "start_rollback_timer"), \
@@ -142,6 +142,7 @@ class NetworkBrokerTests(unittest.TestCase):
                 self.assertNotIn(secret, argv_text)
                 self.assertIn("psk=" + secret, captured["contents"])
                 self.assertEqual(captured["mode"], 0o600)
+                self.assertTrue(Path(captured["commands"][0][3]).exists())
                 self.assertNotIn(secret, json.dumps(state))
                 self.assertEqual(state["token_sha256"], hashlib.sha256(result["token"].encode()).hexdigest())
 
@@ -192,10 +193,16 @@ class NetworkBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             token, txn = "one-time-token", "a" * 32
-            with patch.object(helper, "STATE_DIR", root):
+            candidate_uuid = "11111111-2222-3333-4444-555555555555"
+            old_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+            with patch.object(helper, "STATE_DIR", root), patch.object(helper, "PROFILE_DIR", root / "profiles"):
+                helper.PROFILE_DIR.mkdir(mode=0o700)
+                candidate_file = helper.profile_keyfile_path(candidate_uuid)
+                candidate_file.write_text("[connection]\nuuid=" + candidate_uuid + "\n", encoding="utf-8")
+                candidate_file.chmod(0o600)
                 helper.atomic_json(root / (txn + ".json"), {
                     "id": txn, "status": "pending", "interface": "eth0",
-                    "candidate_uuid": "candidate", "old_uuid": "old",
+                    "candidate_uuid": candidate_uuid, "old_uuid": old_uuid,
                     "autoconnect_priority": 10,
                     "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
                 })
@@ -461,19 +468,26 @@ class NetworkBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             txn = "b" * 32
-            with patch.object(helper, "STATE_DIR", root):
-                helper.atomic_json(root / (txn + ".json"), {
+            candidate_uuid = "11111111-2222-3333-4444-555555555555"
+            old_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+            with patch.object(helper, "STATE_DIR", root / "state"), patch.object(helper, "PROFILE_DIR", root / "profiles"):
+                helper.PROFILE_DIR.mkdir(mode=0o700)
+                candidate_file = helper.profile_keyfile_path(candidate_uuid)
+                candidate_file.write_text("[connection]\nuuid=" + candidate_uuid + "\n", encoding="utf-8")
+                candidate_file.chmod(0o600)
+                helper.atomic_json(helper.STATE_DIR / (txn + ".json"), {
                     "id": txn, "status": "pending", "interface": "eth0",
-                    "candidate_uuid": "candidate", "old_uuid": "old",
+                    "candidate_uuid": candidate_uuid, "old_uuid": old_uuid,
                     "autoconnect_priority": 0, "token_sha256": "0" * 64,
                 })
                 with patch.object(helper, "run_exec") as run:
                     result = helper.rollback_transaction(txn)
                 self.assertTrue(result["rolled_back"])
                 commands = [call.args[0] for call in run.call_args_list]
-                self.assertIn([helper.NMCLI, "connection", "up", "uuid", "old", "ifname", "eth0"], commands)
-                self.assertIn([helper.NMCLI, "connection", "delete", "uuid", "candidate"], commands)
-                self.assertFalse((root / (txn + ".json")).exists())
+                self.assertIn([helper.NMCLI, "connection", "up", "uuid", old_uuid, "ifname", "eth0"], commands)
+                self.assertIn([helper.NMCLI, "connection", "delete", "uuid", candidate_uuid], commands)
+                self.assertFalse(candidate_file.exists())
+                self.assertFalse((helper.STATE_DIR / (txn + ".json")).exists())
 
 
 if __name__ == "__main__":

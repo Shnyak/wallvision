@@ -596,6 +596,7 @@ class NetworkBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with patch.object(helper, "CAMERA_DHCP_CONFIG_PATH", Path(temporary) / "camera-dhcp.conf"), \
                  patch.object(helper, "CAMERA_DHCP_UNIT_PATH", Path(temporary) / "wallvision-camera-dhcp.service"), \
+                 patch.object(helper.camera_bridge, "render_dnsmasq_systemd_unit", return_value="unit contents\\n"), \
                  patch.object(helper, "run_exec") as run:
                 result = helper.ensure_camera_dhcp_service(config)
         self.assertTrue(result["camera_dhcp_active"])

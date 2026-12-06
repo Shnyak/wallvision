@@ -38,8 +38,7 @@ Depends: ${shlibs:Depends},
          ffmpeg,
          python3,
          iproute2
-Recommends: network-manager
-Suggests: nftables
+Recommends: network-manager, nftables
 Description: WallVision camera wall for Raspberry Pi, on one atomic KMS commit
  WallVision decodes RTSP camera feeds with ffmpeg and scans them out on KMS
  overlay planes, one plane per viewport, with no X11, Wayland, desktop

@@ -94,7 +94,7 @@ The Matter runtime has passed x86_64 feature compilation and the current reposit
 
 The current `rs-matter` server runtime exposes a Basic Commissioning Window only. It does not expose a server-side operation that can safely mint the enhanced-window PAKE verifier and execute the timed Administrator Commissioning command. The Web Manager must not label the current Basic window as Multi-Admin.
 
-The controller-side API assessment selected `matter-controller 0.18.3` as the candidate integration surface. Its documented API provides:
+The controller-side API assessment selected `matter-controller 0.19.0` as the candidate integration surface. Its documented API provides:
 
 - `MatterController` with a persistent `FileStore` and a stable commissioner identity;
 - `create_fabric` guarded by a prior `fabrics()` check (it is deliberately not idempotent);

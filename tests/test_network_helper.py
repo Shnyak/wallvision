@@ -276,7 +276,7 @@ class NetworkBrokerTests(unittest.TestCase):
                 run.return_value = json.dumps([
                     {"dst": "default", "gateway": "198.51.100.1", "dev": "wlan1"},
                 ])
-                with self.assertRaisesRegex(helper.BrokerError, "route not owned"):
+                with self.assertRaisesRegex(helper.BrokerError, "foreign default route"):
                     helper.refresh_camera_uplink("wlan1", "up")
                 run.assert_called_once()
 

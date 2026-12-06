@@ -700,6 +700,11 @@ class CameraBridgePlannerTests(unittest.TestCase):
         del invalid["uplink_interface"]
         with self.assertRaises(planner.BridgeConfigError):
             planner.validate_bridge_request(invalid)
+        # The built-in Pi radio must remain untouched; only a separate
+        # explicitly selected adapter may serve as the camera bridge uplink.
+        invalid = dict(self.request, uplink_interface="wlan0")
+        with self.assertRaisesRegex(planner.BridgeConfigError, "built-in wlan0 is protected"):
+            planner.validate_bridge_request(invalid)
 
     def test_bridge_rejects_subnet_overlap_and_bad_dhcp_ranges(self):
         planner = self.load_planner()

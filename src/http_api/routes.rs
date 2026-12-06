@@ -62,7 +62,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/network", get(network::status))
         .route("/api/network/wifi/scan", post(network::scan_wifi))
         .route("/api/network/apply", post(network::apply_profile))
-        .route("/api/network/camera-bridge/validate", post(network::validate_camera_bridge))
+        .route(
+            "/api/network/camera-bridge/validate",
+            post(network::validate_camera_bridge),
+        )
         .route("/api/network/confirm", post(network::confirm_profile))
         .route("/api/network/rollback", post(network::rollback_profile))
         .route("/api/network/profiles", get(network::saved_profiles))

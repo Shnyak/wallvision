@@ -14,12 +14,13 @@
 ## Текущий статус (проверено 2026-12-06)
 - Основной репозиторий: [Shnyak/wallvision](https://github.com/Shnyak/wallvision), ветка `feature/web-manager-matter`.
 - Основной PR: [#68](https://github.com/Shnyak/wallvision/pull/68), открыт, Draft, не слит; merge/release не выполнялись.
-- Последний проверенный code HEAD: `1d4d126837510afa0725986dbbd3ddf833e4f481`.
-- Push CI [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191) и PR CI [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) — SUCCESS. Прошли installer/helper, embedded JS, Rust/API tests, native pipeline, FFmpeg/DRM renderer, Chromium browser E2E, `cargo fmt --check` и `cargo clippy --locked --all-targets`. Package build jobs skipped согласно политике.
-- Web Manager базовая реализация и программные browser/CI проверки завершены; ручная cross-browser/device проверка, реальные камеры/NVR и reboot acceptance остаются.
-- NetworkManager UI/API, persistent profiles, transactional rollback, root broker и opt-in DNAT/NAT security hardening реализованы и прошли CI; аппаратная проверка адаптеров, восстановления сети и реального NAT ещё не проводилась.
+- Текущий branch ref HEAD: `63caa9c5a562c5d6cf1df957f1f81424e3f1d97c`; PR metadata требует повторной сверки после обновления head ref.
+- Последний завершённый PR CI [47634269597](https://github.com/Shnyak/wallvision/actions/runs/47634269597) FAILED на старом HEAD `3c774db`: один тест выявил ошибочное присвоение WallVision чужого pre-existing `forward_guard`. Исправление внесено в `64a567c`, дополнительно защищён Camera Bridge от чужого guard и добавлен regression test в HEAD `63caa9c`. Новый CI run для исправленного HEAD пока не появился; CI-проверка остаётся обязательной.
+- Предыдущие полные CI runs [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191) и [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) прошли на более раннем HEAD `1d4d126`; они не подтверждают последние исправления. Package build jobs skipped согласно политике.
+- Web Manager browser E2E ранее прошёл; ручная cross-browser/device проверка, реальные камеры/NVR и reboot acceptance остаются.
+- NetworkManager UI/API, persistent profiles, transactional rollback, root broker, per-interface ONVIF discovery, inbound DNAT и отдельный Camera LAN Bridge реализованы в ветке. Исправление firewall guard ownership ожидает CI; аппаратная проверка адаптеров, Camera Bridge, восстановления сети и реального NAT ещё не проводилась.
 - Полное удаление legacy identity `viewpie` и clean install без миграции остаются отдельным обязательным этапом.
-- Спецификация сети: `docs/NETWORK_MANAGER.md`. Текущий DNAT не является отдельным camera-subnet masquerade bridge; этот мост остаётся следующим сетевым этапом.
+- Спецификация сети: `docs/NETWORK_MANAGER.md`; она обновлена с описанием Camera Bridge и аппаратных ограничений.
 - Monitor: [PR #9](https://github.com/Shnyak/wallvision-monitor/pull/9), Draft, не слит; HEAD `29162cabae7c544be6028db41e100ac906f549f3`; [CI run 47500200080](https://github.com/Shnyak/wallvision-monitor/actions/runs/47500200080) — SUCCESS.
 - HDMI-CEC: WallVision [PR #63](https://github.com/Shnyak/wallvision/pull/63), Draft; HA integration [PR #48](https://github.com/Shnyak/wallvision-home-assistant-integration/pull/48), Draft. Аппаратная проверка не проводилась.
 - Последний опубликованный WallVision release: [v0.3.6](https://github.com/Shnyak/wallvision/releases/tag/v0.3.6). v0.3.7 и Monitor release не опубликованы.
@@ -84,15 +85,20 @@
 - [x] DONE — отдельная таблица `ip wallvision`; не flush/replace чужие таблицы. Локальные TCP listeners и UDP bindings на внешнем порту выявляются и блокируют конфликт; проверка `nft --version` выполняется до изменения `ip_forward`; пакет рекомендует `nftables`.
 - [x] DONE — если IPv4 forwarding был выключен до WallVision, включается `forward_guard` с policy drop: пропускает только заданный DNAT flow и established/related replies. Если forwarding был включён ранее, существующая политика не подменяется. Значение sysctl восстанавливается после удаления последнего правила.
 - [x] DONE — общая `flock` блокировка сериализует API, timer rollback, boot restore и delete; устранена гонка между подтверждением NAT и таймером.
-- [x] DONE — CI tests покрывают MAC binding, port conflicts, missing nftables, token hash, timer dispatch, guard chain, boot restore, deletion и sysctl rollback. Push [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191) и PR [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) SUCCESS; package build skipped.
+- [x] DONE — CI tests покрывают MAC binding, port conflicts, missing nftables, token hash, timer dispatch, guard chain, boot restore, deletion и sysctl rollback. Ранние push [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191) и PR [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368) SUCCESS на старом HEAD.
+- [x] DONE — исправлено владение pre-existing `forward_guard`: DNAT не присваивает чужой guard и не добавляет в него правила, если forwarding уже был включён. Commit [64a567c](https://github.com/Shnyak/wallvision/commit/64a567c9c69eb53de8b619270b9697453a3f9138).
+- [x] DONE — Camera Bridge отказывает в активации при обнаружении guard, не подтверждённого сохранённым состоянием WallVision; добавлен regression test. Commits [11833cc](https://github.com/Shnyak/wallvision/commit/11833cce0922d6804f49117dd50fb2c227734036) и [63caa9c](https://github.com/Shnyak/wallvision/commit/63caa9c5a562c5d6cf1df957f1f81424e3f1d97c).
+- [ ] IN PROGRESS — прогнать полный CI на актуальном HEAD; последний run [47634269597](https://github.com/Shnyak/wallvision/actions/runs/47634269597) выявил regression до исправлений, новый run пока отсутствует.
 - [ ] TODO — аппаратно проверить реальную достижимость камеры через DNAT, reboot restore и удаление пакета; отдельно проверить конфликты с правилами сторонних nftables таблиц.
-- [ ] TODO — документировать hairpin NAT, IPv4-only, CGNAT и внешний маршрутизатор.
+- [x] DONE — ограничения hairpin NAT, IPv4-only DNAT, CGNAT и внешнего маршрутизатора описаны в `docs/NETWORK_MANAGER.md`.
 
 ### Camera passthrough / masquerade bridge — отдельная функция, не DNAT
-- [ ] TODO — отдельный opt-in мост: камера в Ethernet LAN `192.168.50.0/24`, адрес Pi `192.168.50.1`, DHCP через dnsmasq `192.168.50.100–150`, lease 7 дней, gateway/DNS `192.168.50.1`.
-- [ ] TODO — uplink выбирается по отдельной роли/сохранённому MAC; не переключать основной `wlan0`. Поддержать USB Wi-Fi uplink, безопасный autodetect и fail-closed при неоднозначности.
-- [ ] TODO — policy routing (table 200) для camera subnet через выбранный uplink, nftables masquerade и ограниченные camera ports `80, 8000, 8860, 8862`; без SADP relay.
-- [ ] TODO — transactional enable/disable, timed rollback, boot recovery, DHCP lease event handling и тесты, не меняющие реальную сеть в CI.
+- [x] DONE — отдельный opt-in Camera Bridge реализован: камера в Ethernet LAN по умолчанию `192.168.50.0/24`, адрес Pi `192.168.50.1`, DHCP dnsmasq `192.168.50.100–150`, lease 7 дней; интерфейс DHCP-only, DNS отключён.
+- [x] DONE — явный выбор camera Ethernet и uplink адаптеров с MAC binding; встроенный `wlan0` защищён от выбора как uplink. NetworkManager переводит только camera interface в unmanaged с восстановлением прежнего профиля/состояния.
+- [x] DONE — policy routing table 200, uplink default route, nftables forwarding и masquerade; NetworkManager dispatcher обновляет policy gateway после DHCP renew и удаляет только принадлежащий мосту маршрут при uplink down.
+- [x] DONE — transactional apply/confirm/deactivate, независимый 90s rollback, boot recovery, DHCP service lifecycle, adapter reservation и shared guard coordination с DNAT. Unit tests покрывают preflight, DHCP, policy route refresh, rollback, confirmation, boot restore, MAC mismatch и конфликт транзакций.
+- [ ] IN PROGRESS — повторный полный CI после последних firewall ownership fixes; аппаратная проверка остаётся отдельной.
+- [ ] TODO — проверить на RegMon02/запасном SD: DHCP lease на камере, camera-to-uplink доступ, динамическую смену uplink gateway, NAT/return traffic, timeout rollback, reboot recovery, deactivate и coexistence с DNAT. Не менять текущую рабочую сеть без отдельного разрешения.
 
 ### Matter Bridge — универсальный, не HA-only
 Связанная задача: [#67](https://github.com/Shnyak/wallvision/issues/67). Архитектура: [docs/MATTER_BRIDGE.md](docs/MATTER_BRIDGE.md).
@@ -221,3 +227,5 @@
 
 
 2026-12-05T21:53:26Z — DONE — расширен Chromium Web Manager E2E: проверены неизвестная камера, дублирующийся slot ID, отсутствующий grid slot и сохранение валидной панели; устранены ошибки переключения вкладок/раскрытия расширенного JSON в тесте — [commit 9e1dce9](https://github.com/Shnyak/wallvision/commit/9e1dce916e00e151ece86f85b5d32c29693738f9) — [CI run 47573265761](https://github.com/Shnyak/wallvision/actions/runs/47573265761) SUCCESS; browser E2E, Rust/API tests, native pipeline, FFmpeg/DRM, fmt и Clippy прошли; package build skipped. Реальные камеры/NVR, reboot и cross-browser hardware acceptance не проводились.
+
+2026-12-06T09:43:05Z — IN PROGRESS — завершена программная реализация отдельного Camera LAN Bridge (DHCP dnsmasq, policy routing table 200, nftables forwarding/masquerade, NetworkManager unmanaged handoff, uplink DHCP dispatcher, timed transaction/rollback, boot restore/deactivate); обновлены `docs/NETWORK_MANAGER.md` и PR #68. Исправлен ownership bug для pre-existing `forward_guard` в DNAT и добавлен отказ Camera Bridge при foreign guard; добавлен regression test. Commits: [64a567c](https://github.com/Shnyak/wallvision/commit/64a567c9c69eb53de8b619270b9697453a3f9138), [00bbae5](https://github.com/Shnyak/wallvision/commit/00bbae5e5a058ee52d26521d15549f6721668b62), [11833cc](https://github.com/Shnyak/wallvision/commit/11833cce0922d6804f49117dd50fb2c227734036), [63caa9c](https://github.com/Shnyak/wallvision/commit/63caa9c5a562c5d6cf1df957f1f81424e3f1d97c). Последний CI [47634269597](https://github.com/Shnyak/wallvision/actions/runs/47634269597) выявил один failing regression до исправлений; новый CI для актуального HEAD пока не создан. Hardware acceptance не проводилась; live Raspberry Pi/network не изменялись.

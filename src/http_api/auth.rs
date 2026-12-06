@@ -532,7 +532,6 @@ mod tests {
             (Method::POST, "/api/network/forwarding"),
             (Method::POST, "/api/network/forwarding/rule-1/confirm"),
             (Method::DELETE, "/api/network/forwarding/rule-1"),
-            (Method::POST, "/api/network/forwarding/rule-1/confirm"),
             (Method::PUT, "/api/network/profiles/uuid-1"),
             (Method::DELETE, "/api/network/profiles/uuid-1"),
             (Method::POST, "/api/restart"),

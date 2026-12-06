@@ -822,8 +822,8 @@ fn run_stack(
         }
     };
 
-    let control_future = async move {
-        let mut commissioning = commissioning;
+    let mut commissioning = commissioning;
+    let control_future = async {
         while let Some(command) = commissioning.recv().await {
             match command {
                 MatterControlCommand::Open { timeout_secs, reply } => {

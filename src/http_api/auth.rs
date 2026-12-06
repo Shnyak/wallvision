@@ -387,11 +387,6 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
-fn single_path_segment(path: &str, prefix: &str) -> bool {
-    path.strip_prefix(prefix)
-        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
-}
-
 fn single_path_segment_with_suffix(path: &str, prefix: &str, suffix: &str) -> bool {
     path.strip_prefix(prefix)
         .and_then(|tail| tail.strip_suffix(suffix))

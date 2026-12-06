@@ -103,6 +103,7 @@ async function main() {
     const cameraBridgeConfirmRequests = [];
     const cameraBridgeDeactivateRequests = [];
     let cameraBridgeActive = false;
+    let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
     await page.route("**/api/network**", async (route) => {
@@ -177,6 +178,14 @@ async function main() {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ camera_bridge_deactivated: true }) });
       }
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
+        if (networkApplyUnauthorizedOnce) {
+          networkApplyUnauthorizedOnce = false;
+          return route.fulfill({
+            status: 401,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "unauthorized" })
+          });
+        }
         networkApplyRequests.push(request.postDataJSON());
         return route.fulfill({
           status: 200,
@@ -254,10 +263,16 @@ async function main() {
     assert.equal(await page.locator("#network-password-wrap").isVisible(), true);
     await page.locator("#network-config-password").fill("browser-wpa3-secret");
     await page.locator("#network-config-submit").click();
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Protected network change did not request the master password");
+    assert.equal(await page.locator("#token").isVisible(), true);
+    await page.locator("#token").fill(serviceToken);
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
-      "WPA3 network profile was not submitted"
+      "WPA3 network profile was not retried after master-password setup"
     );
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
@@ -320,16 +335,11 @@ async function main() {
       "rtsp://127.0.0.1:8554/e2e?username=viewer&password=browser-secret&channel=1"
     );
     await page.locator("#camera-submit").click();
-    await waitFor(page, () => !document.querySelector("#login").hidden, "Camera creation did not request authorization");
-    assert.equal(await page.locator("#token").isVisible(), true);
-    await page.locator("#token").fill(serviceToken);
-    await page.locator("#master-password").fill(masterPassword);
-    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("browser_cam")
         && document.querySelector("#camera-form").hidden,
-      "Camera creation did not complete"
+      "Camera creation did not reuse the established master-password session"
     );
     assert.equal(await page.locator("#login").isVisible(), false);
 

@@ -451,7 +451,7 @@ def stop_camera_dhcp_service(config):
             raise BrokerError("camera DHCP service unit is unavailable") from error
         if not stat.S_ISREG(metadata.st_mode) or actual_unit != unit_text:
             raise BrokerError("camera DHCP service unit was changed outside WallVision")
-    run_exec([SYSTEMCTL, "disable", "--now", CAMERA_DHCP_UNIT], timeout=20, check=False)
+    run_exec([SYSTEMCTL, "stop", CAMERA_DHCP_UNIT], timeout=20, check=False)
     for path, expected in (
         (CAMERA_DHCP_CONFIG_PATH, config_text),
         (CAMERA_DHCP_UNIT_PATH, unit_text),

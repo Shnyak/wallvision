@@ -516,8 +516,8 @@ class NetworkBrokerTests(unittest.TestCase):
             False, ["192.168.50.2/24"], "0", False,
         )
         state["status"] = "pending"
-        with tempfile.TemporaryDirectory() as temporary, \\
-             patch.object(helper, "STATE_DIR", Path(temporary)), \\
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "STATE_DIR", Path(temporary)), \
              patch.object(helper, "stop_camera_bridge_rollback_timer") as stop:
             helper.atomic_json(helper.transaction_path(transaction_id), state)
             result = helper.confirm_camera_bridge({
@@ -552,13 +552,13 @@ class NetworkBrokerTests(unittest.TestCase):
             if command[1:5] == ["-4", "route", "show", "table"]:
                 return ""
             return ""
-        with tempfile.TemporaryDirectory() as temporary, \\
-             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
-             patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
-             patch.object(helper, "run_exec", side_effect=fake_run), \\
-             patch.object(helper, "ensure_nft_chains") as ensure, \\
-             patch.object(helper, "nft_chain_exists", return_value=False), \\
-             patch.object(helper, "nft_rule_handle", return_value=None), \\
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
+             patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \
+             patch.object(helper, "run_exec", side_effect=fake_run), \
+             patch.object(helper, "ensure_nft_chains") as ensure, \
+             patch.object(helper, "nft_chain_exists", return_value=False), \
+             patch.object(helper, "nft_rule_handle", return_value=None), \
              patch.object(helper, "set_ip_forward") as set_forward:
             helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
             result = helper.restore_active_camera_bridge()
@@ -577,8 +577,8 @@ class NetworkBrokerTests(unittest.TestCase):
             "original_ip_forward": "0", "original_guard_present": False,
             "camera_forward_created": True, "camera_postrouting_created": True,
         }
-        with tempfile.TemporaryDirectory() as temporary, \\
-             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
              patch.object(helper, "device_snapshot", side_effect=[
                  {"mac": config["camera_mac"]}, {"mac": "02:00:00:00:00:99"},
              ]), patch.object(helper, "run_exec") as run:

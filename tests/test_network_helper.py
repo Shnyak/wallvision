@@ -514,9 +514,9 @@ class NetworkBrokerTests(unittest.TestCase):
                 "guard_created": True, "rules": [],
             }
             helper.atomic_json(state_path, state)
-            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \\
-                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \\
-                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \\
+            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
+                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \
                  patch.object(helper, "run_exec") as run:
                 self.assertFalse(helper.cleanup_empty_forwarding_state(state))
                 self.assertTrue(state_path.exists())
@@ -527,7 +527,7 @@ class NetworkBrokerTests(unittest.TestCase):
                 active_path.unlink()
                 self.assertTrue(helper.cleanup_empty_forwarding_state(state))
             self.assertFalse(state_path.exists())
-            self.assertEqual(sysctl.read_text(encoding="ascii"), "0\\n")
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "0\n")
             self.assertTrue(any(call.args[0][:6] == [
                 helper.NFT, "delete", "chain", "ip", "wallvision", "forward_guard"
             ] for call in run.call_args_list))
@@ -543,13 +543,13 @@ class NetworkBrokerTests(unittest.TestCase):
                 "guard_created": False, "rules": [],
             }
             helper.atomic_json(state_path, state)
-            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \\
-                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", root / "no-active-bridge.json"), \\
-                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \\
+            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", root / "no-active-bridge.json"), \
+                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \
                  patch.object(helper, "remove_forwarding_guard") as remove_guard:
                 self.assertTrue(helper.cleanup_empty_forwarding_state(state))
             remove_guard.assert_not_called()
-            self.assertEqual(sysctl.read_text(encoding="ascii"), "0\\n")
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "0\n")
             self.assertFalse(state_path.exists())
 
     def test_nat_rollback_timer_cli_dispatches_rule_id(self):

@@ -389,7 +389,7 @@ def ensure_persistent_profile_file(profile_uuid):
         metadata = path.lstat()
     except OSError as error:
         raise BrokerError("persistent NetworkManager profile file is missing") from error
-    if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600:
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o600:
         raise BrokerError("persistent NetworkManager profile file has unsafe ownership or permissions")
     return path
 

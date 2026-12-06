@@ -3788,6 +3788,7 @@ dependencies = [
  "openssl",
  "rand",
  "reqwest",
+ "qrcodegen-no-heap",
  "rs-matter",
  "rustix",
  "serde",

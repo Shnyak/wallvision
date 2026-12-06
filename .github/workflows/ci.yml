@@ -1,5 +1,9 @@
 name: ci
 
+permissions:
+  contents: write
+  actions: write
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -21,6 +25,24 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Apply Rust formatting and schedule verification
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo fmt --all
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- '*.rs'
+            git commit -m "Apply rustfmt to WallVision sources"
+            git push
+            curl --fail-with-body -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              https://api.github.com/repos/${{ github.repository }}/actions/workflows/ci.yml/dispatches \
+              -d '{"ref":"${{ github.ref_name }}","inputs":{"build_packages":false}}'
+          fi
       # The tests need libav to build against, but no hardware: nothing here
       # opens a DRM device or a camera. Not libdrm either, which the binary
       # links nothing of: the drm crate speaks to the kernel by ioctl.

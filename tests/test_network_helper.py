@@ -507,6 +507,86 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertEqual(helper.main(), 0)
         rollback.assert_called_once_with(rule_id)
 
+    def test_camera_bridge_confirmation_persists_active_config_without_token(self):
+        config = helper.camera_bridge.validate_bridge_request(self.camera_bridge_request())
+        transaction_id = "a" * 32
+        token = "camera-bridge-confirmation-token"
+        state = helper.camera_bridge.build_transaction_state(
+            config, transaction_id, hashlib.sha256(token.encode("ascii")).hexdigest(),
+            False, ["192.168.50.2/24"], "0", False,
+        )
+        state["status"] = "pending"
+        with tempfile.TemporaryDirectory() as temporary, \\
+             patch.object(helper, "STATE_DIR", Path(temporary)), \\
+             patch.object(helper, "stop_camera_bridge_rollback_timer") as stop:
+            helper.atomic_json(helper.transaction_path(transaction_id), state)
+            result = helper.confirm_camera_bridge({
+                "op": "confirm_camera_bridge", "transaction_id": transaction_id, "token": token,
+            })
+            active = json.loads(helper.CAMERA_BRIDGE_ACTIVE_PATH.read_text(encoding="utf-8"))
+            self.assertTrue(result["confirmed"])
+            self.assertEqual(active["status"], "active")
+            self.assertEqual(active["config"], config)
+            self.assertNotIn("token", active)
+            self.assertNotIn("token_sha256", active)
+            self.assertFalse(helper.transaction_path(transaction_id).exists())
+            stop.assert_called_once_with(transaction_id)
+
+    def test_boot_restore_reapplies_confirmed_camera_bridge_idempotently(self):
+        config = helper.camera_bridge.validate_bridge_request(self.camera_bridge_request())
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": ["192.168.50.2/24"],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        devices = {
+            "eth0": {"mac": config["camera_mac"]},
+            "wlan1": {"mac": config["uplink_mac"]},
+        }
+        commands = []
+        def fake_run(command, **_kwargs):
+            commands.append(command)
+            if command[1:4] == ["-4", "rule", "show"]:
+                return "0: from all lookup local\\n32766: from all lookup main\\n"
+            if command[1:5] == ["-4", "route", "show", "table"]:
+                return ""
+            return ""
+        with tempfile.TemporaryDirectory() as temporary, \\
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+             patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
+             patch.object(helper, "run_exec", side_effect=fake_run), \\
+             patch.object(helper, "ensure_nft_chains") as ensure, \\
+             patch.object(helper, "nft_chain_exists", return_value=False), \\
+             patch.object(helper, "nft_rule_handle", return_value=None), \\
+             patch.object(helper, "set_ip_forward") as set_forward:
+            helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
+            result = helper.restore_active_camera_bridge()
+        self.assertTrue(result["camera_bridge_restored"])
+        ensure.assert_called_once_with(guard_forwarding=True)
+        set_forward.assert_called_once_with("1")
+        self.assertIn([helper.IP, "addr", "replace", "192.168.50.1/24", "dev", "eth0"], commands)
+        self.assertTrue(any(command[1:4] == ["-4", "rule", "add"] for command in commands))
+        self.assertFalse(any("wlan0" in command for command in commands))
+
+    def test_boot_restore_refuses_confirmed_camera_bridge_when_adapter_mac_changes(self):
+        config = helper.camera_bridge.validate_bridge_request(self.camera_bridge_request())
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        with tempfile.TemporaryDirectory() as temporary, \\
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+             patch.object(helper, "device_snapshot", side_effect=[
+                 {"mac": config["camera_mac"]}, {"mac": "02:00:00:00:00:99"},
+             ]), patch.object(helper, "run_exec") as run:
+            helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
+            with self.assertRaisesRegex(helper.BrokerError, "identity changed"):
+                helper.restore_active_camera_bridge()
+            run.assert_not_called()
+
     def test_boot_restore_rolls_back_unconfirmed_forwarding_rules(self):
         pending = {
             "ip_forward_original": "0", "ip_forward_changed": True,

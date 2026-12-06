@@ -562,7 +562,7 @@
       var canConfigure = device.state !== "не обнаружен" && !!device.mac && (device.kind === "wifi" || device.kind === "ethernet");
       return '<article class="list-item"><div><strong>' + escapeHtml(label + " · " + device.interface) + '</strong><small>' +
         escapeHtml(device.state) + (device.connection ? " · " + escapeHtml(device.connection) : "") + '</small>' +
-        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : (canConfigure ? '': '<small>Изменение отключено: MAC-адрес адаптера не определён</small>')) +
+        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : (device.state !== "не обнаружен" && (device.kind === "wifi" || device.kind === "ethernet") ? '<small>Изменение отключено: MAC-адрес адаптера не определён</small>' : '')) +
         (device.driver ? '<small>Драйвер: ' + escapeHtml(device.driver) + '</small>' : '') +
         (device.ssid ? '<small>SSID: ' + escapeHtml(device.ssid) + '</small>' : '') +
         (device.wifi_signal != null ? '<small>Сигнал Wi-Fi: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +

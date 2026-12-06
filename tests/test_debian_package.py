@@ -92,10 +92,14 @@ class DebianIdentityTests(unittest.TestCase):
         self.assertIn("nftables", control.split("Recommends:", 1)[1].splitlines()[0])
         self.assertIn("network-helper.py", rules)
         self.assertIn("SO_PEERCRED", helper)
-        self.assertIn("ReadWritePaths=/etc/NetworkManager/system-connections", service)
-        self.assertIn("ReadWritePaths=/etc/NetworkManager/conf.d", service)
-        self.assertIn("ReadWritePaths=/etc/NetworkManager/system-connections", restore)
-        self.assertIn("ReadWritePaths=/etc/NetworkManager/conf.d", restore)
+        self.assertIn(
+            "ReadWritePaths=/etc/NetworkManager/system-connections /etc/NetworkManager/conf.d",
+            service,
+        )
+        self.assertIn(
+            "ReadWritePaths=/etc/NetworkManager/system-connections /etc/NetworkManager/conf.d",
+            restore,
+        )
         self.assertIn("/etc/NetworkManager/system-connections", postinst)
         self.assertIn("SocketGroup=wallvision", socket)
 

@@ -482,7 +482,10 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(profiles[0]["priority"], 25)
 
     def test_profile_priority_only_accepts_wallvision_managed_uuid(self):
-        profile = {"uuid": "11111111-2222-3333-4444-555555555555", "active": False}
+        profile = {
+            "uuid": "11111111-2222-3333-4444-555555555555",
+            "interface": "eth0", "active": False,
+        }
         with patch.object(helper, "owned_profile", return_value=profile), patch.object(helper, "run_exec") as run:
             result = helper.set_profile_priority({
                 "op": "set_profile_priority", "uuid": profile["uuid"], "priority": 50
@@ -965,7 +968,10 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(delete.call_count, 2)
 
     def test_active_saved_profile_cannot_be_deleted(self):
-        with patch.object(helper, "owned_profile", return_value={"uuid": "11111111-2222-3333-4444-555555555555", "active": True}), patch.object(helper, "run_exec") as run:
+        with patch.object(helper, "owned_profile", return_value={
+            "uuid": "11111111-2222-3333-4444-555555555555",
+            "interface": "eth0", "active": True,
+        }), patch.object(helper, "run_exec") as run:
             with self.assertRaises(helper.BrokerError):
                 helper.delete_profile({"op": "delete_profile", "uuid": "11111111-2222-3333-4444-555555555555"})
             run.assert_not_called()

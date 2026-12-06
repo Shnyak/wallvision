@@ -1,9 +1,11 @@
 # Network Manager — implementation and safety
 
-This document describes the staged implementation for issue #71. The
-implementation is prepared in an unpublished batch based on the
-feature/web-manager-matter branch. CI and hardware validation are still
-pending; do not treat these features as verified on a Raspberry Pi.
+This document describes the NetworkManager integration and opt-in camera
+port-forwarding implementation for issue #71. The code is published in
+`feature/web-manager-matter` and PR #68 remains Draft. Current validated
+code HEAD is `1d4d126`; push and PR CI runs 47614837191 and 47614838368
+passed. Package builds and hardware acceptance have not been performed.
+No live Raspberry Pi or network configuration has been changed.
 
 ## Authority and privilege boundary
 
@@ -26,8 +28,9 @@ pending; do not treat these features as verified on a Raspberry Pi.
 ## Adapters and connection profiles
 
 All NetworkManager Ethernet and Wi-Fi devices are enumerated, including USB
-adapters. Every mutation is scoped to an explicit interface and verifies its
-current MAC address before applying. Enumeration order is never identity.
+adapters. Every mutation requires an explicit interface and its current MAC
+address; missing or changed adapter identity is rejected. Enumeration order
+and interface name alone are never treated as identity.
 
 The Web Manager supports:
 - Wi-Fi scanning on the selected adapter; open, WPA2-PSK and WPA3-SAE profiles.
@@ -40,7 +43,14 @@ The Web Manager supports:
 
 NetworkManager retains existing known-good profiles. WallVision creates a
 candidate profile and does not edit the previous profile in place during the
-trial.
+trial. Candidate keyfiles are written under
+`/etc/NetworkManager/system-connections/` with mode 0600 so they remain
+persistent after the broker exits and after a reboot. The broker and boot
+rollback service have write access only to this NetworkManager directory.
+Successful confirmation leaves the candidate keyfile in place; rollback and
+explicit deletion remove only the corresponding WallVision profile file.
+The boot service rolls back pending candidates before they can become a
+permanent autoconnect profile.
 
 ## Apply, confirm and rollback
 
@@ -59,8 +69,9 @@ A network change is a transaction, not a fire-and-forget command:
 The browser may lose its connection when the address changes. If confirmation
 is not completed, the timer restores the previous profile. The boot restore
 service also rolls back any profile transaction that remained pending across a
-power loss. Uninstall stops new broker requests and rolls back pending network
-transactions.
+power loss. Uninstall rolls back pending network transactions but deliberately
+does not delete confirmed saved profiles, so removing WallVision cannot
+silently remove a connection the device may rely on.
 
 ## Camera discovery
 
@@ -81,40 +92,68 @@ by default and is distinct from:
 - WallVision's own RTSP playback;
 - inbound NAT/DNAT to a camera.
 
-Each rule requires an ingress and egress interface (with expected MACs), TCP
-or UDP, external and camera ports, a private IPv4 destination, and an explicit
+Each rule requires an ingress and egress interface with expected MACs, TCP or
+UDP, external and camera ports, a private IPv4 destination, and an explicit
 source CIDR. 0.0.0.0/0 is allowed only when the user enters it deliberately.
+A local IPv4 TCP listener or bound UDP socket on the external port is detected
+and causes the request to be rejected. The helper also verifies that the
+`nft` executable is available before changing `net.ipv4.ip_forward`; the
+Debian package recommends `nftables`.
+
 A newly added rule starts in a pending state with a separate 90-second
 systemd rollback timer. The Web Manager receives a one-time token and must
-confirm the rule after checking camera reachability. Only the token hash is
-stored. Unconfirmed rules are removed on timeout and are also rolled back at
-boot if power was lost before confirmation.
+confirm the rule after checking camera reachability. The rule is active during
+that confirmation window so reachability can be tested; unconfirmed rules
+are removed on timeout and are also rolled back at boot if power was lost
+before confirmation.
 
-Rules are placed only in the dedicated ip wallvision nftables table. The
-helper does not flush or replace unrelated tables or rules. It tracks rule
-comments/handles and the prior net.ipv4.ip_forward value; disabling the last
-WallVision rule restores the sysctl only if WallVision changed it. A systemd
-oneshot service restores only confirmed rules after reboot. Package removal
-deletes only WallVision-owned rules, stops their timers, rolls back pending
-network transactions and restores its sysctl change.
+Rules are placed only in the dedicated `ip wallvision` nftables table. The
+helper does not flush or replace unrelated tables or rules. Cross-process
+`flock` serialization protects rule creation, confirmation, deletion and
+timer/boot rollback from racing over the same state file.
 
-The current implementation is IPv4 DNAT. Hairpin NAT, CGNAT and external
+If IPv4 forwarding was disabled before WallVision first enables a rule, a
+separate `forward_guard` base chain uses policy `drop`. It allows only the
+explicitly configured DNAT flow and established/related return traffic; other
+forwarded traffic remains blocked. When the last WallVision rule is removed,
+the guard is removed and the prior sysctl value is restored. If forwarding was
+already enabled before WallVision, WallVision does not replace that existing
+forwarding policy. A systemd oneshot service restores only confirmed rules
+after reboot. Package removal deletes only WallVision-owned rules, stops
+their timers, rolls back pending network transactions and restores its own
+sysctl change.
+
+The current implementation is IPv4 DNAT. It is not the separate camera
+subnet-to-uplink masquerade bridge. Hairpin NAT, CGNAT and external
 router/firewall behavior remain deployment constraints.
 
-## Validation gates
+## Validation
 
-### Automated tests — pending CI
-Tests have been added for strict request validation, peer UID checks, stale
-MAC rejection, keyfile escaping and secret redaction, profile priorities,
-static routes, WPA3-SAE, transaction confirmation/rollback, CIDR validation,
-nftables rule ownership and sysctl restoration. These tests have not yet been
-run in the full CI matrix.
+### Automated tests — passed
+
+Push CI [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191)
+and PR CI [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368)
+passed on code HEAD `1d4d126`. Coverage includes:
+- strict broker request validation, peer UID and stale/missing MAC rejection;
+- persistent NetworkManager keyfile creation, secure permissions, confirmation
+  and removal on rollback;
+- DHCP/static profile validation, WPA3-SAE and secret redaction;
+- profile transaction confirmation, timeout/boot rollback;
+- NAT token hash, timer dispatch, port conflict detection, state locking,
+  sysctl restoration and guard-chain behavior;
+- installer/helper validation, embedded JavaScript, Rust/API tests, native
+  pipeline, FFmpeg/DRM renderer, browser E2E, `cargo fmt --check` and Clippy.
+
+Debian package build jobs were skipped according to the project build policy.
 
 ### Hardware acceptance — not performed
+
 RegMon02 acceptance still needs multiple USB Ethernet/Wi-Fi adapters,
 independent scan/connect/reconnect, DHCP/static addressing, multiple saved
 networks and priorities, route metrics, wrong passwords, dropped browser
 sessions, timed rollback, Ethernet recovery and explicit NAT enable/disable.
+Real camera/NVR port-forward reachability and reboot restoration also remain
+to be checked.
 
 Development CI must not change any live Raspberry Pi or network. Hardware
 acceptance requires the user's explicit authorization.

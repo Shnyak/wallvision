@@ -58,6 +58,8 @@ override_dh_auto_install:
 		debian/wallvision/usr/lib/systemd/system/wallvision-network.socket
 	install -D -m 0644 debian/wallvision-network-restore.service \
 		debian/wallvision/usr/lib/systemd/system/wallvision-network-restore.service
+	install -D -m 0755 debian/wallvision-network-dispatcher \
+		debian/wallvision/usr/lib/NetworkManager/dispatcher.d/90-wallvision-camera-bridge
 
 # The test suite needs no hardware, but it does need a display to do anything
 # useful, so it is run in CI rather than during a package build.

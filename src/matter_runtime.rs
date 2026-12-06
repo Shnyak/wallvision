@@ -27,7 +27,10 @@ use rs_matter::dm::clusters::app::on_off::{
 use rs_matter::dm::clusters::decl::bridged_device_basic_information::{self, KeepActiveRequest};
 use rs_matter::dm::clusters::desc::{self, ClusterHandler as _};
 use rs_matter::dm::clusters::gen_diag::{NetifDiag, NetifInfo};
-use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
+use rs_matter::dm::devices::test::{
+    DAC_PRIVKEY, TEST_BASIC_COMM, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET,
+};
+use rs_matter::pairing::qr::{no_optional_data, CommFlowType, DiscoveryCapabilities, QrPayload};
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter::dm::networks::{eth::EthNetwork, NetChangeNotif, SysNetifs};
@@ -60,6 +63,30 @@ use crate::matter_endpoint_registry::PanelEndpointRegistry;
 pub const MAX_FABRICS: usize = 5;
 pub const MAX_PANEL_ENDPOINTS: usize = 253;
 pub const DEFAULT_STORAGE_DIR: &str = "/var/lib/wallvision/matter";
+
+/// Build development-only onboarding values from rs-matter's test credentials.
+///
+/// These values must only be returned while a commissioning window is open.
+/// The embedded test passcode and attestation credentials are not production
+/// credentials and must never be logged.
+fn development_onboarding_data() -> anyhow::Result<(String, String)> {
+    let manual_code = TEST_BASIC_COMM.compute_pretty_pairing_code().to_string();
+    let payload = QrPayload::new(
+        DiscoveryCapabilities::IP,
+        CommFlowType::Standard,
+        TEST_BASIC_COMM,
+        0xfff1,
+        0x8001,
+        "WallVision",
+        no_optional_data,
+    );
+    let mut buffer = [0_u8; 128];
+    let (qr_code, _) = payload
+        .as_str(&mut buffer)
+        .context("encoding Matter development onboarding QR payload")?;
+
+    Ok((manual_code, qr_code.to_owned()))
+}
 const BUMP_SIZE: usize = 32 * 1024;
 const MAX_ENDPOINTS: usize = 256;
 
@@ -908,6 +935,16 @@ mod tests {
         let config = MatterRuntimeConfig::default();
         assert_eq!(config.storage_dir, PathBuf::from(DEFAULT_STORAGE_DIR));
         assert!(!config.development_credentials);
+    }
+
+    #[test]
+    fn development_onboarding_data_has_valid_matter_formats() {
+        let (manual_code, qr_code) = development_onboarding_data().unwrap();
+
+        assert_eq!(manual_code.len(), 13);
+        assert!(manual_code.contains('-'));
+        assert!(qr_code.starts_with("MT:"));
+        assert!(qr_code.len() > 20);
     }
 
     #[test]

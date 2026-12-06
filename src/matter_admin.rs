@@ -127,10 +127,10 @@ impl MatterAdminRuntime {
         let existing_node_id = if device_has_fabrics {
             let mut matching_node_id = None;
             for candidate in nodes.iter().filter(|n| n.fabric_id == local_fabric_id) {
-                if let Ok(device_fabrics) = controller.node(candidate.node_id).list_fabrics().await {
+                if let Ok(device_fabrics) = controller.node(candidate.node_id).list_fabrics().await
+                {
                     if device_fabrics.iter().any(|fabric| {
-                        fabric.fabric_id == local_fabric_id
-                            && fabric.node_id == candidate.node_id
+                        fabric.fabric_id == local_fabric_id && fabric.node_id == candidate.node_id
                     }) {
                         matching_node_id = Some(candidate.node_id);
                         break;
@@ -289,7 +289,11 @@ impl MatterAdminRuntime {
             self.controller
                 .forget_node(old_node_id)
                 .await
-                .map_err(|e| format!("recommissioning succeeded but stale controller node cleanup failed: {e}"))?;
+                .map_err(|e| {
+                    format!(
+                        "recommissioning succeeded but stale controller node cleanup failed: {e}"
+                    )
+                })?;
         }
         *self.node_id.write().await = info.node_id;
         Ok(())

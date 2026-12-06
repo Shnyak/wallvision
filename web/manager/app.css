@@ -30,3 +30,10 @@ details label{margin-top:8px}
 .diagnostic-table th,.diagnostic-table td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 .diagnostic-table th{color:var(--muted);font-weight:600;white-space:nowrap}
 .diagnostic-table td{overflow-wrap:anywhere}
+
+.integration-heading{grid-column:1/-1;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.integration-card>.form-grid{grid-column:1/-1}
+.checkbox-row{display:flex;align-items:center;gap:10px}
+.checkbox-row input{width:auto}
+.button-row{display:flex;gap:10px;flex-wrap:wrap}
+.error-pill{border-color:var(--danger);color:var(--danger)}

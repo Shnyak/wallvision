@@ -89,8 +89,12 @@ class DebianIdentityTests(unittest.TestCase):
         restore = self.read("debian/wallvision-network-restore.service")
         postinst = self.read("debian/postinst")
         control = self.read("debian/control")
+        dispatcher = self.read("debian/wallvision-network-dispatcher")
         self.assertIn("nftables", control.split("Recommends:", 1)[1].splitlines()[0])
         self.assertIn("network-helper.py", rules)
+        self.assertIn("dispatcher.d/90-wallvision-camera-bridge", rules)
+        self.assertIn("--refresh-camera-uplink", dispatcher)
+        self.assertIn("dhcp4-change", dispatcher)
         self.assertIn("SO_PEERCRED", helper)
         self.assertIn(
             "ReadWritePaths=/etc/NetworkManager/system-connections /etc/NetworkManager/conf.d",

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
+    process::Command,
     sync::Semaphore,
     time::timeout,
 };
@@ -81,7 +82,14 @@ pub async fn discover_rtsp_devices(
         return Err(ApiError::bad_request("at most 16 additional CIDR ranges are allowed"));
     }
 
-    let (local_address, derived_subnet) = if let Some(interface) = request.interface.as_deref() {
+    let selected_interface = match request.interface.as_deref() {
+        Some(interface) => Some(interface.to_string()),
+        None if request.subnet.is_none() && request.additional_cidrs.is_empty() => {
+            Some(default_route_interface().await?)
+        }
+        None => None,
+    };
+    let (local_address, derived_subnet) = if let Some(interface) = selected_interface.as_deref() {
         if !valid_discovery_interface(interface) {
             return Err(ApiError::bad_request("invalid discovery interface name"));
         }
@@ -155,6 +163,39 @@ pub async fn discover_rtsp_devices(
         devices, scanned_hosts, scanned_ports, scanned_targets,
         elapsed_ms: started.elapsed().as_millis() as u64,
     }))
+}
+
+async fn default_route_interface() -> Result<String, ApiError> {
+    let output = timeout(
+        Duration::from_secs(3),
+        Command::new("/usr/sbin/ip")
+            .args(["-4", "route", "show", "default"])
+            .output(),
+    )
+    .await
+    .map_err(|_| ApiError::Unavailable("timed out while reading the default IPv4 route".into()))?
+    .map_err(|error| ApiError::Unavailable(format!("could not read the default IPv4 route: {error}")))?;
+    if !output.status.success() {
+        return Err(ApiError::Unavailable("ip route could not determine the default IPv4 interface".into()));
+    }
+    let routes = String::from_utf8_lossy(&output.stdout);
+    parse_default_route_interface(&routes)
+        .filter(|interface| valid_discovery_interface(interface))
+        .map(str::to_string)
+        .ok_or_else(|| ApiError::Unavailable(
+            "could not determine the default IPv4 interface; select one or enter a CIDR range".into(),
+        ))
+}
+
+fn parse_default_route_interface(routes: &str) -> Option<&str> {
+    routes.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        if words.next()? != "default" { return None; }
+        while let Some(word) = words.next() {
+            if word == "dev" { return words.next(); }
+        }
+        None
+    })
 }
 
 fn cidr_is_local(cidr: Ipv4Cidr) -> bool {
@@ -240,9 +281,18 @@ fn candidate_paths(vendor: Option<&str>) -> Vec<(&'static str, &'static str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_paths, cidr_is_local, detect_vendor, enumerate_hosts, parse_rtsp_response};
+    use super::{candidate_paths, cidr_is_local, detect_vendor, enumerate_hosts, parse_default_route_interface, parse_rtsp_response};
     use crate::http_api::handlers::discovery::{parse_cidr, Ipv4Cidr};
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn default_route_parser_uses_the_interface_from_ip_route_output() {
+        assert_eq!(
+            parse_default_route_interface("default via 172.20.23.1 dev wlan0 proto dhcp metric 600\n"),
+            Some("wlan0"),
+        );
+        assert_eq!(parse_default_route_interface(""), None);
+    }
 
     #[test]
     fn scan_ranges_are_limited_to_private_and_link_local_networks() {

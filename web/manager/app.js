@@ -1418,6 +1418,8 @@
               $("camera-name").value = "camera_" + host;
               $("camera-name").readOnly = false;
               $("camera-url").value = uriOutput.value;
+              $("camera-username").value = "";
+              $("camera-password").value = "";
               $("camera-fullscreen").value = "";
               $("camera-submit").textContent = "Сохранить камеру";
               $("camera-form").hidden = false;

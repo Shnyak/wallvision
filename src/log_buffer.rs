@@ -63,35 +63,43 @@ impl<'a> MakeWriter<'a> for LogBufferMakeWriter {
 }
 
 impl LogBufferWriter {
-    fn publish_complete_lines(&mut self) {
+    fn publish_line(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let redacted = redact_line(&String::from_utf8_lossy(bytes));
+        self.stdout.write_all(redacted.as_bytes())?;
+        self.stdout.write_all(b"\n")?;
+        self.buffer.push(redacted.as_bytes());
+        Ok(())
+    }
+
+    fn publish_complete_lines(&mut self) -> io::Result<()> {
         while let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
             let mut line: Vec<u8> = self.pending.drain(..=end).collect();
             line.pop();
-            self.buffer.push(&line);
-        }
-    }
-}
-
-impl Write for LogBufferWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.stdout.write_all(bytes)?;
-        self.pending.extend_from_slice(bytes);
-        self.publish_complete_lines();
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.stdout.flush()?;
-        if !self.pending.is_empty() {
-            let line = std::mem::take(&mut self.pending);
-            self.buffer.push(&line);
+            self.publish_line(&line)?;
         }
         Ok(())
     }
 }
 
+impl Write for LogBufferWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.pending.extend_from_slice(bytes);
+        self.publish_complete_lines()?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            let line = std::mem::take(&mut self.pending);
+            self.publish_line(&line)?;
+        }
+        self.stdout.flush()
+    }
+}
+
 fn redact_line(line: &str) -> String {
     let mut output = redact_rtsp_urls(line);
-    for key in ["password=", "passwd=", "pwd=", "token=", "api_key=", "apikey=", "secret=", "authorization="] {
+    for key in ["password=", "passwd=", "pwd=", "username=", "user=", "auth=", "credential=", "credentials=", "token=", "api_key=", "apikey=", "secret=", "authorization="] {
         let mut cursor = 0;
         loop {
             let lower = output.to_ascii_lowercase();

@@ -170,7 +170,7 @@
         <div class="panel">
           <div class="actions"><button id="screen-on">Включить экран</button><button id="screen-off" class="secondary">Выключить экран</button></div>
           <div class="actions"><button id="tv-show">Переключить ТВ на WallVision</button><button id="tv-return" class="secondary">Освободить HDMI-вход</button></div>
-          <p class="muted">При возврате WallVision отправляет HDMI-CEC Inactive Source. Следующий источник выбирает телевизор; автоматический возврат именно к ТВ-приставке зависит от модели и настроек ТВ.</p>
+          <p class="muted">Для возврата должен быть ранее обнаружен активный внешний источник. WallVision отправляет HDMI-CEC Inactive Source; конкретный вход (например, ТВ-приставку) выбирает сам телевизор.</p>
           <form id="settings-form" class="form-grid settings-grid">
             <label>Интервал ротации, сек<input id="rotation" type="number" min="0" max="86400"></label>
             <label>Таймаут fullscreen, сек<input id="fullscreen-timeout" type="number" min="0" max="86400"></label>

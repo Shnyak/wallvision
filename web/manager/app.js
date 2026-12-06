@@ -600,7 +600,7 @@
     var isWifi = device.kind === "wifi";
     $("network-ssid-wrap").hidden = !isWifi;
     $("network-security-wrap").hidden = !isWifi;
-    $("network-password-wrap").hidden = !isWifi || $("network-config-security").value !== "wpa-psk";
+    $("network-password-wrap").hidden = !isWifi || $("network-config-security").value === "open";
     updateNetworkIpFields();
     $("network-config-form").hidden = false;
     $("network-config-form").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -671,7 +671,7 @@
     if (kind === "wifi") {
       payload.ssid = $("network-config-ssid").value.trim();
       payload.security = $("network-config-security").value;
-      if (payload.security === "wpa-psk") payload.password = $("network-config-password").value;
+      if (payload.security !== "open") payload.password = $("network-config-password").value;
     }
     $("network-config-submit").disabled = true;
     try {
@@ -948,7 +948,7 @@
   $("network-config-form").addEventListener("submit", submitNetworkConfig);
   $("network-config-cancel").addEventListener("click", function () { $("network-config-form").hidden = true; });
   $("network-config-security").addEventListener("change", function () {
-    $("network-password-wrap").hidden = $("network-config-kind").value !== "wifi" || this.value !== "wpa-psk";
+    $("network-password-wrap").hidden = $("network-config-kind").value !== "wifi" || this.value === "open";
   });
   $("network-ipv4-method").addEventListener("change", updateNetworkIpFields);
   $("network-ipv6-method").addEventListener("change", updateNetworkIpFields);

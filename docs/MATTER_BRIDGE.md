@@ -11,8 +11,9 @@ Matter carries standard control and state, not video. RTSP URLs, camera streams,
 ## First-phase device model
 
 - One bridge/node identity for a WallVision installation.
-- One standard On/Off endpoint for each configured panel. Exactly one panel may be active through this endpoint group; selecting one endpoint routes to the existing Core panel-selection operation and updates the reported states consistently.
-- One standard On/Off endpoint for the physical display/screen control, routed through the existing screen-control operation where available.
+- Root endpoint `0` and Aggregator endpoint `1`.
+- One bridged-node endpoint for each configured panel, assigned persistently from `2..=254`. Exactly one panel may be active; selecting one endpoint routes to the existing Core panel-selection operation and updates the reported states consistently.
+- A separate display/screen endpoint `255`, routed through the existing screen-control operation where available.
 - Standard root-node Basic Information, Descriptor, access-control, commissioning and operational-credentials behavior supplied by the Matter stack.
 - Availability/diagnostics only through appropriate standard clusters; do not invent vendor-specific clusters for ordinary panel and screen controls.
 

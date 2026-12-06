@@ -91,6 +91,11 @@ async function main() {
     });
     const page = await context.newPage();
     const pageErrors = [];
+    const browserLifecycle = [];
+    browser.on("disconnected", () => browserLifecycle.push("browser disconnected"));
+    page.on("close", () => browserLifecycle.push("page closed"));
+    page.on("crash", () => browserLifecycle.push("page crashed"));
+    page.on("pageerror", (error) => browserLifecycle.push("page error: " + error.message));
     const networkApplyRequests = [];
     const rtspDiscoveryRequests = [];
     const cameraBridgeValidationRequests = [];
@@ -520,7 +525,9 @@ async function main() {
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
       && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
       "RTSP candidate was not transferred to the camera editor");
-    assert(!await page.locator("#camera-url").inputValue().includes("@"));
+    const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
+    assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
+    assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
     await page.locator("#camera-cancel").click();
 
     // Mobile viewport smoke check: the navigation and Manager remain available.

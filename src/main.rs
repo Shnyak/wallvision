@@ -142,8 +142,12 @@ fn main() -> anyhow::Result<()> {
                                     MatterRuntimeStatus::Disabled => "disabled".to_string(),
                                     MatterRuntimeStatus::Starting => "starting".to_string(),
                                     MatterRuntimeStatus::Running => "running".to_string(),
-                                    MatterRuntimeStatus::RestartRequired => "restart_required".to_string(),
-                                    MatterRuntimeStatus::Failed(message) => format!("failed: {message}"),
+                                    MatterRuntimeStatus::RestartRequired => {
+                                        "restart_required".to_string()
+                                    }
+                                    MatterRuntimeStatus::Failed(message) => {
+                                        format!("failed: {message}")
+                                    }
                                     MatterRuntimeStatus::Stopped => "stopped".to_string(),
                                 };
                                 *status_state.write().await = status_text;

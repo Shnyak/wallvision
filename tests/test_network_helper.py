@@ -642,7 +642,8 @@ class NetworkBrokerTests(unittest.TestCase):
              patch.object(helper, "ensure_nft_chains") as ensure, \
              patch.object(helper, "nft_chain_exists", return_value=False), \
              patch.object(helper, "nft_rule_handle", return_value=None), \
-             patch.object(helper, "set_ip_forward") as set_forward:
+             patch.object(helper, "set_ip_forward") as set_forward, \
+             patch.object(helper, "ensure_camera_dhcp_service") as ensure_dhcp:
             helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
             result = helper.restore_active_camera_bridge()
         self.assertTrue(result["camera_bridge_restored"])

@@ -165,7 +165,10 @@ transaction; it is not the inbound DNAT feature described above.
   restored at boot. An explicit deactivate operation removes only the
   resources owned by the bridge and restores the original adapter state.
   While active or pending, both selected adapters are reserved against
-  conflicting profile edits and inbound DNAT operations.
+  conflicting NetworkManager profile edits. DNAT changes are serialized with
+  bridge transitions and are blocked during pending activation; after bridge
+  confirmation, DNAT can coexist through the shared forwarding/guard ownership
+  state and each feature removes only its own rules.
 
 The bridge is intended for a directly attached camera LAN. It does not turn
 the Pi into an L2 Ethernet switch, does not proxy RTSP through WallVision, and

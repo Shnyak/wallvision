@@ -301,10 +301,10 @@
               <input id="matter-network-interface" type="text" maxlength="15" placeholder="Автоматически — интерфейс маршрута по умолчанию">
             </label>
             <p id="matter-unavailable" class="muted wide" hidden>Эта сборка не содержит Matter runtime. Нужен пакет с поддержкой Matter (ARM64).</p>
-            <p class="muted wide">Сопряжение доступно только при запущенном Matter runtime и включённых тестовых credentials. Код подключения показывается только после явного открытия окна.</p>
+            <p class="muted wide">WallVision хранит собственный административный Fabric. Для добавления Home Assistant, Apple Home, Google Home или другой экосистемы откройте Enhanced Commissioning.</p>
             <div class="button-row wide">
-              <button id="matter-open-window" type="button" class="secondary" disabled>Открыть окно сопряжения (5 минут)</button>
-              <button id="matter-close-window" type="button" class="secondary" hidden>Закрыть окно сопряжения</button>
+              <button id="matter-open-window" type="button" class="secondary" disabled>Открыть Enhanced Commissioning (5 минут)</button>
+              <button id="matter-close-window" type="button" class="secondary" hidden>Отозвать окно сопряжения</button>
             </div>
             <section id="matter-pairing-data" class="wide" hidden aria-live="polite">
               <p><strong>Ручной код Matter</strong></p>
@@ -317,7 +317,16 @@
             </section>
             <p id="matter-pairing-message" class="muted wide" role="status"></p>
             <p class="muted wide">Тестовые сертификаты не предназначены для публичного сопряжения с коммерческими экосистемами: для production потребуется собственная цепочка аттестации VID/PID и DAC/PAI/PAA. По умолчанию Matter выключен.</p>
-            <p class="muted wide">QR-код формируется локально на Raspberry Pi и показывается только после авторизованного открытия окна сопряжения. Поддержка Multi-Admin и управление fabric остаются следующими этапами.</p>
+            <p class="muted wide">QR-код формируется локально на Raspberry Pi. Manual code и QR payload позволяют добавить ещё одного администратора, пока окно открыто.</p>
+            <section class="wide matter-fabric-management" aria-labelledby="matter-admin-heading">
+              <div class="integration-heading"><div><h3 id="matter-admin-heading">Администраторы Matter</h3><p class="muted">Список Fabric считывается непосредственно с WallVision. Собственный Fabric защищён от удаления.</p></div><span id="matter-admin-status" class="status-pill pending">Инициализация…</span></div>
+              <div id="matter-fabrics-list" class="matter-fabrics-list" aria-live="polite"></div>
+              <div class="button-row">
+                <button id="matter-refresh-fabrics" type="button" class="secondary">Обновить список</button>
+                <button id="matter-reset-fabrics" type="button" class="danger-button" disabled>Сбросить все Matter Fabric…</button>
+              </div>
+              <p class="muted">Полный сброс удалит доступ всех внешних экосистем и заново подключит WallVision как первого администратора. Требуется отдельное подтверждение.</p>
+            </section>
             <div class="button-row wide">
               <button id="matter-save" type="button">Сохранить настройки</button>
               <button id="matter-restart" type="button" class="secondary" hidden>Перезапустить Raspberry Pi</button>

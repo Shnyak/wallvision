@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Matter Bridge settings and runtime status endpoints.
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
@@ -201,6 +201,102 @@ pub async fn close_commissioning_window(
             "This build does not include Matter support".into(),
         ))
     }
+}
+
+
+#[derive(Debug, Serialize)]
+pub struct MatterAdminStatusResponse {
+    pub ready: bool, pub status: String, pub node_id: Option<u64>,
+    pub window_status: Option<String>, pub admin_fabric_index: Option<u8>, pub admin_vendor_id: Option<u16>,
+}
+#[derive(Debug, Serialize)]
+pub struct MatterFabricSummaryResponse {
+    pub fabric_index: u8, pub fabric_id: u64, pub node_id: u64, pub vendor_id: u16,
+    pub label: String, pub is_local_admin: bool,
+}
+#[derive(Debug, Serialize)]
+pub struct MatterFabricsResponse { pub fabrics: Vec<MatterFabricSummaryResponse> }
+
+pub async fn get_admin_status(State(state): State<AppState>) -> Result<Json<MatterAdminStatusResponse>, ApiError> {
+    let status_text = state.matter_admin_status.read().await.clone();
+    #[cfg(feature = "matter")]
+    if let Some(admin) = state.matter_admin.read().await.clone() {
+        let window = admin.window_status().await.map_err(ApiError::Unavailable)?;
+        return Ok(Json(MatterAdminStatusResponse {
+            ready: true, status: status_text, node_id: Some(admin.node_id().await),
+            window_status: Some(window.status), admin_fabric_index: window.admin_fabric_index,
+            admin_vendor_id: window.admin_vendor_id,
+        }));
+    }
+    Ok(Json(MatterAdminStatusResponse { ready: false, status: status_text, node_id: None, window_status: None, admin_fabric_index: None, admin_vendor_id: None }))
+}
+
+pub async fn get_admin_fabrics(State(state): State<AppState>) -> Result<Json<MatterFabricsResponse>, ApiError> {
+    #[cfg(feature = "matter")]
+    if let Some(admin) = state.matter_admin.read().await.clone() {
+        let fabrics = admin.list_fabrics().await.map_err(ApiError::Unavailable)?.into_iter().map(|f| MatterFabricSummaryResponse {
+            fabric_index: f.fabric_index, fabric_id: f.fabric_id, node_id: f.node_id, vendor_id: f.vendor_id,
+            label: f.label, is_local_admin: f.is_local_admin,
+        }).collect();
+        return Ok(Json(MatterFabricsResponse { fabrics }));
+    }
+    Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
+}
+
+pub async fn open_enhanced_commissioning_window(
+    State(state): State<AppState>, Json(request): Json<CommissioningWindowRequest>,
+) -> Result<Json<CommissioningWindowResponse>, ApiError> {
+    let timeout_secs = request.timeout_secs.unwrap_or(300);
+    if !(60..=900).contains(&timeout_secs) {
+        return Err(ApiError::BadRequest("Enhanced Commissioning timeout must be between 60 and 900 seconds".into()));
+    }
+    #[cfg(feature = "matter")]
+    if let Some(admin) = state.matter_admin.read().await.clone() {
+        let data = admin.open_enhanced_commissioning_window(timeout_secs).await.map_err(ApiError::Unavailable)?;
+        let qr_svg = if data.qr_payload.is_empty() { None } else { Some(render_commissioning_qr(&data.qr_payload)?) };
+        return Ok(Json(CommissioningWindowResponse {
+            active: true, timeout_secs, manual_code: Some(data.manual_code),
+            qr_payload: if data.qr_payload.is_empty() { None } else { Some(data.qr_payload) }, qr_svg,
+        }));
+    }
+    Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
+}
+
+pub async fn revoke_enhanced_commissioning(State(state): State<AppState>) -> Result<Json<CommissioningWindowResponse>, ApiError> {
+    #[cfg(feature = "matter")]
+    if let Some(admin) = state.matter_admin.read().await.clone() {
+        admin.revoke_commissioning().await.map_err(ApiError::Unavailable)?;
+        return Ok(Json(CommissioningWindowResponse { active: false, timeout_secs: 0, manual_code: None, qr_payload: None, qr_svg: None }));
+    }
+    Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
+}
+
+pub async fn remove_fabric(State(state): State<AppState>, Path(fabric_index): Path<u8>) -> Result<Json<MatterFabricsResponse>, ApiError> {
+    #[cfg(feature = "matter")]
+    if let Some(admin) = state.matter_admin.read().await.clone() {
+        admin.remove_fabric(fabric_index).await.map_err(ApiError::Unavailable)?;
+        let fabrics = admin.list_fabrics().await.map_err(ApiError::Unavailable)?.into_iter().map(|f| MatterFabricSummaryResponse {
+            fabric_index: f.fabric_index, fabric_id: f.fabric_id, node_id: f.node_id, vendor_id: f.vendor_id,
+            label: f.label, is_local_admin: f.is_local_admin,
+        }).collect();
+        return Ok(Json(MatterFabricsResponse { fabrics }));
+    }
+    Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MatterFabricResetRequest { pub confirmation: String }
+
+pub async fn reset_all_fabrics(State(state): State<AppState>, Json(request): Json<MatterFabricResetRequest>) -> Result<Json<serde_json::Value>, ApiError> {
+    if request.confirmation != "RESET_ALL_FABRICS" {
+        return Err(ApiError::BadRequest("Explicit confirmation RESET_ALL_FABRICS is required".into()));
+    }
+    #[cfg(feature = "matter")]
+    if let Some(admin) = state.matter_admin.read().await.clone() {
+        admin.reset_all_fabrics().await.map_err(ApiError::Unavailable)?;
+        return Ok(Json(serde_json::json!({"success": true, "message": "All external Matter Fabrics were removed; WallVision was recommissioned as the local administrator."})));
+    }
+    Err(ApiError::Unavailable("Persistent Matter administrator is not ready".into()))
 }
 
 #[cfg(all(test, feature = "matter"))]

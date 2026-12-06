@@ -39,3 +39,10 @@ details label{margin-top:8px}
 .error-pill{border-color:var(--danger);color:var(--danger)}
 
 .matter-qr-image{display:block;width:min(100%,280px);height:auto;padding:12px;background:#fff;border:1px solid var(--line);border-radius:10px;image-rendering:pixelated}
+
+
+.matter-fabric-management{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.matter-fabrics-list{display:grid;gap:8px}
+.matter-fabric-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.matter-fabric-row p{margin:4px 0 0;overflow-wrap:anywhere}
+.danger-button{border-color:var(--danger);color:var(--danger)}

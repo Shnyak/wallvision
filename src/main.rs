@@ -18,6 +18,8 @@ use wallvision::config::Config;
 use wallvision::http_api;
 use wallvision::kms::{DisplayBackend, HeadlessBackend};
 #[cfg(feature = "matter")]
+use wallvision::matter_admin::MatterAdminRuntime;
+#[cfg(feature = "matter")]
 use wallvision::matter_runtime::{self, MatterRuntimeConfig, MatterRuntimeStatus};
 use wallvision::native_controller::NativeRendererController;
 use wallvision::wall::Resolution;
@@ -124,6 +126,9 @@ fn main() -> anyhow::Result<()> {
         .context("starting HTTP API")?;
 
         #[cfg(feature = "matter")]
+        let mut matter_admin_task = None;
+
+        #[cfg(feature = "matter")]
         let matter_runtime = {
             let settings = state.config.read().await.matter.clone();
             if settings.enabled {
@@ -132,9 +137,26 @@ fn main() -> anyhow::Result<()> {
                     development_credentials: settings.development_credentials,
                     ..MatterRuntimeConfig::default()
                 };
+                let admin_storage_dir = runtime_config.storage_dir.clone();
                 match matter_runtime::start(state.clone(), runtime_config).await {
                     Ok(runtime) => {
-                        *state.matter_control.write().await = Some(runtime.control());
+                        let control = runtime.control();
+                        *state.matter_control.write().await = Some(control.clone());
+                        *state.matter_admin_status.write().await = "starting".to_string();
+                        let admin_state = state.clone();
+                        matter_admin_task = Some(tokio::spawn(async move {
+                            match MatterAdminRuntime::start(&admin_storage_dir, control).await {
+                                Ok(admin) => {
+                                    *admin_state.matter_admin.write().await = Some(admin);
+                                    *admin_state.matter_admin_status.write().await = "ready".to_string();
+                                    info!("persistent local Matter administrator is ready");
+                                }
+                                Err(error) => {
+                                    *admin_state.matter_admin_status.write().await = format!("failed: {error}");
+                                    warn!(%error, "Matter Bridge is running, but its local administrator could not be initialised");
+                                }
+                            }
+                        }));
                         let mut status_rx = runtime.status();
                         let status_state = state.matter_status.clone();
                         tokio::spawn(async move {
@@ -160,6 +182,7 @@ fn main() -> anyhow::Result<()> {
                         Some(runtime)
                     }
                     Err(error) => {
+                        *state.matter_admin_status.write().await = "unavailable".to_string();
                         *state.matter_status.write().await = format!("failed: {error}");
                         error!(%error, "Matter Bridge could not start; HTTP API remains available");
                         None
@@ -167,6 +190,7 @@ fn main() -> anyhow::Result<()> {
                 }
             } else {
                 *state.matter_status.write().await = "disabled".to_string();
+                *state.matter_admin_status.write().await = "disabled".to_string();
                 None
             }
         };
@@ -174,6 +198,7 @@ fn main() -> anyhow::Result<()> {
         #[cfg(not(feature = "matter"))]
         {
             if state.config.read().await.matter.enabled {
+                *state.matter_admin_status.write().await = "unavailable".to_string();
                 *state.matter_status.write().await = "unavailable".to_string();
                 warn!("Matter is enabled in configuration, but this build has no Matter feature");
             }
@@ -190,9 +215,8 @@ fn main() -> anyhow::Result<()> {
             .context("waiting for ctrl-c")?;
         info!("shutting down: stopping Matter Bridge, renderer and decoders cleanly");
         #[cfg(feature = "matter")]
-        if let Some(runtime) = matter_runtime {
-            runtime.shutdown().await;
-        }
+        if let Some(task) = matter_admin_task { task.abort(); }
+        if let Some(runtime) = matter_runtime { runtime.shutdown().await; }
         if let Some(renderer) = &native_renderer {
             renderer.stop().await;
         }

@@ -523,6 +523,9 @@ enum MatterControlCommand {
     Close {
         reply: oneshot::Sender<Result<bool, String>>,
     },
+    FactoryReset {
+        reply: oneshot::Sender<Result<MatterOnboardingData, String>>,
+    },
 }
 
 #[derive(Clone)]
@@ -555,6 +558,13 @@ impl MatterRuntimeControl {
         result
             .await
             .map_err(|_| "Matter runtime stopped before closing commissioning".to_string())?
+    }
+
+    pub async fn factory_reset(&self) -> Result<MatterOnboardingData, String> {
+        let (reply, result) = oneshot::channel();
+        self.commands.send(MatterControlCommand::FactoryReset { reply })
+            .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
+        result.await.map_err(|_| "Matter runtime stopped during factory reset".to_string())?
     }
 }
 
@@ -788,7 +798,8 @@ fn run_stack(
         TEST_DEV_COMM,
         &TEST_DEV_ATT,
     ));
-    let mut store = DirKvBlobStore::new(fabric_dir);
+    let mut store = DirKvBlobStore::new(fabric_dir.clone());
+    let reset_store = DirKvBlobStore::new(fabric_dir);
     let crypto = default_crypto(rand::rng(), DAC_PRIVKEY);
     let rng = crypto.rand().context("initializing Matter random source")?;
 
@@ -854,6 +865,13 @@ fn run_stack(
                         .matter()
                         .close_comm_window(&())
                         .map_err(|error| error.to_string());
+                    let _ = reply.send(result);
+                }
+                MatterControlCommand::FactoryReset { reply } => {
+                    let result = stack.matter().factory_reset(stack.kv(reset_store.clone()))
+                        .map_err(|error| error.to_string())
+                        .and_then(|()| stack.matter().open_basic_comm_window(300, &crypto, &()).map_err(|error| error.to_string()))
+                        .and_then(|()| development_onboarding_data().map(|(manual_code, qr_payload)| MatterOnboardingData { manual_code, qr_payload }).map_err(|error| error.to_string()));
                     let _ = reply.send(result);
                 }
             }

@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Persistent local Matter administrator for Enhanced Commissioning and Fabric management.
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{anyhow, Context};
+use matter_controller::{AttestationTrust, FabricConfig, FileStore, MatterController, MatterTime, OpenWindowOpts};
+use serde::Serialize;
+use tokio::sync::{Mutex, RwLock};
+
+use crate::matter_runtime::{prepare_storage_dir, MatterOnboardingData, MatterRuntimeControl};
+
+const LOCAL_ADMIN_LABEL: &str = "WallVision local administrator";
+const LOCAL_ADMIN_FABRIC_ID: u64 = 1;
+const LOCAL_ADMIN_RCAC_ID: u64 = 1;
+const LOCAL_ADMIN_NODE_ID: u64 = 1;
+const COMMISSIONING_TIMEOUT_SECS: u16 = 300;
+const COMMISSIONING_OPERATION_TIMEOUT: Duration = Duration::from_secs(90);
+const DEVELOPMENT_VENDOR_ID: u16 = 0xFFF1;
+const DEVELOPMENT_PRODUCT_ID: u16 = 0x8000;
+
+#[derive(Clone)]
+pub struct MatterAdminRuntime {
+    controller: MatterController,
+    control: MatterRuntimeControl,
+    node_id: Arc<RwLock<u64>>,
+    fabric_id: u64,
+    operation_lock: Arc<Mutex<()>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MatterFabricSummary {
+    pub fabric_index: u8,
+    pub fabric_id: u64,
+    pub node_id: u64,
+    pub vendor_id: u16,
+    pub label: String,
+    pub is_local_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MatterAdminWindowStatus {
+    pub status: String,
+    pub admin_fabric_index: Option<u8>,
+    pub admin_vendor_id: Option<u16>,
+}
+
+impl MatterAdminRuntime {
+    pub async fn start(storage_dir: impl AsRef<Path>, control: MatterRuntimeControl) -> anyhow::Result<Self> {
+        let controller_dir = storage_dir.as_ref().join("controller");
+        prepare_storage_dir(&controller_dir).context("preparing Matter controller storage")?;
+        let store_path = controller_dir.join("controller-state.bin");
+        let controller = MatterController::builder(Arc::new(FileStore::new(store_path)))
+            .attestation_trust(AttestationTrust::example_device_roots())
+            .build().await.context("starting persistent Matter administrator controller")?;
+
+        if controller.fabrics().await?.is_empty() {
+            let now_unix = SystemTime::now().duration_since(UNIX_EPOCH)
+                .context("system clock is before the Unix epoch")?.as_secs();
+            controller.create_fabric(FabricConfig::new(
+                LOCAL_ADMIN_FABRIC_ID, LOCAL_ADMIN_RCAC_ID, LOCAL_ADMIN_NODE_ID,
+                (MatterTime::from_unix_secs(now_unix.saturating_sub(3600)), MatterTime::NO_EXPIRY),
+            )).await.context("creating the persistent WallVision administrator Fabric")?;
+        }
+        let local_fabric_id = controller.fabrics().await?.first().map(|f| f.fabric_id)
+            .ok_or_else(|| anyhow!("Matter controller has no persistent administrator Fabric"))?;
+        let nodes = controller.nodes().await?;
+        let node = if let Some(existing) = nodes.into_iter().find(|n| n.fabric_id == local_fabric_id) {
+            existing
+        } else {
+            commission_local_bridge(&controller, &control).await?
+        };
+        let device_fabrics = controller.node(node.node_id).list_fabrics().await
+            .context("reading the WallVision device Fabric table over CASE")?;
+        if !device_fabrics.iter().any(|f| f.fabric_id == local_fabric_id) {
+            return Err(anyhow!("the persisted WallVision administrator Fabric is not present on the bridge; use the explicit Matter Fabric reset workflow"));
+        }
+        Ok(Self {
+            controller, control, node_id: Arc::new(RwLock::new(node.node_id)),
+            fabric_id: local_fabric_id, operation_lock: Arc::new(Mutex::new(())),
+        })
+    }
+
+    pub async fn node_id(&self) -> u64 { *self.node_id.read().await }
+
+    pub async fn window_status(&self) -> Result<MatterAdminWindowStatus, String> {
+        let status = self.controller.node(self.node_id().await).commissioning_window_status().await
+            .map_err(|e| e.to_string())?;
+        Ok(MatterAdminWindowStatus {
+            status: format!("{:?}", status.status),
+            admin_fabric_index: status.admin_fabric_index,
+            admin_vendor_id: status.admin_vendor_id,
+        })
+    }
+
+    pub async fn list_fabrics(&self) -> Result<Vec<MatterFabricSummary>, String> {
+        let fabrics = self.controller.node(self.node_id().await).list_fabrics().await
+            .map_err(|e| e.to_string())?;
+        Ok(fabrics.into_iter().map(|f| MatterFabricSummary {
+            fabric_index: f.fabric_index, fabric_id: f.fabric_id, node_id: f.node_id,
+            vendor_id: f.vendor_id, label: f.label, is_local_admin: f.fabric_id == self.fabric_id,
+        }).collect())
+    }
+
+    pub async fn open_enhanced_commissioning_window(&self, timeout_secs: u16) -> Result<MatterOnboardingData, String> {
+        let _guard = self.operation_lock.lock().await;
+        let node = self.controller.node(self.node_id().await);
+        node.revoke_commissioning().await.map_err(|e| e.to_string())?;
+        let mut options = OpenWindowOpts::default();
+        options.timeout_s = timeout_secs;
+        options.vendor_id = Some(DEVELOPMENT_VENDOR_ID);
+        options.product_id = Some(DEVELOPMENT_PRODUCT_ID);
+        let window = node.open_commissioning_window(options).await.map_err(|e| e.to_string())?;
+        Ok(MatterOnboardingData { manual_code: window.manual_code, qr_payload: window.qr_code.unwrap_or_default() })
+    }
+
+    pub async fn revoke_commissioning(&self) -> Result<(), String> {
+        let _guard = self.operation_lock.lock().await;
+        self.controller.node(self.node_id().await).revoke_commissioning().await.map_err(|e| e.to_string())
+    }
+
+    pub async fn remove_fabric(&self, fabric_index: u8) -> Result<(), String> {
+        let _guard = self.operation_lock.lock().await;
+        let node = self.controller.node(self.node_id().await);
+        let fabrics = node.list_fabrics().await.map_err(|e| e.to_string())?;
+        let target = fabrics.iter().find(|f| f.fabric_index == fabric_index)
+            .ok_or_else(|| format!("Fabric index {fabric_index} does not exist on this device"))?;
+        if target.fabric_id == self.fabric_id {
+            return Err("The WallVision administrator Fabric is protected and cannot be removed here".into());
+        }
+        node.remove_fabric(fabric_index).await.map_err(|e| e.to_string())
+    }
+
+    pub async fn reset_all_fabrics(&self) -> Result<(), String> {
+        let _guard = self.operation_lock.lock().await;
+        let old_node_id = self.node_id().await;
+        self.controller.node(old_node_id).revoke_commissioning().await.map_err(|e| e.to_string())?;
+        let onboarding = self.control.factory_reset().await?;
+        self.controller.forget_node(old_node_id).await.map_err(|e| e.to_string())?;
+        let info = commission_with_onboarding(&self.controller, &self.control, onboarding).await
+            .map_err(|e| e.to_string())?;
+        if info.fabric_id != self.fabric_id {
+            return Err("Matter reset restored the bridge on an unexpected administrator Fabric".into());
+        }
+        *self.node_id.write().await = info.node_id;
+        Ok(())
+    }
+}
+
+async fn commission_local_bridge(controller: &MatterController, control: &MatterRuntimeControl) -> anyhow::Result<matter_controller::NodeInfo> {
+    let onboarding = control.open_commissioning_window(COMMISSIONING_TIMEOUT_SECS).await
+        .map_err(|e| anyhow!("opening the initial Basic Commissioning window: {e}"))?;
+    commission_with_onboarding(controller, control, onboarding).await
+}
+
+async fn commission_with_onboarding(
+    controller: &MatterController, control: &MatterRuntimeControl, onboarding: MatterOnboardingData,
+) -> anyhow::Result<matter_controller::NodeInfo> {
+    let commissioned = tokio::time::timeout(
+        COMMISSIONING_OPERATION_TIMEOUT,
+        controller.commission(&onboarding.manual_code, Some(LOCAL_ADMIN_LABEL.to_string())),
+    ).await;
+    let close_result = control.close_commissioning_window().await;
+    let info = match commissioned {
+        Ok(Ok(info)) => info,
+        Ok(Err(e)) => { let _ = close_result; return Err(anyhow!("commissioning WallVision onto its local administrator Fabric: {e}")); }
+        Err(_) => { let _ = close_result; return Err(anyhow!("timed out while commissioning WallVision onto its local administrator Fabric")); }
+    };
+    close_result.map_err(|e| anyhow!("closing the initial Basic Commissioning window: {e}"))?;
+    Ok(info)
+}

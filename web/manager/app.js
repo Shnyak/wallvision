@@ -73,7 +73,7 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadMatterSettings()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadMatterSettings(), loadMatterAdmin()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -948,6 +948,51 @@
       $("matter-message").textContent = "";
     }
   };
+  var loadMatterAdmin = async function () {
+    var statusNode = $("matter-admin-status");
+    var listNode = $("matter-fabrics-list");
+    try {
+      var status = await api("/api/matter/admin/status");
+      statusNode.textContent = status.ready ? "Локальный администратор готов" : String(status.status || "Ожидание");
+      statusNode.className = "status-pill " + (status.ready ? "active-pill" : (String(status.status || "").indexOf("failed:") === 0 ? "error-pill" : "pending"));
+      $("matter-reset-fabrics").disabled = !status.ready;
+      var result = await api("/api/matter/admin/fabrics");
+      listNode.textContent = "";
+      (result.fabrics || []).forEach(function (fabric) {
+        var card = document.createElement("div");
+        card.className = "matter-fabric-row";
+        var details = document.createElement("div");
+        var title = document.createElement("strong");
+        title.textContent = fabric.label || ("Fabric " + fabric.fabric_index);
+        var meta = document.createElement("p");
+        meta.className = "muted";
+        meta.textContent = "Index " + fabric.fabric_index + " · VID 0x" + Number(fabric.vendor_id).toString(16).toUpperCase() + " · Fabric ID " + fabric.fabric_id;
+        details.appendChild(title);
+        details.appendChild(meta);
+        card.appendChild(details);
+        if (fabric.is_local_admin) {
+          var own = document.createElement("span");
+          own.className = "status-pill active-pill";
+          own.textContent = "WallVision";
+          card.appendChild(own);
+        } else {
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "secondary";
+          remove.dataset.removeFabric = String(fabric.fabric_index);
+          remove.textContent = "Отозвать доступ";
+          card.appendChild(remove);
+        }
+        listNode.appendChild(card);
+      });
+      if (!(result.fabrics || []).length) listNode.textContent = "Таблица Fabric пуста.";
+    } catch (error) {
+      statusNode.textContent = "Нет связи с администратором";
+      statusNode.className = "status-pill error-pill";
+      listNode.textContent = error.message || String(error);
+      $("matter-reset-fabrics").disabled = true;
+    }
+  };
   var escapeHtml = function (value) {
     return String(value).replace(/[&<>"']/g, function (ch) {
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch];
@@ -1771,7 +1816,7 @@
     $("matter-open-window").disabled = true;
     try {
       if (!(await ensureCameraAuthorization())) return;
-      var result = await api("/api/matter/commissioning/open", {
+      var result = await api("/api/matter/admin/commissioning/open", {
         method: "POST",
         body: JSON.stringify({ timeout_secs: 300 })
       });
@@ -1786,7 +1831,8 @@
       }
       $("matter-pairing-data").hidden = false;
       $("matter-close-window").hidden = false;
-      $("matter-pairing-message").textContent = "Окно сопряжения открыто на 5 минут. Не передавайте код посторонним.";
+      $("matter-pairing-message").textContent = "Окно Enhanced Commissioning открыто. Код и QR позволяют добавить администратора — не передавайте их посторонним.";
+      await loadMatterAdmin();
       toast("Окно Matter-сопряжения открыто.");
     } catch (error) {
       showError("matter-pairing-message", error);
@@ -1798,16 +1844,59 @@
     $("matter-close-window").disabled = true;
     try {
       if (!(await ensureCameraAuthorization())) return;
-      await api("/api/matter/commissioning/close", { method: "POST" });
+      await api("/api/matter/admin/commissioning/revoke", { method: "POST" });
       $("matter-pairing-data").hidden = true;
       $("matter-qr-image").removeAttribute("src");
       $("matter-qr-image").hidden = true;
       $("matter-close-window").hidden = true;
-      $("matter-pairing-message").textContent = "Окно сопряжения закрыто.";
+      $("matter-pairing-message").textContent = "Окно Enhanced Commissioning отозвано.";
+      await loadMatterAdmin();
     } catch (error) {
       showError("matter-pairing-message", error);
     } finally {
       $("matter-close-window").disabled = false;
+    }
+  });
+  $("matter-refresh-fabrics").addEventListener("click", loadMatterAdmin);
+  $("matter-fabrics-list").addEventListener("click", async function (event) {
+    var button = event.target.closest("[data-remove-fabric]");
+    if (!button) return;
+    var index = button.dataset.removeFabric;
+    if (!window.confirm("Отозвать Fabric с индексом " + index + "? Эта экосистема потеряет доступ к WallVision.")) return;
+    button.disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      await api("/api/matter/admin/fabrics/" + encodeURIComponent(index), { method: "DELETE" });
+      await loadMatterAdmin();
+      toast("Доступ Matter отозван.");
+    } catch (error) {
+      showError("matter-pairing-message", error);
+      button.disabled = false;
+    }
+  });
+  $("matter-reset-fabrics").addEventListener("click", async function () {
+    if (!window.confirm("ВНИМАНИЕ: будут удалены все Matter Fabric, кроме того, что WallVision создаст заново. Home Assistant, Apple Home, Google Home и другие экосистемы потребуется подключить повторно. Продолжить?")) return;
+    var confirmation = window.prompt("Для подтверждения введите RESET_ALL_FABRICS");
+    if (confirmation !== "RESET_ALL_FABRICS") return;
+    var button = $("matter-reset-fabrics");
+    button.disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      await api("/api/matter/admin/reset", {
+        method: "POST",
+        body: JSON.stringify({ confirmation: confirmation })
+      });
+      $("matter-pairing-data").hidden = true;
+      $("matter-qr-image").removeAttribute("src");
+      $("matter-qr-image").hidden = true;
+      $("matter-close-window").hidden = true;
+      $("matter-pairing-message").textContent = "Matter Fabric сброшены. WallVision повторно подключён как локальный администратор.";
+      await loadMatterAdmin();
+      toast("Matter Fabric сброшены.");
+    } catch (error) {
+      showError("matter-pairing-message", error);
+    } finally {
+      button.disabled = false;
     }
   });
   $("matter-restart").addEventListener("click", async function () {

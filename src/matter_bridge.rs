@@ -12,10 +12,11 @@ use thiserror::Error;
 use crate::http_api::state::{AppState, WallCommand};
 
 /// Reserved endpoint ID for the physical display power control.
-pub const DISPLAY_ENDPOINT_ID: u16 = 254;
-/// Endpoint IDs 1..=253 are reserved for configured panels.
-pub const FIRST_PANEL_ENDPOINT_ID: u16 = 1;
-pub const LAST_PANEL_ENDPOINT_ID: u16 = DISPLAY_ENDPOINT_ID - 1;
+pub const AGGREGATOR_ENDPOINT_ID: u16 = 1;
+/// Endpoint IDs 2..=254 are reserved for configured panels.
+pub const FIRST_PANEL_ENDPOINT_ID: u16 = 2;
+pub const LAST_PANEL_ENDPOINT_ID: u16 = 254;
+pub const DISPLAY_ENDPOINT_ID: u16 = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanelEndpoint {
@@ -225,9 +226,10 @@ mod tests {
 
     #[test]
     fn endpoint_id_ranges_do_not_overlap() {
-        assert_eq!(FIRST_PANEL_ENDPOINT_ID, 1);
-        assert_eq!(LAST_PANEL_ENDPOINT_ID, 253);
-        assert_eq!(DISPLAY_ENDPOINT_ID, 254);
+        assert_eq!(AGGREGATOR_ENDPOINT_ID, 1);
+        assert_eq!(FIRST_PANEL_ENDPOINT_ID, 2);
+        assert_eq!(LAST_PANEL_ENDPOINT_ID, 254);
+        assert_eq!(DISPLAY_ENDPOINT_ID, 255);
         assert!(LAST_PANEL_ENDPOINT_ID < DISPLAY_ENDPOINT_ID);
     }
 
@@ -241,6 +243,6 @@ mod tests {
             .map(|(index, id)| (FIRST_PANEL_ENDPOINT_ID + index as u16, *id))
             .collect();
 
-        assert_eq!(endpoints, vec![(1, "garage"), (2, "house"), (3, "yard")]);
+        assert_eq!(endpoints, vec![(2, "garage"), (3, "house"), (4, "yard")]);
     }
 }

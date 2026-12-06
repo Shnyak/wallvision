@@ -143,12 +143,12 @@ pub async fn close_commissioning_window(
             .await
             .clone()
             .ok_or_else(|| ApiError::Unavailable("Matter runtime is not running".into()))?;
-        let closed = control
+        control
             .close_commissioning_window()
             .await
             .map_err(ApiError::Unavailable)?;
         return Ok(Json(CommissioningWindowResponse {
-            active: !closed,
+            active: false,
             timeout_secs: 0,
             manual_code: None,
             qr_payload: None,

@@ -1290,7 +1290,7 @@
           $("camera-submit").textContent = "Сохранить камеру";
           $("camera-form").hidden = false;
           document.querySelector('[data-tab="cameras"]').click();
-          $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
+          $("camera-form").scrollIntoView({ behavior: "auto", block: "start" });
           toast("Предварительный RTSP URL добавлен. Введите логин и пароль и проверьте поток перед сохранением.");
         });
       });

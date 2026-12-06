@@ -13,6 +13,7 @@ use crate::http_api::state::AppState;
 pub struct MatterSettingsUpdateResponse {
     pub settings: MatterSettings,
     pub restart_required: bool,
+    pub restart_available: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,6 +70,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<MatterStatusRespo
         development_credentials: config.matter.development_credentials,
         network_interface: config.matter.network_interface.clone(),
         restart_required: runtime == "restart_required",
+        restart_available: crate::http_api::handlers::restart::restart_available(),
         runtime,
     })
 }

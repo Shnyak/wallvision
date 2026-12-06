@@ -74,9 +74,18 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/matter/admin/status", get(matter::get_admin_status))
         .route("/api/matter/admin/fabrics", get(matter::get_admin_fabrics))
-        .route("/api/matter/admin/fabrics/:fabric_index", axum::routing::delete(matter::remove_fabric))
-        .route("/api/matter/admin/commissioning/open", post(matter::open_enhanced_commissioning_window))
-        .route("/api/matter/admin/commissioning/revoke", post(matter::revoke_enhanced_commissioning))
+        .route(
+            "/api/matter/admin/fabrics/:fabric_index",
+            axum::routing::delete(matter::remove_fabric),
+        )
+        .route(
+            "/api/matter/admin/commissioning/open",
+            post(matter::open_enhanced_commissioning_window),
+        )
+        .route(
+            "/api/matter/admin/commissioning/revoke",
+            post(matter::revoke_enhanced_commissioning),
+        )
         .route("/api/matter/admin/reset", post(matter::reset_all_fabrics))
         .route("/api/network", get(network::status))
         .route("/api/network/wifi/scan", post(network::scan_wifi))

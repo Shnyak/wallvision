@@ -240,6 +240,9 @@ impl BridgedHandler {
         }
     }
 
+    fn adapt(self) -> bridged_device_basic_information::HandlerAdaptor<Self> {
+        bridged_device_basic_information::HandlerAdaptor(self)
+    }
 }
 
 impl bridged_device_basic_information::ClusterHandler for BridgedHandler {

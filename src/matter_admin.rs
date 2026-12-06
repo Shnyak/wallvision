@@ -225,6 +225,7 @@ impl MatterAdminRuntime {
     }
 
     pub async fn window_status(&self) -> Result<MatterAdminWindowStatus, String> {
+        let _guard = self.operation_lock.lock().await;
         let status = case_request(
             CASE_OPERATION_TIMEOUT,
             "reading Matter commissioning-window status",
@@ -241,6 +242,7 @@ impl MatterAdminRuntime {
     }
 
     pub async fn list_fabrics(&self) -> Result<Vec<MatterFabricSummary>, String> {
+        let _guard = self.operation_lock.lock().await;
         let fabrics = case_request(
             CASE_OPERATION_TIMEOUT,
             "reading the Matter Fabric table",

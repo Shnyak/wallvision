@@ -233,9 +233,17 @@
             <label>Срок DHCP-аренды<input id="bridge-lease" value="7d" required></label>
             <label>Приоритет policy rule<input id="bridge-rule-priority" type="number" min="1" max="32765" value="10000" required></label>
             <label>Таблица маршрутизации<input id="bridge-table" type="number" min="1" max="4294967295" value="200" required></label>
-            <div class="actions wide"><button id="bridge-validate" type="submit">Проверить конфигурацию</button></div>
+            <div class="actions wide"><button id="bridge-validate" type="submit">Проверить конфигурацию</button><button id="bridge-apply" type="button" disabled>Временно включить мост</button></div>
             <p id="bridge-result" class="muted wide" role="status">Проверка доступна только для чтения. Она не включает DHCP, NAT и маршрутизацию.</p>
             <pre id="bridge-details" class="update-log wide" hidden></pre>
+            <section id="bridge-transaction" class="wide panel" hidden>
+              <h3>Подтверждение Camera Bridge</h3>
+              <p class="muted">Мост включён временно. Проверьте доступность камеры и основной сети, затем подтвердите конфигурацию до окончания таймера отката.</p>
+              <label>ID транзакции<input id="bridge-transaction-id" readonly></label>
+              <label>Одноразовый код<input id="bridge-transaction-token" readonly></label>
+              <div class="actions"><button id="bridge-confirm" type="button">Подтвердить и сохранить</button><button id="bridge-rollback" type="button" class="secondary">Откатить</button></div>
+            </section>
+            <div class="actions wide"><button id="bridge-deactivate" type="button" class="secondary" hidden>Отключить подтверждённый Camera Bridge</button></div>
           </form>
         </section>
 

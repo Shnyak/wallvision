@@ -1547,6 +1547,9 @@
       $("bridge-uplink-gateway").value = uplink.gateway;
     }
   };
+  var cameraBridgeValidated = false;
+  var cameraBridgeRequest = null;
+  var cameraBridgeTransaction = null;
   var validateCameraBridge = async function (event) {
     event.preventDefault();
     var camera = networkDevices.find(function (device) { return device.interface === $("bridge-camera-interface").value; });
@@ -1585,6 +1588,9 @@
       rule_priority: priority,
       table: table
     };
+    cameraBridgeValidated = false;
+    cameraBridgeRequest = payload;
+    $("bridge-apply").disabled = true;
     $("bridge-validate").disabled = true;
     $("bridge-result").textContent = "Проверяю MAC-привязки, шлюз, пересечение подсетей и доступность policy rule…";
     $("bridge-details").hidden = true;
@@ -1592,17 +1598,88 @@
       var result = await api("/api/network/camera-bridge/validate", {
         method: "POST", body: JSON.stringify(payload)
       });
-      $("bridge-result").textContent = "Предварительная проверка завершилась успешно. Сеть не изменялась.";
+      cameraBridgeValidated = true;
+      $("bridge-apply").disabled = false;
+      $("bridge-result").textContent = "Проверка пройдена. Сеть пока не изменялась. Для активации нажмите «Временно включить мост».";
       $("bridge-details").textContent = JSON.stringify(result, null, 2);
       $("bridge-details").hidden = false;
     } catch (error) {
+      cameraBridgeValidated = false;
+      $("bridge-apply").disabled = true;
       $("bridge-result").textContent = "Проверка не пройдена: " + (error.message || String(error));
     } finally {
       $("bridge-validate").disabled = false;
     }
   };
-  $("bridge-camera-interface").addEventListener("change", updateBridgeInterfaceFields);
-  $("bridge-uplink-interface").addEventListener("change", updateBridgeInterfaceFields);
+  $("bridge-apply").addEventListener("click", async function () {
+    if (!cameraBridgeValidated || !cameraBridgeRequest) return;
+    if (!window.confirm("Временно изменить маршрутизацию, NAT и DHCP? Если не подтвердить соединение, настройки автоматически откатятся.")) return;
+    $("bridge-apply").disabled = true;
+    $("bridge-result").textContent = "Активирую Camera Bridge и запускаю таймер автоматического отката…";
+    try {
+      var result = await api("/api/network/camera-bridge/apply", {
+        method: "POST", body: JSON.stringify(cameraBridgeRequest)
+      });
+      cameraBridgeTransaction = { transaction_id: result.transaction_id, token: result.token };
+      $("bridge-transaction-id").value = result.transaction_id;
+      $("bridge-transaction-token").value = result.token;
+      $("bridge-transaction").hidden = false;
+      $("bridge-result").textContent = "Мост включён временно. На подтверждение: " + result.rollback_seconds + " секунд.";
+      toast("Camera Bridge активирован временно.");
+    } catch (error) {
+      $("bridge-result").textContent = "Не удалось включить Camera Bridge: " + (error.message || String(error));
+      $("bridge-apply").disabled = false;
+    }
+  });
+  $("bridge-confirm").addEventListener("click", async function () {
+    if (!cameraBridgeTransaction) return;
+    $("bridge-confirm").disabled = true;
+    try {
+      await api("/api/network/camera-bridge/confirm", {
+        method: "POST", body: JSON.stringify(cameraBridgeTransaction)
+      });
+      cameraBridgeTransaction = null;
+      $("bridge-transaction").hidden = true;
+      $("bridge-deactivate").hidden = false;
+      $("bridge-result").textContent = "Camera Bridge подтверждён и будет восстановлен после перезагрузки.";
+      toast("Camera Bridge сохранён.");
+    } catch (error) {
+      $("bridge-result").textContent = "Подтверждение не удалось: " + (error.message || String(error));
+    } finally { $("bridge-confirm").disabled = false; }
+  });
+  $("bridge-rollback").addEventListener("click", async function () {
+    if (!cameraBridgeTransaction) return;
+    $("bridge-rollback").disabled = true;
+    try {
+      await api("/api/network/camera-bridge/rollback", {
+        method: "POST", body: JSON.stringify(cameraBridgeTransaction)
+      });
+      cameraBridgeTransaction = null;
+      $("bridge-transaction").hidden = true;
+      $("bridge-result").textContent = "Временная конфигурация Camera Bridge отменена.";
+      $("bridge-apply").disabled = false;
+    } catch (error) {
+      $("bridge-result").textContent = "Откат не выполнен: " + (error.message || String(error));
+    } finally { $("bridge-rollback").disabled = false; }
+  });
+  $("bridge-deactivate").addEventListener("click", async function () {
+    if (!window.confirm("Отключить Camera Bridge и восстановить сохранённое состояние интерфейсов?")) return;
+    $("bridge-deactivate").disabled = true;
+    try {
+      await api("/api/network/camera-bridge", { method: "DELETE" });
+      $("bridge-deactivate").hidden = true;
+      $("bridge-result").textContent = "Camera Bridge отключён. Исходное состояние сети восстановлено.";
+      toast("Camera Bridge отключён.");
+    } catch (error) {
+      $("bridge-result").textContent = "Не удалось отключить мост: " + (error.message || String(error));
+    } finally { $("bridge-deactivate").disabled = false; }
+  });
+  $("bridge-camera-interface").addEventListener("change", function () {
+    cameraBridgeValidated = false; $("bridge-apply").disabled = true; updateBridgeInterfaceFields();
+  });
+  $("bridge-uplink-interface").addEventListener("change", function () {
+    cameraBridgeValidated = false; $("bridge-apply").disabled = true; updateBridgeInterfaceFields();
+  });
   $("bridge-uplink-gateway").addEventListener("input", function () {
     $("bridge-uplink-gateway").dataset.userEdited = "true";
   });

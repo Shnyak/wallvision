@@ -88,3 +88,38 @@ Fabric state is stored under `/var/lib/wallvision/matter/fabrics`; endpoint assi
 The Web Manager exposes enablement, explicit development-credential opt-in, interface selection, runtime status, a guarded host-restart action and authenticated commissioning-window open/close. After opening the window it returns the manual code and QR payload and generates an SVG QR image locally using the pinned no-heap QR encoder. The QR, manual code and payload are sensitive while the commissioning window is open and are not written to the service journal. The current runtime uses rs-matter's built-in development DAC/commissioning credentials and test VID; this is strictly for lab/test commissioners. Production ecosystem pairing is not promised until a registered VID/PID and production DAC/PAI/PAA chain are configured.
 
 The Matter runtime has passed x86_64 feature compilation and the current repository CI path. ARM64 package builds, external-controller commissioning, fabric survival across a real Pi restart, Multi-Admin handover, resource measurements and RegMon02 hardware tests remain open.
+
+
+## Multi-Admin implementation contract (next integrated change set)
+
+The current `rs-matter` server runtime exposes a Basic Commissioning Window only. It does not expose a server-side operation that can safely mint the enhanced-window PAKE verifier and execute the timed Administrator Commissioning command. The Web Manager must not label the current Basic window as Multi-Admin.
+
+The controller-side API assessment selected `matter-controller 0.18.3` as the candidate integration surface. Its documented API provides:
+
+- `MatterController` with a persistent `FileStore` and a stable commissioner identity;
+- `create_fabric` guarded by a prior `fabrics()` check (it is deliberately not idempotent);
+- `commission` for the one-time local bootstrap of the WallVision node, followed by persisted node discovery through `nodes()`;
+- `Node::open_commissioning_window(OpenWindowOpts)` for a true Enhanced Commissioning Window and fresh second-admin onboarding payload;
+- `Node::revoke_commissioning` and `commissioning_window_status`;
+- `Node::list_fabrics` for the device's actual Operational Credentials Fabric table, including other administrators;
+- `Node::remove_fabric` for device-side revocation, with the library's fail-closed protection against removing the current CASE fabric.
+
+The controller crate has its own discovery abstraction and starts a default mDNS responder unless a custom `Discovery` is supplied. The existing `rs-matter` runtime also advertises over mDNS. The integrated change must explicitly resolve and test this dual-responder arrangement on Linux rather than assume that two independent responders coexist. A controller that cannot resolve the node over the intended uplink must fail closed and leave the existing bridge runtime and Web Manager available.
+
+### Required integrated lifecycle
+
+1. On first startup only, create a persistent WallVision-admin controller Fabric using a real, clock-valid certificate interval and a stable node identity. Never regenerate it on normal restart.
+2. Commission the local WallVision Matter node onto that admin Fabric exactly once, persist its node ID, and restore it from the controller store after restart. Do not silently erase the existing external fabrics in the device's table.
+3. Keep the bootstrap Basic Commissioning path distinct from the user-facing Enhanced Commissioning / Multi-Admin action. Once the local admin Fabric is installed, close the bootstrap window.
+4. Open and revoke Enhanced Commissioning through the persisted CASE session. Return fresh onboarding material only to an authenticated Web Manager session, and never log or persist the temporary passcode, salt, verifier or QR payload.
+5. Read the device-side Fabric table before rendering controls. Show fabric label, vendor, fabric ID and fabric index only when supplied by the device; do not infer identity from array order.
+6. Protect the WallVision admin Fabric in both UI and server logic. Reject removal of the current CASE Fabric, even if a caller bypasses the UI. External Fabric removal must be an explicit, confirmed operation and must report device errors without pretending success.
+7. A full reset is a separate, destructive workflow. It must coordinate external Fabric removal where possible, stop the CASE session, clear the device's operational state using a defined reset procedure, then clear the local controller store and endpoint/fabric persistence. Deleting only the controller file is not a factory reset.
+
+### Capacity and acceptance
+
+The current bridge declares `MAX_FABRICS = 5`. The persistent WallVision-admin Fabric consumes one slot, leaving at most four additional administrator fabrics unless the stack's configured capacity is deliberately increased and verified. Do not promise unlimited Multi-Admin.
+
+The single integrated change set must include runtime/controller lifecycle, authenticated API routes, Web Manager controls, persistence and recovery behavior, destructive-operation guards, and automated tests. Run the full Matter-enabled CI matrix only after that complete change set is present. Required external acceptance remains: commission a second independent controller, verify both administrators can operate the node, revoke one external Fabric, restart WallVision and confirm the remaining Fabric table and admin CASE session persist.
+
+**Status: design contract only; controller dependency and Multi-Admin runtime are not yet integrated.**

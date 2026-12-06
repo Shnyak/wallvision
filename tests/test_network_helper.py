@@ -66,6 +66,95 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(result["uplink_adapter"]["interface"], "wlan1")
         self.assertEqual(run.call_count, 4)
 
+    def test_camera_nm_unmanaged_is_mac_scoped_and_verified(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "90-wallvision-camera-bridge.conf"
+            commands = []
+            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \\
+                 patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)), \\
+                 patch.object(helper, "device_snapshot", return_value={
+                     "mac": config["camera_mac"], "managed": False,
+                 }):
+                self.assertTrue(helper.ensure_camera_nm_unmanaged(config))
+            self.assertEqual(
+                path.read_text(encoding="utf-8"),
+                "[device-wallvision-camera-bridge]\\n"
+                "match-device=mac:02:00:00:00:00:01\\nmanaged=0\\n",
+            )
+            self.assertEqual(commands, [
+                [helper.NMCLI, "general", "reload"],
+                [helper.NMCLI, "device", "set", "eth0", "managed", "no"],
+            ])
+
+    def test_camera_nm_unmanaged_refuses_to_replace_another_dropin(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "90-wallvision-camera-bridge.conf"
+            path.write_text("[device-other]\\nmanaged=0\\n", encoding="utf-8")
+            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \\
+                 patch.object(helper, "run_exec") as run:
+                with self.assertRaisesRegex(helper.BrokerError, "belongs to another configuration"):
+                    helper.ensure_camera_nm_unmanaged(config)
+            run.assert_not_called()
+
+    def test_camera_nm_restore_removes_only_our_dropin_and_reactivates_previous_profile(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        state = {
+            "camera_nm_unmanaged_config_created": True,
+            "original_nm_managed": True,
+            "original_connection_uuid": "11111111-2222-3333-4444-555555555555",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "90-wallvision-camera-bridge.conf"
+            path.write_text(helper.camera_nm_unmanaged_contents(config), encoding="utf-8")
+            commands = []
+            with patch.object(helper, "CAMERA_NM_UNMANAGED_PATH", path), \\
+                 patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)):
+                self.assertTrue(helper.restore_camera_network_manager(config, state))
+            self.assertFalse(path.exists())
+            self.assertEqual(commands, [
+                [helper.NMCLI, "general", "reload"],
+                [helper.NMCLI, "device", "set", "eth0", "managed", "yes"],
+                [helper.NMCLI, "connection", "up", "uuid",
+                 "11111111-2222-3333-4444-555555555555", "ifname", "eth0"],
+            ])
+
+    def test_camera_bridge_reserves_both_adapters_from_network_profile_changes(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        active = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        with tempfile.TemporaryDirectory() as temporary, \\
+             patch.object(helper, "STATE_DIR", Path(temporary)), \\
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+             patch.object(helper, "load_active_camera_bridge", return_value=active):
+            helper.CAMERA_BRIDGE_ACTIVE_PATH.write_text("active", encoding="utf-8")
+            self.assertEqual(helper.camera_bridge_reserved_interfaces(), {"eth0", "wlan1"})
+            for interface in ("eth0", "wlan1"):
+                with self.assertRaisesRegex(helper.BrokerError, "reserved"):
+                    helper.ensure_interface_not_camera_bridge_reserved(interface)
+            helper.ensure_interface_not_camera_bridge_reserved("wlan0")
+
     def test_camera_bridge_apply_persists_token_digest_and_starts_rollback_before_mutation(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
@@ -81,11 +170,14 @@ class NetworkBrokerTests(unittest.TestCase):
              patch.object(helper, "current_ip_forward", return_value="0"), \
              patch.object(helper, "start_camera_bridge_rollback_timer", side_effect=lambda _id: events.append("timer")), \
              patch.object(helper, "device_snapshot", side_effect=[
+                 {"kind": "ethernet", "mac": "02:00:00:00:00:01",
+                  "connection_uuid": "11111111-2222-3333-4444-555555555555", "managed": True},
                  {"kind": "ethernet", "mac": "02:00:00:00:00:01"},
                  {"kind": "wifi", "mac": "02:00:00:00:00:02"},
              ]), \
              patch.object(helper, "nft_chain_exists", return_value=False), \
              patch.object(helper, "ensure_nft_chains", side_effect=lambda guard_forwarding=False: events.append(("nft-base", guard_forwarding))), \
+             patch.object(helper, "ensure_camera_nm_unmanaged", side_effect=lambda _config: events.append("nm-unmanaged")), \
              patch.object(helper, "run_exec", side_effect=lambda command, **_kw: events.append(command)), \
              patch.object(helper, "set_ip_forward", side_effect=lambda value: events.append("forward-" + value)), \
              patch.object(helper, "ensure_camera_dhcp_service", side_effect=lambda _config: events.append("dhcp-start")):
@@ -101,7 +193,11 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertEqual(state["kind"], "camera_bridge")
             self.assertNotIn("token", state)
             self.assertEqual(state["token_sha256"], hashlib.sha256(result["token"].encode("ascii")).hexdigest())
+            self.assertEqual(state["original_connection_uuid"], "11111111-2222-3333-4444-555555555555")
+            self.assertTrue(state["original_nm_managed"])
+            self.assertTrue(state["camera_nm_unmanaged_config_created"])
             self.assertEqual(events[0], "timer")
+            self.assertIn("nm-unmanaged", events)
             self.assertIn(("nft-base", True), events)
             self.assertEqual(events[-1], "dhcp-start")
             self.assertTrue(any(isinstance(item, list) and "wallvision:camera-bridge:guard-forward" in item for item in events))

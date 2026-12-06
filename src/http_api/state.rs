@@ -35,6 +35,8 @@ pub enum WallCommand {
     ReturnToGrid,
     Pause,
     Resume,
+    CecShow(oneshot::Sender<Result<(), String>>),
+    CecReturn(oneshot::Sender<Result<(), String>>),
     UpdateSettings(DisplaySettings),
     ReloadConfig,
 }

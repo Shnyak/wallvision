@@ -132,6 +132,8 @@ pub fn router(state: AppState) -> Router {
         // State control
         .route("/api/pause", post(control::pause))
         .route("/api/resume", post(control::resume))
+        .route("/api/tv/show", post(control::show_tv))
+        .route("/api/tv/return", post(control::return_tv))
         .route("/api/grid", post(control::grid))
         .route("/api/fullscreen", post(control::fullscreen))
         .route("/api/reload", post(control::reload))

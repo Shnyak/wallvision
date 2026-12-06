@@ -516,6 +516,8 @@ mod tests {
             "/api/matter/admin/fabrics/2/extra"
         ));
         assert!(!privileged_write_route(&Method::PUT, "/api/settings"));
+        assert!(!privileged_write_route(&Method::POST, "/api/tv/show"));
+        assert!(!privileged_write_route(&Method::POST, "/api/tv/return"));
     }
 
     #[test]

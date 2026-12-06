@@ -23,7 +23,7 @@ use wallvision::matter_admin::MatterAdminRuntime;
 use wallvision::matter_runtime::{self, MatterRuntimeConfig, MatterRuntimeStatus};
 use wallvision::native_controller::NativeRendererController;
 use wallvision::wall::Resolution;
-use wallvision::{cec, DEFAULT_API_BIND, DEFAULT_CONFIG_PATH};
+use wallvision::{DEFAULT_API_BIND, DEFAULT_CONFIG_PATH};
 
 fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
@@ -203,11 +203,6 @@ fn main() -> anyhow::Result<()> {
                 warn!("Matter is enabled in configuration, but this build has no Matter feature");
             }
         }
-
-        // CEC keeps working exactly like the original project when a TV
-        // is attached; harmless no-op otherwise.
-        let adapter: Arc<dyn cec::CecAdapter> = cec::default_adapter();
-        cec::spawn_cec_handler(state.clone(), adapter);
 
         info!("WallVision running — press Ctrl-C to stop");
         tokio::signal::ctrl_c()

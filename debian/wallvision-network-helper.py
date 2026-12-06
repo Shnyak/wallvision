@@ -1517,9 +1517,6 @@ def main():
         with forwarding_state_lock():
             remove_all_network_state()
         return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":
-        rollback_camera_bridge_transaction(sys.argv[2])
-        return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--rollback-forwarding":
         with forwarding_state_lock():
             rollback_forwarding(sys.argv[2])

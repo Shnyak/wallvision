@@ -523,19 +523,23 @@ class NetworkBrokerTests(unittest.TestCase):
         set_forward.assert_not_called()
         ensure.assert_not_called()
 
-    def test_boot_restore_rolls_back_pending_network_transactions_and_nat(self):
+    def test_boot_restore_dispatches_pending_profile_and_camera_bridge_transactions(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            transaction_id = "8" * 32
-            (root / (transaction_id + ".json")).write_text("{}", encoding="utf-8")
+            profile_id = "8" * 32
+            bridge_id = "9" * 32
+            (root / (profile_id + ".json")).write_text('{"kind":"profile"}', encoding="utf-8")
+            (root / (bridge_id + ".json")).write_text('{"kind":"camera_bridge"}', encoding="utf-8")
             (root / "forwarding.json").write_text("{}", encoding="utf-8")
             with patch.object(helper, "STATE_DIR", root), \
-                 patch.object(helper, "rollback_transaction") as rollback, \
+                 patch.object(helper, "rollback_transaction") as rollback_profile, \
+                 patch.object(helper, "rollback_camera_bridge_transaction") as rollback_bridge, \
                  patch.object(helper, "restore_forwarding", return_value={"restored": 1, "rolled_back": 0}) as forwarding:
                 result = helper.restore_network_state()
-            rollback.assert_called_once_with(transaction_id)
+            rollback_profile.assert_called_once_with(profile_id)
+            rollback_bridge.assert_called_once_with(bridge_id)
             forwarding.assert_called_once_with()
-            self.assertEqual(result["transactions_rolled_back"], 1)
+            self.assertEqual(result["transactions_rolled_back"], 2)
             self.assertEqual(result["restored"], 1)
 
     def test_remove_all_network_state_rolls_back_pending_transactions(self):

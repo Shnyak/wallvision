@@ -548,6 +548,26 @@
         '</small></div>' +
         '<button type="button" class="secondary" data-forwarding-delete="' + escapeAttr(rule.id) + '">Отключить</button></article>';
     }).join("") || '<p class="muted">Переадресация отключена. Правил WallVision нет.</p>';
+    var cameraInterfaces = configurable.filter(function (device) { return device.kind === "ethernet"; });
+    var bridgeCamera = $("bridge-camera-interface");
+    var previousBridgeCamera = bridgeCamera.value;
+    bridgeCamera.innerHTML = '<option value="">Выберите Ethernet</option>' + cameraInterfaces.map(function (device) {
+      return '<option value="' + escapeAttr(device.interface) + '">' +
+        escapeHtml(device.interface + " · " + device.mac) + '</option>';
+    }).join("");
+    if (cameraInterfaces.some(function (device) { return device.interface === previousBridgeCamera; })) {
+      bridgeCamera.value = previousBridgeCamera;
+    }
+    var bridgeUplink = $("bridge-uplink-interface");
+    var previousBridgeUplink = bridgeUplink.value;
+    bridgeUplink.innerHTML = '<option value="">Выберите uplink</option>' + configurable.map(function (device) {
+      return '<option value="' + escapeAttr(device.interface) + '">' +
+        escapeHtml(device.interface + " · " + device.kind + " · " + device.mac) + '</option>';
+    }).join("");
+    if (configurable.some(function (device) { return device.interface === previousBridgeUplink; })) {
+      bridgeUplink.value = previousBridgeUplink;
+    }
+    updateBridgeInterfaceFields();
     var wifiDevices = configurable.filter(function (device) { return device.kind === "wifi"; });
     var wifiSelect = $("wifi-interface");
     var previousWifi = wifiSelect.value;
@@ -1518,6 +1538,75 @@
       await loadPanels(); await loadStatus(); toast("Панель сохранена.");
     } catch (error) { $("panel-error").textContent = error.message || String(error); }
   });
+  var updateBridgeInterfaceFields = function () {
+    var camera = networkDevices.find(function (device) { return device.interface === $("bridge-camera-interface").value; });
+    var uplink = networkDevices.find(function (device) { return device.interface === $("bridge-uplink-interface").value; });
+    $("bridge-camera-mac").value = camera ? (camera.mac || "") : "";
+    $("bridge-uplink-mac").value = uplink ? (uplink.mac || "") : "";
+    if (uplink && uplink.gateway && !$("bridge-uplink-gateway").dataset.userEdited) {
+      $("bridge-uplink-gateway").value = uplink.gateway;
+    }
+  };
+  var validateCameraBridge = async function (event) {
+    event.preventDefault();
+    var camera = networkDevices.find(function (device) { return device.interface === $("bridge-camera-interface").value; });
+    var uplink = networkDevices.find(function (device) { return device.interface === $("bridge-uplink-interface").value; });
+    if (!camera || !uplink) {
+      $("bridge-result").textContent = "Выберите оба обнаруженных сетевых интерфейса.";
+      return;
+    }
+    if (camera.interface === uplink.interface || camera.mac === uplink.mac) {
+      $("bridge-result").textContent = "Интерфейсы камеры и uplink должны быть разными.";
+      return;
+    }
+    if (!camera.mac || !uplink.mac) {
+      $("bridge-result").textContent = "Нельзя проверить адаптер без MAC-адреса.";
+      return;
+    }
+    var priority = Number($("bridge-rule-priority").value);
+    var table = Number($("bridge-table").value);
+    if (!Number.isInteger(priority) || priority < 1 || priority > 32765 ||
+        !Number.isInteger(table) || table < 1 || table > 4294967295) {
+      $("bridge-result").textContent = "Проверьте приоритет policy rule и номер таблицы маршрутизации.";
+      return;
+    }
+    var payload = {
+      camera_interface: camera.interface,
+      camera_mac: camera.mac,
+      uplink_interface: uplink.interface,
+      uplink_mac: uplink.mac,
+      uplink_gateway: $("bridge-uplink-gateway").value.trim(),
+      uplink_dns: parseNetworkList($("bridge-uplink-dns").value),
+      camera_cidr: $("bridge-camera-cidr").value.trim(),
+      camera_address: $("bridge-camera-address").value.trim(),
+      pool_start: $("bridge-pool-start").value.trim(),
+      pool_end: $("bridge-pool-end").value.trim(),
+      lease: $("bridge-lease").value.trim(),
+      rule_priority: priority,
+      table: table
+    };
+    $("bridge-validate").disabled = true;
+    $("bridge-result").textContent = "Проверяю MAC-привязки, шлюз, пересечение подсетей и доступность policy rule…";
+    $("bridge-details").hidden = true;
+    try {
+      var result = await api("/api/network/camera-bridge/validate", {
+        method: "POST", body: JSON.stringify(payload)
+      });
+      $("bridge-result").textContent = "Предварительная проверка завершилась успешно. Сеть не изменялась.";
+      $("bridge-details").textContent = JSON.stringify(result, null, 2);
+      $("bridge-details").hidden = false;
+    } catch (error) {
+      $("bridge-result").textContent = "Проверка не пройдена: " + (error.message || String(error));
+    } finally {
+      $("bridge-validate").disabled = false;
+    }
+  };
+  $("bridge-camera-interface").addEventListener("change", updateBridgeInterfaceFields);
+  $("bridge-uplink-interface").addEventListener("change", updateBridgeInterfaceFields);
+  $("bridge-uplink-gateway").addEventListener("input", function () {
+    $("bridge-uplink-gateway").dataset.userEdited = "true";
+  });
+  $("camera-bridge-form").addEventListener("submit", validateCameraBridge);
   initializeAuth();
   Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
     button.addEventListener("click", function () {

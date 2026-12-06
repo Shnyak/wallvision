@@ -47,12 +47,15 @@ rand = { version = "0.10", optional = true }
 static_cell = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
 env_logger = { version = "0.11", optional = true }
+# rs-matter uses embassy-time with the integrated queue by default. WallVision
+# runs it on Tokio/futures-lite, so select the executor-independent queue.
+embassy-time = { version = "=0.5.1", optional = true, features = ["generic-queue-8"] }
 
 [features]
 default = []
 hw = ["dep:drm", "native-pipeline"]
 native-pipeline = ["dep:drm", "dep:yaml-rust2", "dep:rustix", "dep:fontdue"]
-matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger"]
+matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger", "dep:embassy-time"]
 
 [dependencies.drm]
 version = "0.15"

@@ -1243,7 +1243,11 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertEqual(sysctl.read_text(encoding="ascii"), "1")
             state = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertFalse(state["ip_forward_changed"])
-            self.assertFalse(any("forward_guard" in command for command in commands))
+            self.assertFalse(any(
+                "forward_guard" in command and command[1] in ("add", "delete", "flush", "insert", "replace")
+                for command in commands
+            ))
+            self.assertFalse(state["guard_active"])
 
     def test_boot_restore_installs_drop_guard_for_confirmed_rules_when_forwarding_was_disabled(self):
         with tempfile.TemporaryDirectory() as temporary:

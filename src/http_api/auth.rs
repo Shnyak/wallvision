@@ -368,9 +368,19 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
-fn camera_write_route(method: &Method, path: &str) -> bool {
+fn privileged_write_route(method: &Method, path: &str) -> bool {
     (method == &Method::POST && path == "/api/cameras")
         || (method == &Method::PUT && path == "/api/matter/settings")
+        || (method == &Method::POST
+            && (path == "/api/matter/commissioning/open"
+                || path == "/api/matter/commissioning/close"
+                || path == "/api/matter/admin/commissioning/open"
+                || path == "/api/matter/admin/commissioning/revoke"
+                || path == "/api/matter/admin/reset"))
+        || (method == &Method::DELETE
+            && path
+                .strip_prefix("/api/matter/admin/fabrics/")
+                .is_some_and(|index| !index.is_empty() && !index.contains('/')))
         || ((method == &Method::PUT || method == &Method::DELETE)
             && path
                 .strip_prefix("/api/cameras/")
@@ -394,8 +404,8 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
         };
     }
     // The local video wall and normal Manager use do not depend on a password.
-    // Only camera configuration changes require an operator master session.
-    if camera_write_route(&method, &path)
+    // Camera and Matter configuration or commissioning changes require an operator master session.
+    if privileged_write_route(&method, &path)
         && !bearer_authorized(request.headers())
         && !valid_session(request.headers())
     {
@@ -407,7 +417,7 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        camera_write_route, clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
+        privileged_write_route, clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
         origin_is_same_origin, public_auth_route, public_manager_asset,
         same_origin_browser_request, valid_session, SESSIONS,
     };
@@ -463,16 +473,24 @@ mod tests {
     }
 
     #[test]
-    fn only_camera_configuration_mutations_require_master_session() {
-        assert!(camera_write_route(&Method::POST, "/api/cameras"));
-        assert!(camera_write_route(&Method::PUT, "/api/cameras/front"));
-        assert!(camera_write_route(&Method::DELETE, "/api/cameras/front"));
-        assert!(!camera_write_route(&Method::GET, "/api/cameras"));
-        assert!(!camera_write_route(
+    fn camera_and_matter_mutations_require_master_session() {
+        assert!(privileged_write_route(&Method::POST, "/api/cameras"));
+        assert!(privileged_write_route(&Method::PUT, "/api/cameras/front"));
+        assert!(privileged_write_route(&Method::DELETE, "/api/cameras/front"));
+        assert!(!privileged_write_route(&Method::GET, "/api/cameras"));
+        assert!(!privileged_write_route(
             &Method::POST,
             "/api/cameras/front/test"
         ));
-        assert!(!camera_write_route(&Method::POST, "/api/panels"));
+        assert!(!privileged_write_route(&Method::POST, "/api/panels"));
+        assert!(privileged_write_route(&Method::PUT, "/api/matter/settings"));
+        assert!(privileged_write_route(&Method::POST, "/api/matter/admin/commissioning/open"));
+        assert!(privileged_write_route(&Method::POST, "/api/matter/admin/commissioning/revoke"));
+        assert!(privileged_write_route(&Method::DELETE, "/api/matter/admin/fabrics/2"));
+        assert!(privileged_write_route(&Method::POST, "/api/matter/admin/reset"));
+        assert!(privileged_write_route(&Method::POST, "/api/matter/commissioning/open"));
+        assert!(!privileged_write_route(&Method::GET, "/api/matter/admin/fabrics"));
+        assert!(!privileged_write_route(&Method::DELETE, "/api/matter/admin/fabrics/2/extra"));
         assert!(!camera_write_route(&Method::PUT, "/api/settings"));
     }
 

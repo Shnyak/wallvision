@@ -1173,11 +1173,15 @@ def validate_camera_bridge(request):
     except camera_bridge.BridgeConfigError as error:
         raise BrokerError(str(error)) from error
 
-    camera_device = device_snapshot(config["camera_interface"])
-    uplink_device = device_snapshot(config["uplink_interface"])
-    if camera_device["kind"] != "ethernet":
+    camera_device = {"interface": config["camera_interface"],
+                     **device_snapshot(config["camera_interface"])}
+    uplink_device = {"interface": config["uplink_interface"],
+                     **device_snapshot(config["uplink_interface"])}
+    camera_kind = camera_device["kind"].lower()
+    uplink_kind = uplink_device["kind"].lower()
+    if camera_kind not in ("ethernet", "802-3-ethernet"):
         raise BrokerError("camera-facing adapter must be Ethernet")
-    if uplink_device["kind"] not in ("wifi", "ethernet"):
+    if uplink_kind not in ("wifi", "ethernet", "802-11-wireless", "802-3-ethernet"):
         raise BrokerError("uplink adapter must be Wi-Fi or Ethernet")
     if not camera_bridge.interfaces_are_distinct_and_bound(
         config, camera_device, uplink_device

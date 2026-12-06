@@ -30,8 +30,6 @@ use rs_matter::dm::clusters::gen_diag::{NetifDiag, NetifInfo};
 use rs_matter::dm::devices::test::{
     DAC_PRIVKEY, TEST_BASIC_COMM, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET,
 };
-use rs_matter::pairing::qr::{no_optional_data, CommFlowType, QrPayload};
-use rs_matter::pairing::DiscoveryCapabilities;
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter::dm::networks::{eth::EthNetwork, NetChangeNotif, SysNetifs};
@@ -41,6 +39,8 @@ use rs_matter::dm::{
     NonBlockingHandler, ReadContext, ReadReply, WriteContext,
 };
 use rs_matter::error::{Error, ErrorCode};
+use rs_matter::pairing::qr::{no_optional_data, CommFlowType, QrPayload};
+use rs_matter::pairing::DiscoveryCapabilities;
 use rs_matter::persist::{DirKvBlobStore, VENDOR_KEYS_START};
 use rs_matter::stack::eth::PreexistingEthernet;
 use rs_matter::stack::net::std::StdNetStack;
@@ -537,7 +537,10 @@ impl MatterRuntimeControl {
     ) -> Result<MatterOnboardingData, String> {
         let (reply, result) = oneshot::channel();
         self.commands
-            .send(MatterControlCommand::Open { timeout_secs, reply })
+            .send(MatterControlCommand::Open {
+                timeout_secs,
+                reply,
+            })
             .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
         result
             .await
@@ -674,7 +677,9 @@ pub async fn start(
 
     Ok(MatterRuntimeHandle {
         shutdown_tx,
-        control: MatterRuntimeControl { commands: commissioning_tx },
+        control: MatterRuntimeControl {
+            commands: commissioning_tx,
+        },
         status_rx,
         tasks: vec![command_task, state_task],
         thread: Some(thread),
@@ -826,7 +831,10 @@ fn run_stack(
     let control_future = async {
         while let Some(command) = commissioning.recv().await {
             match command {
-                MatterControlCommand::Open { timeout_secs, reply } => {
+                MatterControlCommand::Open {
+                    timeout_secs,
+                    reply,
+                } => {
                     let result = stack
                         .matter()
                         .open_basic_comm_window(timeout_secs.clamp(60, 900), &crypto, &())

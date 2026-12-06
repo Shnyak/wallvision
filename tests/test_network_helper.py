@@ -35,6 +35,66 @@ class FakeConnection:
 
 
 class NetworkBrokerTests(unittest.TestCase):
+    def camera_bridge_request(self):
+        return {
+            "op": "validate_camera_bridge",
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        }
+
+    def test_camera_bridge_preflight_binds_explicit_interfaces_and_is_read_only(self):
+        devices = {
+            "eth0": {"kind": "ethernet", "mac": "02:00:00:00:00:01"},
+            "wlan1": {"kind": "wifi", "mac": "02:00:00:00:00:02"},
+        }
+        def fake_run(command, **_kwargs):
+            if command[1:5] == ["-4", "-j", "route", "show"]:
+                return '[{"dst":"192.0.2.0/24","dev":"wlan1"},{"dst":"default","gateway":"192.0.2.1","dev":"wlan1"}]'
+            if command[1:4] == ["-4", "route", "get"]:
+                return "192.0.2.1 dev wlan1 src 192.0.2.10"
+            if command[1:4] == ["-4", "rule", "show"]:
+                return "0: from all lookup local\\n32766: from all lookup main\\n"
+            if command[1:5] == ["-4", "route", "show", "table"]:
+                return ""
+            raise AssertionError("unexpected command: " + repr(command))
+        with patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
+             patch.object(helper, "run_exec", side_effect=fake_run) as run:
+            result = helper.validate_camera_bridge(self.camera_bridge_request())
+        self.assertTrue(result["validated"])
+        self.assertEqual(result["configuration"]["camera_cidr"], "192.168.50.0/24")
+        self.assertEqual(result["uplink_adapter"]["interface"], "wlan1")
+        self.assertEqual(run.call_count, 4)
+
+    def test_camera_bridge_preflight_rejects_stale_mac_before_route_queries(self):
+        with patch.object(helper, "device_snapshot", side_effect=[
+            {"kind": "ethernet", "mac": "02:00:00:00:00:01"},
+            {"kind": "wifi", "mac": "02:00:00:00:00:99"},
+        ]), patch.object(helper, "run_exec") as run:
+            with self.assertRaises(helper.BrokerError):
+                helper.validate_camera_bridge(self.camera_bridge_request())
+            run.assert_not_called()
+
+    def test_camera_bridge_preflight_rejects_policy_priority_collision(self):
+        devices = {
+            "eth0": {"kind": "ethernet", "mac": "02:00:00:00:00:01"},
+            "wlan1": {"kind": "wifi", "mac": "02:00:00:00:00:02"},
+        }
+        def fake_run(command, **_kwargs):
+            if command[1:5] == ["-4", "-j", "route", "show"]:
+                return '[{"dst":"192.0.2.0/24","dev":"wlan1"}]'
+            if command[1:4] == ["-4", "route", "get"]:
+                return "192.0.2.1 dev wlan1 src 192.0.2.10"
+            if command[1:4] == ["-4", "rule", "show"]:
+                return "12000: from 10.0.0.0/8 lookup 100"
+            if command[1:5] == ["-4", "route", "show", "table"]:
+                return ""
+            raise AssertionError("unexpected command: " + repr(command))
+        with patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
+             patch.object(helper, "run_exec", side_effect=fake_run):
+            with self.assertRaisesRegex(helper.BrokerError, "priority is already occupied"):
+                helper.validate_camera_bridge(self.camera_bridge_request())
+
     def test_forwarding_state_lock_excludes_concurrent_timer_or_api_writer(self):
         with tempfile.TemporaryDirectory() as temporary:
             with patch.object(helper, "STATE_DIR", Path(temporary)):

@@ -140,6 +140,8 @@ fn redact_line(line: &str) -> String {
         "apikey=",
         "secret=",
         "authorization=",
+        "authorization: bearer ",
+        "proxy-authorization: bearer ",
     ] {
         let mut cursor = 0;
         loop {
@@ -241,5 +243,16 @@ mod tests {
         assert!(!redacted.contains("token=abc"));
         assert!(!redacted.contains("password=hidden"));
         assert!(redacted.contains("[redacted]@192.168.1.10"));
+    }
+
+    #[test]
+    fn log_redaction_masks_bearer_authorization_headers() {
+        let redacted = redact_line(
+            "request headers: Authorization: Bearer installation-secret Proxy-Authorization: Bearer proxy-secret",
+        );
+        assert!(!redacted.contains("installation-secret"));
+        assert!(!redacted.contains("proxy-secret"));
+        assert!(redacted.contains("Authorization: Bearer [redacted]"));
+        assert!(redacted.contains("Proxy-Authorization: Bearer [redacted]"));
     }
 }

@@ -3779,6 +3779,7 @@ dependencies = [
  "chrono",
  "dashmap",
  "drm",
+ "embassy-time",
  "env_logger",
  "fontdue",
  "futures",

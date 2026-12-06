@@ -90,6 +90,43 @@ pub struct CommissioningWindowResponse {
     pub timeout_secs: u16,
     pub manual_code: Option<String>,
     pub qr_payload: Option<String>,
+    pub qr_svg: Option<String>,
+}
+
+#[cfg(feature = "matter")]
+fn render_commissioning_qr(payload: &str) -> Result<String, ApiError> {
+    use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
+
+    let mut temporary = vec![0_u8; Version::MAX.buffer_len()];
+    let mut output = vec![0_u8; Version::MAX.buffer_len()];
+    let qr = QrCode::encode_text(
+        payload,
+        &mut temporary,
+        &mut output,
+        QrCodeEcc::Quartile,
+        Version::MIN,
+        Version::MAX,
+        None,
+        true,
+    )
+    .map_err(|_| ApiError::Unavailable("Matter QR payload is too large to encode".into()))?;
+
+    let size = qr.size();
+    let quiet_zone = 4;
+    let view_size = size + quiet_zone * 2;
+    let mut path = String::new();
+    for y in 0..size {
+        for x in 0..size {
+            if qr.get_module(x, y) {
+                use std::fmt::Write as _;
+                let _ = write!(path, "M{} {}h1v1h-1z", x + quiet_zone, y + quiet_zone);
+            }
+        }
+    }
+
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {view_size} {view_size}\" role=\"img\" aria-label=\"Matter commissioning QR code\"><rect width=\"100%\" height=\"100%\" fill=\"white\"/><path d=\"{path}\" fill=\"black\"/></svg>"
+    ))
 }
 
 pub async fn open_commissioning_window(
@@ -119,6 +156,7 @@ pub async fn open_commissioning_window(
             active: true,
             timeout_secs,
             manual_code: Some(data.manual_code),
+            qr_svg: Some(render_commissioning_qr(&data.qr_payload)?),
             qr_payload: Some(data.qr_payload),
         }));
     }
@@ -152,6 +190,7 @@ pub async fn close_commissioning_window(
             timeout_secs: 0,
             manual_code: None,
             qr_payload: None,
+            qr_svg: None,
         }));
     }
 

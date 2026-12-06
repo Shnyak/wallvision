@@ -322,13 +322,18 @@ def build_transaction_state(config, transaction_id, token_sha256, original_link_
         raise BridgeConfigError("invalid original forwarding guard state")
     if not isinstance(camera_forward_created, bool) or not isinstance(camera_postrouting_created, bool):
         raise BridgeConfigError("invalid camera firewall ownership state")
-    if original_connection_uuid and (
+    if (
         not isinstance(original_connection_uuid, str)
-        or not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", original_connection_uuid)
+        or (original_connection_uuid and not re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            original_connection_uuid,
+        ))
     ):
         raise BridgeConfigError("invalid original NetworkManager connection UUID")
-    if not isinstance(original_nm_managed, bool) or not isinstance(camera_nm_unmanaged_config_created, bool):
+    if type(original_nm_managed) is not bool or type(camera_nm_unmanaged_config_created) is not bool:
         raise BridgeConfigError("invalid NetworkManager ownership state")
+    if original_nm_managed != camera_nm_unmanaged_config_created:
+        raise BridgeConfigError("inconsistent NetworkManager ownership snapshot")
     if original_nm_managed and not original_connection_uuid:
         raise BridgeConfigError("managed camera interface must have an active connection profile")
     return {

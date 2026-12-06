@@ -282,7 +282,7 @@ impl bridged_device_basic_information::ClusterHandler for BridgedHandler {
 }
 
 struct EndpointHandlers {
-    desc: desc::HandlerAdaptor<desc::DescHandler>,
+    desc: desc::HandlerAdaptor<desc::DescHandler<'static>>,
     bridged: bridged_device_basic_information::HandlerAdaptor<BridgedHandler>,
     on_off: on_off::OnOffHandler<'static, PanelHooks, NoLevelControl>,
 }
@@ -738,7 +738,7 @@ fn build_data_model<'a>(
     panel_states: HashMap<String, watch::Receiver<bool>>,
     display_state: watch::Receiver<bool>,
     commands: mpsc::UnboundedSender<MatterCommand>,
-    ready: Arc<AtomicBool>,
+    _ready: Arc<AtomicBool>,
 ) -> impl DataModel + 'a {
     let mut node = DynamicNode::<MAX_ENDPOINTS>::new();
     assert!(node.add(root_endpoint!(eth)).is_ok());
@@ -782,7 +782,7 @@ fn build_data_model<'a>(
                 BridgeTarget::Panel(panel.panel_id),
                 state,
                 commands.clone(),
-                ready.clone(),
+                Arc::new(AtomicBool::new(false)),
                 &mut rng,
             ),
         );
@@ -808,7 +808,7 @@ fn build_data_model<'a>(
             BridgeTarget::Display,
             display_state,
             commands,
-            ready,
+            Arc::new(AtomicBool::new(false)),
             &mut rng,
         ),
     );

@@ -17,7 +17,16 @@
     var response = await fetch(path, options);
     if (response.status === 401) {
       cameraSession = false;
-      throw new Error("Сессия изменения камер истекла. Повторите сохранение и введите мастер-пароль.");
+      if (!(await ensureCameraAuthorization())) {
+        throw new Error("Для выполнения операции требуется мастер-пароль.");
+      }
+      // Retry the exact request once after login. A second 401 is a real
+      // authorization failure and must not reopen an endless login loop.
+      response = await fetch(path, options);
+      if (response.status === 401) {
+        cameraSession = false;
+        throw new Error("Сессия мастер-пароля не принята сервером. Войдите повторно.");
+      }
     }
     var type = response.headers.get("content-type") || "";
     var body = type.indexOf("application/json") >= 0 ? await response.json() : await response.text();
@@ -50,9 +59,9 @@
     $("bootstrap-label").hidden = authConfigured;
     $("token").required = !authConfigured;
     $("master-password").value = "";
-    $("auth-title").textContent = authConfigured ? "Подтвердите изменение камер" : "Защита настроек камер";
+    $("auth-title").textContent = authConfigured ? "Подтвердите действие" : "Защита настроек WallVision";
     $("auth-description").textContent = authConfigured
-      ? "Мастер-пароль нужен для изменения списка камер и параметров Matter Bridge."
+      ? "Мастер-пароль нужен для изменения конфигурации, сети, камер, панелей, Matter и системных параметров."
       : "Создайте мастер-пароль. Для первичной настройки потребуется одноразовый токен службы.";
     $("auth-submit").textContent = authConfigured ? "Разрешить изменение камер" : "Создать мастер-пароль";
     $("login").hidden = false;

@@ -165,11 +165,11 @@ def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-
         not isinstance(config_path, str)
         or not config_path.startswith("/var/lib/wallvision/network/")
         or ".." in config_path.split("/")
-        or "\\n" in config_path
-        or "\\x00" in config_path
+        or "\n" in config_path
+        or "\x00" in config_path
     ):
         raise BridgeConfigError("unsafe DHCP configuration path")
-    return "\\n".join([
+    return "\n".join([
         "[Unit]",
         "Description=WallVision camera LAN DHCP service",
         "After=network.target",

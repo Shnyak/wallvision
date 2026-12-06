@@ -1,0 +1,27 @@
+name: matter-controller-lock-bootstrap
+
+on:
+  push:
+    branches:
+      - feature/matter-endpoint-persistence
+    paths:
+      - Cargo.toml
+      - .github/workflows/matter-controller-lock-bootstrap.yml
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-and-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve lockfile and compile optional Matter controller
+        run: cargo check --features matter --lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matter-controller-lockfile
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 1

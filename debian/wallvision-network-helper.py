@@ -33,6 +33,7 @@ IP = "/usr/sbin/ip"
 IP_FORWARD_PATH = Path("/proc/sys/net/ipv4/ip_forward")
 STATE_DIR = Path("/var/lib/wallvision/network")
 FORWARDING_STATE_PATH = STATE_DIR / "forwarding.json"
+CAMERA_BRIDGE_ACTIVE_PATH = STATE_DIR / "camera-bridge-active.json"
 PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 MAX_REQUEST = 65536
 MAX_OUTPUT = 65536
@@ -1103,10 +1104,76 @@ def rollback_pending_network_transactions():
     return rolled_back
 
 
+def load_active_camera_bridge():
+    try:
+        with CAMERA_BRIDGE_ACTIVE_PATH.open("r", encoding="utf-8") as stream:
+            state = json.load(stream)
+        if not isinstance(state, dict) or state.get("status") != "active":
+            raise ValueError("invalid active bridge status")
+        config = camera_bridge.validate_bridge_request(state.get("config"))
+        if state.get("config") != config:
+            raise ValueError("non-canonical active bridge configuration")
+        if not isinstance(state.get("original_addresses"), list) or len(state["original_addresses"]) > 32:
+            raise ValueError("invalid original address snapshot")
+        for address in state["original_addresses"]:
+            if ipaddress.ip_interface(address).version != 4:
+                raise ValueError("invalid original address family")
+        if state.get("original_ip_forward") not in ("0", "1"):
+            raise ValueError("invalid original forwarding state")
+        if not isinstance(state.get("original_link_up"), bool):
+            raise ValueError("invalid original link state")
+        if not isinstance(state.get("original_guard_present"), bool):
+            raise ValueError("invalid original firewall guard state")
+        if not isinstance(state.get("camera_forward_created"), bool) or not isinstance(state.get("camera_postrouting_created"), bool):
+            raise ValueError("invalid firewall ownership state")
+        return state
+    except (OSError, ValueError, TypeError, camera_bridge.BridgeConfigError) as error:
+        raise BrokerError("confirmed camera bridge state is unavailable or invalid") from error
+
+
+def restore_active_camera_bridge():
+    if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        return {"camera_bridge_restored": False}
+    state = load_active_camera_bridge()
+    config = state["config"]
+    camera = device_snapshot(config["camera_interface"])
+    uplink = device_snapshot(config["uplink_interface"])
+    if camera.get("mac", "").lower() != config["camera_mac"] or uplink.get("mac", "").lower() != config["uplink_mac"]:
+        raise BrokerError("confirmed camera bridge adapter identity changed; refusing automatic network changes")
+    rules = run_exec([IP, "-4", "rule", "show"], timeout=5)
+    rule_match = re.search(r"^\s*" + str(config["rule_priority"]) + r":\s*(.*?)$", rules, re.MULTILINE)
+    expected_rule = "from " + config["camera_cidr"] + " lookup " + str(config["table"])
+    if rule_match and rule_match.group(1).strip() != expected_rule:
+        raise BrokerError("confirmed camera bridge policy priority is now owned by another rule")
+    table_routes = run_exec([IP, "-4", "route", "show", "table", str(config["table"])], timeout=5)
+    allowed_routes = {
+        config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"],
+        "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"],
+    }
+    if table_routes.strip() and any(line.strip() not in allowed_routes for line in table_routes.splitlines()):
+        raise BrokerError("confirmed camera bridge routing table contains foreign routes")
+    ensure_nft_chains(guard_forwarding=state["original_guard_present"] or state["original_ip_forward"] == "0")
+    for command in camera_bridge.activation_plan(config):
+        if command[1:4] == ["add", "chain", "ip"] and nft_chain_exists(command[4]):
+            continue
+        if command[1:4] == ["add", "rule", "ip"] and nft_rule_handle(command[4], command[-1]):
+            continue
+        if command[1:4] == ["-4", "rule", "add"] and rule_match:
+            continue
+        run_exec(command, timeout=10)
+    if state["original_guard_present"] or state["original_ip_forward"] == "0":
+        for command in camera_bridge.guard_activation_plan(config):
+            if not nft_rule_handle("forward_guard", command[-1]):
+                run_exec(command, timeout=10)
+    set_ip_forward("1")
+    return {"camera_bridge_restored": True, "camera_interface": config["camera_interface"]}
+
+
 def restore_network_state():
     rolled_back = rollback_pending_network_transactions()
     forwarding = restore_forwarding()
-    return {"transactions_rolled_back": rolled_back, **forwarding}
+    camera_bridge_state = restore_active_camera_bridge()
+    return {"transactions_rolled_back": rolled_back, **forwarding, **camera_bridge_state}
 
 
 def remove_all_network_state():
@@ -1434,6 +1501,17 @@ def confirm_camera_bridge(request):
             raise BrokerError("camera bridge confirmation failed")
         if state["status"] != "pending":
             raise BrokerError("camera bridge is not awaiting confirmation")
+        active_state = {
+            "status": "active",
+            "config": state["config"],
+            "original_link_up": state["original_link_up"],
+            "original_addresses": state["original_addresses"],
+            "original_ip_forward": state["original_ip_forward"],
+            "original_guard_present": state["original_guard_present"],
+            "camera_forward_created": state["camera_forward_created"],
+            "camera_postrouting_created": state["camera_postrouting_created"],
+        }
+        atomic_json(CAMERA_BRIDGE_ACTIVE_PATH, active_state)
         stop_camera_bridge_rollback_timer(transaction_id)
         path.unlink()
         return {"confirmed": True, "camera_interface": state["config"]["camera_interface"]}

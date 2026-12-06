@@ -1242,6 +1242,12 @@ def validate_camera_bridge(request):
 
 
 
+def nft_chain_exists(chain):
+    output = run_exec([NFT, "list", "chain", "ip", "wallvision", chain],
+                      timeout=8, check=False)
+    return bool(output.strip())
+
+
 def camera_bridge_timer_unit(transaction_id):
     return "wallvision-camera-bridge-rollback-" + transaction_id
 
@@ -1307,9 +1313,13 @@ def restore_camera_bridge_state(transaction_id, state):
     run_exec([IP, "link", "set", "dev", interface,
               "up" if state["original_link_up"] else "down"],
              timeout=8, check=False)
+    delete_nft_rule("forward_guard", "wallvision:camera-bridge:guard-forward")
+    delete_nft_rule("forward_guard", "wallvision:camera-bridge:guard-return")
     if state["original_ip_forward"] == "0":
         forwarding = read_forwarding_state()
         if not forwarding.get("rules"):
+            if not state["original_guard_present"]:
+                remove_forwarding_guard()
             set_ip_forward("0")
     stop_camera_bridge_rollback_timer(transaction_id)
     try:
@@ -1349,9 +1359,10 @@ def apply_camera_bridge(request):
         raise BrokerError("cannot snapshot IPv4 forwarding state") from error
     transaction_id = uuid.uuid4().hex
     token = secrets.token_urlsafe(32)
+    original_guard_present = nft_chain_exists("forward_guard")
     state = camera_bridge.build_transaction_state(
         config, transaction_id, hashlib.sha256(token.encode("ascii")).hexdigest(),
-        camera_up, original_addresses, original_ip_forward,
+        camera_up, original_addresses, original_ip_forward, original_guard_present,
     )
     state["created_at"] = int(__import__("time").time())
     state_path = transaction_path(transaction_id)
@@ -1367,9 +1378,15 @@ def apply_camera_bridge(request):
             config, camera_device, uplink_device
         ):
             raise BrokerError("selected adapter identity changed before activation")
-        ensure_nft_chains()
+        guard_required = original_guard_present or original_ip_forward == "0"
+        ensure_nft_chains(guard_forwarding=guard_required)
+        if nft_chain_exists("camera_forward") or nft_chain_exists("camera_postrouting"):
+            raise BrokerError("camera bridge firewall chains are already present")
         for command in camera_bridge.activation_plan(config):
             run_exec(command, timeout=10)
+        if guard_required:
+            for command in camera_bridge.guard_activation_plan(config):
+                run_exec(command, timeout=10)
         set_ip_forward("1")
         state["status"] = "pending"
         atomic_json(state_path, state)

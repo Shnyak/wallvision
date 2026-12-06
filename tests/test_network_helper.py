@@ -854,6 +854,16 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertFalse(any("wlan0" in command for command in activate + rollback))
         self.assertTrue(all(isinstance(command, list) for command in activate + rollback))
 
+    def test_guard_plan_is_scoped_to_camera_bridge_forward_and_return_flows(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        plan = planner.guard_activation_plan(config)
+        self.assertEqual(len(plan), 2)
+        self.assertTrue(all("forward_guard" in command for command in plan))
+        self.assertTrue(any("wallvision:camera-bridge:guard-forward" in command for command in plan))
+        self.assertTrue(any("wallvision:camera-bridge:guard-return" in command for command in plan))
+        self.assertFalse(any("wlan0" in command for command in plan))
+
     def test_bridge_transaction_state_is_secret_free_and_strictly_validated(self):
         planner = self.load_planner()
         config = planner.validate_bridge_request(self.request)
@@ -865,6 +875,7 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertEqual(state["status"], "preparing")
         self.assertNotIn("token", state)
         self.assertEqual(state["original_addresses"], ["192.168.50.2/24"])
+        self.assertFalse(state["original_guard_present"])
         state["status"] = "pending"
         checked = planner.validate_transaction_state(state, "a" * 32)
         self.assertEqual(checked["status"], "pending")

@@ -259,6 +259,23 @@ def activation_plan(config):
     ]
 
 
+def guard_activation_plan(config):
+    """Permit only the camera bridge flow through an existing default-drop guard."""
+    config = validate_bridge_request(config)
+    camera_if = config["camera_interface"]
+    uplink_if = config["uplink_interface"]
+    camera_cidr = config["camera_cidr"]
+    return [
+        ["/usr/sbin/nft", "add", "rule", "ip", "wallvision", "forward_guard",
+         "iifname", camera_if, "oifname", uplink_if, "ip", "saddr", camera_cidr,
+         "accept", "comment", "wallvision:camera-bridge:guard-forward"],
+        ["/usr/sbin/nft", "add", "rule", "ip", "wallvision", "forward_guard",
+         "iifname", uplink_if, "oifname", camera_if, "ip", "daddr", camera_cidr,
+         "ct", "state", "established,related", "accept",
+         "comment", "wallvision:camera-bridge:guard-return"],
+    ]
+
+
 def rollback_plan(config):
     """Return inverse operations, scoped to resources owned by Camera Bridge."""
     config = validate_bridge_request(config)
@@ -282,7 +299,7 @@ def rollback_plan(config):
     ]
 
 
-def build_transaction_state(config, transaction_id, token_sha256, original_link_up, original_addresses, original_ip_forward):
+def build_transaction_state(config, transaction_id, token_sha256, original_link_up, original_addresses, original_ip_forward, original_guard_present=False):
     """Build the durable, secret-free state for a pending bridge activation."""
     config = validate_bridge_request(config)
     if not isinstance(transaction_id, str) or not re.fullmatch(r"[0-9a-f]{32}", transaction_id):
@@ -303,12 +320,15 @@ def build_transaction_state(config, transaction_id, token_sha256, original_link_
             raise BridgeConfigError("invalid original camera address") from error
     if original_ip_forward not in ("0", "1"):
         raise BridgeConfigError("invalid original IPv4 forwarding state")
+    if not isinstance(original_guard_present, bool):
+        raise BridgeConfigError("invalid original forwarding guard state")
     return {
         "id": transaction_id, "kind": "camera_bridge", "status": "preparing",
         "config": config, "token_sha256": token_sha256,
         "original_link_up": original_link_up,
         "original_addresses": normalized_addresses,
         "original_ip_forward": original_ip_forward,
+        "original_guard_present": original_guard_present,
         "created_at": None,
     }
 
@@ -320,13 +340,13 @@ def validate_transaction_state(state, transaction_id):
     if state.get("kind") != "camera_bridge" or state.get("status") not in ("preparing", "pending"):
         raise BridgeConfigError("bridge transaction status is invalid")
     required = ("config", "token_sha256", "original_link_up",
-                "original_addresses", "original_ip_forward")
+                "original_addresses", "original_ip_forward", "original_guard_present")
     if any(key not in state for key in required):
         raise BridgeConfigError("bridge transaction state is incomplete")
     rebuilt = build_transaction_state(
         state["config"], transaction_id, state["token_sha256"],
         state["original_link_up"], state["original_addresses"],
-        state["original_ip_forward"],
+        state["original_ip_forward"], state["original_guard_present"],
     )
     return {**rebuilt, "status": state["status"], "created_at": state.get("created_at")}
 

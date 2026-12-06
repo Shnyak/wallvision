@@ -66,9 +66,7 @@ jobs:
       - name: Validate embedded Web Manager JavaScript
         run: node --check web/manager/app.js
       - name: Resolve and compile the optional Matter stack
-        run: cargo check --features matter
-      - name: Export resolved Cargo.lock for commit
-        run: base64 -w 3000 Cargo.lock | sed 's/^/CARGO_LOCK_CHUNK:/'
+        run: cargo check --locked --features matter
       - name: Run unit tests serially (they share process-wide singleton state)
         run: cargo test --locked -- --test-threads=1
       - name: Run native-pipeline unit tests serially

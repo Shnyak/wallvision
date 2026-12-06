@@ -1381,6 +1381,85 @@ def camera_bridge_status():
     }
 
 
+def refresh_camera_uplink(interface, action):
+    """Refresh the dedicated policy-table default route after NM link/DHCP events."""
+    interface = validate_interface(interface)
+    if action not in ("up", "dhcp4-change", "reapply", "down", "pre-down"):
+        raise BrokerError("unsupported NetworkManager dispatcher action")
+    if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        return {"camera_bridge_uplink_refreshed": False, "reason": "bridge is inactive"}
+    state = load_active_camera_bridge()
+    config = state["config"]
+    if interface != config["uplink_interface"]:
+        return {"camera_bridge_uplink_refreshed": False, "reason": "unrelated adapter"}
+    device = device_snapshot(interface)
+    if device.get("mac", "").lower() != config["uplink_mac"]:
+        raise BrokerError("camera bridge uplink adapter identity changed")
+    table = str(config["table"])
+    old_gateway = config["uplink_gateway"]
+    camera_route = (
+        config["camera_cidr"] + " dev " + config["camera_interface"]
+        + " src " + config["camera_address"]
+    )
+    old_default = "default via " + old_gateway + " dev " + interface
+    routes_text = run_exec(
+        [IP, "-4", "route", "show", "table", table], timeout=5
+    )
+    route_lines = {line.strip() for line in routes_text.splitlines() if line.strip()}
+    allowed = {camera_route, old_default}
+    if route_lines - allowed:
+        raise BrokerError("camera bridge policy table contains a route not owned by WallVision")
+    if action in ("down", "pre-down"):
+        if old_default in route_lines:
+            run_exec([
+                IP, "-4", "route", "del", "default", "via", old_gateway,
+                "dev", interface, "table", table,
+            ], timeout=8, check=False)
+        return {"camera_bridge_uplink_refreshed": True, "gateway": None}
+
+    gateway_text = run_exec([
+        NMCLI, "--get-values", "IP4.GATEWAY", "device", "show", interface,
+    ], timeout=8).strip()
+    if gateway_text in ("", "--"):
+        if old_default in route_lines:
+            run_exec([
+                IP, "-4", "route", "del", "default", "via", old_gateway,
+                "dev", interface, "table", table,
+            ], timeout=8, check=False)
+        return {"camera_bridge_uplink_refreshed": True, "gateway": None}
+    try:
+        gateway = ipaddress.ip_address(gateway_text)
+    except ValueError as error:
+        raise BrokerError("NetworkManager returned an invalid uplink gateway") from error
+    if gateway.version != 4 or gateway.is_unspecified or gateway.is_multicast or gateway.is_loopback:
+        raise BrokerError("NetworkManager returned an unusable uplink gateway")
+    if gateway in ipaddress.ip_network(config["camera_cidr"]):
+        raise BrokerError("uplink gateway overlaps the camera subnet")
+    gateway = str(gateway)
+    gateway_route = run_exec([IP, "-4", "route", "get", gateway], timeout=5)
+    gateway_fields = gateway_route.split()
+    if "dev" not in gateway_fields or gateway_fields[gateway_fields.index("dev") + 1] != interface:
+        raise BrokerError("updated uplink gateway is not reachable through the selected adapter")
+    new_default = "default via " + gateway + " dev " + interface
+    if new_default not in route_lines:
+        run_exec([
+            IP, "-4", "route", "replace", "default", "via", gateway,
+            "dev", interface, "table", table,
+        ], timeout=8)
+    if gateway != old_gateway:
+        previous_gateway = config["uplink_gateway"]
+        config["uplink_gateway"] = gateway
+        try:
+            atomic_json(CAMERA_BRIDGE_ACTIVE_PATH, state)
+        except Exception:
+            run_exec([
+                IP, "-4", "route", "replace", "default", "via", previous_gateway,
+                "dev", interface, "table", table,
+            ], timeout=8, check=False)
+            raise
+    return {"camera_bridge_uplink_refreshed": True, "gateway": gateway}
+
+
 def restore_active_camera_bridge():
     if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
         return {"camera_bridge_restored": False}
@@ -1949,6 +2028,10 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":
         with forwarding_state_lock():
             rollback_camera_bridge_transaction(sys.argv[2])
+        return 0
+    if len(sys.argv) == 4 and sys.argv[1] == "--refresh-camera-uplink":
+        with forwarding_state_lock():
+            refresh_camera_uplink(sys.argv[2], sys.argv[3])
         return 0
     if sys.argv[1:] == ["--restore-network-state"]:
         with forwarding_state_lock():

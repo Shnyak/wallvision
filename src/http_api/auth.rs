@@ -368,23 +368,49 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
+fn single_path_segment(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
+}
+
 fn privileged_write_route(method: &Method, path: &str) -> bool {
-    (method == &Method::POST && path == "/api/cameras")
-        || (method == &Method::PUT && path == "/api/matter/settings")
+    (method == &Method::POST
+        && matches!(
+            path,
+            "/api/backup/export"
+                | "/api/backup/restore"
+                | "/api/cameras"
+                | "/api/network/apply"
+                | "/api/network/confirm"
+                | "/api/network/rollback"
+                | "/api/network/camera-bridge/apply"
+                | "/api/network/camera-bridge/confirm"
+                | "/api/network/camera-bridge/rollback"
+                | "/api/network/forwarding"
+                | "/api/reload"
+                | "/api/restart"
+                | "/api/update/install"
+                | "/api/panels"
+        ))
+        || (method == &Method::PUT
+            && matches!(path, "/api/matter/settings" | "/api/settings" | "/api/panels/order"))
         || (method == &Method::POST
             && (path == "/api/matter/commissioning/open"
                 || path == "/api/matter/commissioning/close"
                 || path == "/api/matter/admin/commissioning/open"
                 || path == "/api/matter/admin/commissioning/revoke"
-                || path == "/api/matter/admin/reset"))
+                || path == "/api/matter/admin/reset"
+                || path == "/api/network/forwarding"))
         || (method == &Method::DELETE
-            && path
-                .strip_prefix("/api/matter/admin/fabrics/")
-                .is_some_and(|index| !index.is_empty() && !index.contains('/')))
-        || ((method == &Method::PUT || method == &Method::DELETE)
-            && path
-                .strip_prefix("/api/cameras/")
-                .is_some_and(|name| !name.is_empty() && !name.contains('/')))
+            && (single_path_segment(path, "/api/matter/admin/fabrics/")
+                || single_path_segment(path, "/api/network/profiles/")
+                || single_path_segment(path, "/api/network/forwarding/")
+                || single_path_segment(path, "/api/panels/")
+                || path == "/api/network/camera-bridge"))
+        || (method == &Method::PUT
+            && (single_path_segment(path, "/api/cameras/")
+                || single_path_segment(path, "/api/network/profiles/")
+                || single_path_segment(path, "/api/panels/")))
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
@@ -403,8 +429,8 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
             ApiError::Unauthorized.into_response()
         };
     }
-    // The local video wall and normal Manager use do not depend on a password.
-    // Camera and Matter configuration or commissioning changes require an operator master session.
+    // Playback controls and read-only inventory remain available on the trusted LAN.
+    // Configuration, network, backup, update and system mutations require an operator session.
     if privileged_write_route(&method, &path)
         && !bearer_authorized(request.headers())
         && !valid_session(request.headers())
@@ -473,51 +499,74 @@ mod tests {
     }
 
     #[test]
-    fn camera_and_matter_mutations_require_master_session() {
-        assert!(privileged_write_route(&Method::POST, "/api/cameras"));
-        assert!(privileged_write_route(&Method::PUT, "/api/cameras/front"));
-        assert!(privileged_write_route(
-            &Method::DELETE,
-            "/api/cameras/front"
-        ));
-        assert!(!privileged_write_route(&Method::GET, "/api/cameras"));
-        assert!(!privileged_write_route(
-            &Method::POST,
-            "/api/cameras/front/test"
-        ));
-        assert!(!privileged_write_route(&Method::POST, "/api/panels"));
-        assert!(privileged_write_route(&Method::PUT, "/api/matter/settings"));
-        assert!(privileged_write_route(
-            &Method::POST,
-            "/api/matter/admin/commissioning/open"
-        ));
-        assert!(privileged_write_route(
-            &Method::POST,
-            "/api/matter/admin/commissioning/revoke"
-        ));
-        assert!(privileged_write_route(
-            &Method::DELETE,
-            "/api/matter/admin/fabrics/2"
-        ));
-        assert!(privileged_write_route(
-            &Method::POST,
-            "/api/matter/admin/reset"
-        ));
-        assert!(privileged_write_route(
-            &Method::POST,
-            "/api/matter/commissioning/open"
-        ));
-        assert!(!privileged_write_route(
-            &Method::GET,
-            "/api/matter/admin/fabrics"
-        ));
+    fn configuration_and_system_mutations_require_master_session() {
+        for (method, path) in [
+            (Method::POST, "/api/cameras"),
+            (Method::PUT, "/api/cameras/front"),
+            (Method::DELETE, "/api/cameras/front"),
+            (Method::POST, "/api/panels"),
+            (Method::PUT, "/api/panels/garage"),
+            (Method::DELETE, "/api/panels/garage"),
+            (Method::PUT, "/api/panels/order"),
+            (Method::PUT, "/api/settings"),
+            (Method::PUT, "/api/matter/settings"),
+            (Method::POST, "/api/matter/admin/commissioning/open"),
+            (Method::POST, "/api/matter/admin/commissioning/revoke"),
+            (Method::DELETE, "/api/matter/admin/fabrics/2"),
+            (Method::POST, "/api/matter/admin/reset"),
+            (Method::POST, "/api/matter/commissioning/open"),
+            (Method::POST, "/api/network/apply"),
+            (Method::POST, "/api/network/confirm"),
+            (Method::POST, "/api/network/rollback"),
+            (Method::POST, "/api/network/camera-bridge/apply"),
+            (Method::POST, "/api/network/camera-bridge/confirm"),
+            (Method::POST, "/api/network/camera-bridge/rollback"),
+            (Method::DELETE, "/api/network/camera-bridge"),
+            (Method::POST, "/api/network/forwarding"),
+            (Method::DELETE, "/api/network/forwarding/rule-1"),
+            (Method::POST, "/api/network/forwarding/rule-1/confirm"),
+            (Method::PUT, "/api/network/profiles/uuid-1"),
+            (Method::DELETE, "/api/network/profiles/uuid-1"),
+            (Method::POST, "/api/backup/export"),
+            (Method::POST, "/api/backup/restore"),
+            (Method::POST, "/api/restart"),
+            (Method::POST, "/api/update/install"),
+            (Method::POST, "/api/reload"),
+        ] {
+            assert!(
+                privileged_write_route(&method, path),
+                "expected protected route: {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn playback_and_read_only_routes_do_not_require_master_session() {
+        for (method, path) in [
+            (Method::GET, "/api/cameras"),
+            (Method::GET, "/api/matter/admin/fabrics"),
+            (Method::POST, "/api/cameras/front/test"),
+            (Method::POST, "/api/network/wifi/scan"),
+            (Method::POST, "/api/discovery/rtsp"),
+            (Method::POST, "/api/pause"),
+            (Method::POST, "/api/resume"),
+            (Method::POST, "/api/tv/show"),
+            (Method::POST, "/api/tv/return"),
+            (Method::POST, "/api/panels/garage/activate"),
+        ] {
+            assert!(
+                !privileged_write_route(&method, path),
+                "unexpectedly protected operational route: {method} {path}"
+            );
+        }
         assert!(!privileged_write_route(
             &Method::DELETE,
             "/api/matter/admin/fabrics/2/extra"
         ));
-        assert!(!privileged_write_route(&Method::PUT, "/api/settings"));
-        assert!(!privileged_write_route(&Method::POST, "/api/tv/show"));
-        assert!(!privileged_write_route(&Method::POST, "/api/tv/return"));
+        assert!(!privileged_write_route(
+            &Method::DELETE,
+            "/api/network/profiles/uuid/extra"
+        ));
     }
 
     #[test]

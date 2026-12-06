@@ -1367,6 +1367,46 @@ def ensure_interface_not_camera_bridge_reserved(interface):
         raise BrokerError("network adapter is reserved by the active or pending Camera Bridge; deactivate it first")
 
 
+def inspect_camera_bridge_policy_routes(config):
+    """Parse only the dedicated table and reject routes outside bridge ownership."""
+    output = run_exec([
+        IP, "-4", "-j", "route", "show", "table", str(config["table"]),
+    ], timeout=5)
+    try:
+        routes = json.loads(output or "[]")
+    except json.JSONDecodeError as error:
+        raise BrokerError("camera bridge policy route inventory is invalid") from error
+    if not isinstance(routes, list) or len(routes) > 32:
+        raise BrokerError("camera bridge policy route inventory is invalid or too large")
+    camera_route_present = False
+    default_gateway = None
+    for route in routes:
+        if not isinstance(route, dict):
+            raise BrokerError("camera bridge policy route inventory is invalid")
+        destination = route.get("dst", "default")
+        if destination == config["camera_cidr"]:
+            source = route.get("prefsrc", route.get("src"))
+            if (
+                route.get("dev") != config["camera_interface"]
+                or route.get("gateway") is not None
+                or source not in (None, config["camera_address"])
+            ):
+                raise BrokerError("camera bridge policy table contains a foreign camera-subnet route")
+            if camera_route_present:
+                raise BrokerError("camera bridge policy table contains duplicate camera-subnet routes")
+            camera_route_present = True
+        elif destination in ("default", "0.0.0.0/0"):
+            gateway = route.get("gateway")
+            if route.get("dev") != config["uplink_interface"] or gateway != config["uplink_gateway"]:
+                raise BrokerError("camera bridge policy table contains a foreign default route")
+            if default_gateway is not None:
+                raise BrokerError("camera bridge policy table contains duplicate default routes")
+            default_gateway = gateway
+        else:
+            raise BrokerError("camera bridge policy table contains a foreign route")
+    return {"camera_route_present": camera_route_present, "default_gateway": default_gateway}
+
+
 def camera_bridge_status():
     if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
         return {"active": False}
@@ -1402,15 +1442,9 @@ def refresh_camera_uplink(interface, action):
         + " src " + config["camera_address"]
     )
     old_default = "default via " + old_gateway + " dev " + interface
-    routes_text = run_exec(
-        [IP, "-4", "route", "show", "table", table], timeout=5
-    )
-    route_lines = {line.strip() for line in routes_text.splitlines() if line.strip()}
-    allowed = {camera_route, old_default}
-    if route_lines - allowed:
-        raise BrokerError("camera bridge policy table contains a route not owned by WallVision")
+    route_state = inspect_camera_bridge_policy_routes(config)
     if action in ("down", "pre-down"):
-        if old_default in route_lines:
+        if route_state["default_gateway"] == old_gateway:
             run_exec([
                 IP, "-4", "route", "del", "default", "via", old_gateway,
                 "dev", interface, "table", table,
@@ -1421,7 +1455,7 @@ def refresh_camera_uplink(interface, action):
         NMCLI, "--get-values", "IP4.GATEWAY", "device", "show", interface,
     ], timeout=8).strip()
     if gateway_text in ("", "--"):
-        if old_default in route_lines:
+        if route_state["default_gateway"] == old_gateway:
             run_exec([
                 IP, "-4", "route", "del", "default", "via", old_gateway,
                 "dev", interface, "table", table,
@@ -1441,7 +1475,7 @@ def refresh_camera_uplink(interface, action):
     if "dev" not in gateway_fields or gateway_fields[gateway_fields.index("dev") + 1] != interface:
         raise BrokerError("updated uplink gateway is not reachable through the selected adapter")
     new_default = "default via " + gateway + " dev " + interface
-    if new_default not in route_lines:
+    if route_state["default_gateway"] != gateway:
         run_exec([
             IP, "-4", "route", "replace", "default", "via", gateway,
             "dev", interface, "table", table,
@@ -1476,13 +1510,7 @@ def restore_active_camera_bridge():
     expected_rule = "from " + config["camera_cidr"] + " lookup " + str(config["table"])
     if rule_match and rule_match.group(1).strip() != expected_rule:
         raise BrokerError("confirmed camera bridge policy priority is now owned by another rule")
-    table_routes = run_exec([IP, "-4", "route", "show", "table", str(config["table"])], timeout=5)
-    allowed_routes = {
-        config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"],
-        "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"],
-    }
-    if table_routes.strip() and any(line.strip() not in allowed_routes for line in table_routes.splitlines()):
-        raise BrokerError("confirmed camera bridge routing table contains foreign routes")
+    inspect_camera_bridge_policy_routes(config)
     ensure_nft_chains(guard_forwarding=state["original_guard_present"] or state["original_ip_forward"] == "0")
     for command in camera_bridge.activation_plan(config):
         if command[1:4] == ["add", "chain", "ip"] and nft_chain_exists(command[4]):
@@ -1516,13 +1544,7 @@ def deactivate_camera_bridge(preserve_shared=False):
     expected_rule = "from " + config["camera_cidr"] + " lookup " + str(config["table"])
     if rule_match and rule_match.group(1).strip() != expected_rule:
         raise BrokerError("camera bridge policy priority is now owned by another rule")
-    table_routes = run_exec([IP, "-4", "route", "show", "table", str(config["table"])], timeout=5)
-    allowed_routes = {
-        config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"],
-        "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"],
-    }
-    if table_routes.strip() and any(line.strip() not in allowed_routes for line in table_routes.splitlines()):
-        raise BrokerError("camera bridge routing table contains foreign routes; refusing deactivation")
+    route_state = inspect_camera_bridge_policy_routes(config)
     # Stop DHCP before removing the camera-facing address and routes.
     stop_camera_dhcp_service(config)
     # Delete only the dedicated chains created by this feature.
@@ -1535,12 +1557,9 @@ def deactivate_camera_bridge(preserve_shared=False):
         elif command[1:4] == ["-4", "rule", "del"] and not rule_match:
             continue
         elif command[1:4] == ["-4", "route", "del"]:
-            if not table_routes.strip():
+            if command[4] == "default" and route_state["default_gateway"] != config["uplink_gateway"]:
                 continue
-            if command[4] == "default":
-                if not any(line.strip() == "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"] for line in table_routes.splitlines()):
-                    continue
-            elif not any(line.strip() == config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"] for line in table_routes.splitlines()):
+            if command[4] != "default" and not route_state["camera_route_present"]:
                 continue
         elif command[1:3] == ["addr", "del"]:
             pass

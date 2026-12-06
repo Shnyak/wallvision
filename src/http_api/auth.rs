@@ -391,7 +391,10 @@ fn privileged_write_route(method: &Method, path: &str) -> bool {
                 | "/api/panels"
         ))
         || (method == &Method::PUT
-            && matches!(path, "/api/matter/settings" | "/api/settings" | "/api/panels/order"))
+            && matches!(
+                path,
+                "/api/matter/settings" | "/api/settings" | "/api/panels/order"
+            ))
         || (method == &Method::POST
             && (path == "/api/matter/commissioning/open"
                 || path == "/api/matter/commissioning/close"

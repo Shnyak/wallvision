@@ -30,7 +30,8 @@ use rs_matter::dm::clusters::gen_diag::{NetifDiag, NetifInfo};
 use rs_matter::dm::devices::test::{
     DAC_PRIVKEY, TEST_BASIC_COMM, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET,
 };
-use rs_matter::pairing::qr::{no_optional_data, CommFlowType, DiscoveryCapabilities, QrPayload};
+use rs_matter::pairing::qr::{no_optional_data, CommFlowType, QrPayload};
+use rs_matter::pairing::DiscoveryCapabilities;
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter::dm::networks::{eth::EthNetwork, NetChangeNotif, SysNetifs};

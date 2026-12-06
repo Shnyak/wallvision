@@ -158,7 +158,7 @@ class NetworkBrokerTests(unittest.TestCase):
 
     def test_wpa3_sae_uses_sae_key_management(self):
         profile = helper.validate_profile_request({
-            "op": "apply_profile", "interface": "wlan0", "expected_mac": "",
+            "op": "apply_profile", "interface": "wlan0", "expected_mac": "aa:bb:cc:dd:ee:ff",
             "kind": "wifi", "ssid": "WPA3-only", "security": "sae",
             "password": "sae-password", "ipv4": {"method": "auto"},
         })

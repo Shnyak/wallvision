@@ -475,6 +475,37 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertTrue(any(command[:6] == [helper.NFT, "add", "rule", "ip", "wallvision", "forward_guard"]
                                 and "ct" in command and "dnat" in command for command in commands))
 
+    def test_missing_nftables_is_rejected_before_ipv4_forwarding_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sysctl = root / "ip_forward"
+            sysctl.write_text("0", encoding="ascii")
+            state_path = root / "forwarding.json"
+            def fake_run(command, **_kwargs):
+                if command[1:4] == ["-4", "route", "get"]:
+                    return "192.168.1.50 dev eth1 src 192.168.1.2"
+                if command == [helper.NFT, "--version"]:
+                    raise helper.BrokerError("nft not found")
+                return ""
+            with patch.object(helper, "IP_FORWARD_PATH", sysctl), \
+                 patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "device_snapshot", return_value={
+                     "kind": "ethernet", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": ""
+                 }), patch.object(helper, "local_port_conflict", return_value=False), \
+                 patch.object(helper, "run_exec", side_effect=fake_run), \
+                 patch.object(helper, "start_forwarding_timer") as timer:
+                with self.assertRaises(helper.BrokerError):
+                    helper.add_forwarding({
+                        "op": "add_forwarding", "ingress_interface": "eth0",
+                        "ingress_mac": "aa:bb:cc:dd:ee:ff", "egress_interface": "eth1",
+                        "egress_mac": "aa:bb:cc:dd:ee:ff", "source_cidr": "192.168.1.0/24",
+                        "protocol": "tcp", "external_port": 8554,
+                        "destination_ip": "192.168.1.50", "destination_port": 554,
+                    })
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "0")
+            self.assertFalse(state_path.exists())
+            timer.assert_not_called()
+
     def test_preexisting_ipv4_forwarding_is_not_restricted_by_wallvision_guard(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

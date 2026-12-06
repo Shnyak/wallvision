@@ -522,6 +522,7 @@ class NetworkBrokerTests(unittest.TestCase):
         state["status"] = "pending"
         with tempfile.TemporaryDirectory() as temporary, \
              patch.object(helper, "STATE_DIR", Path(temporary)), \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
              patch.object(helper, "stop_camera_bridge_rollback_timer") as stop:
             helper.atomic_json(helper.transaction_path(transaction_id), state)
             result = helper.confirm_camera_bridge({

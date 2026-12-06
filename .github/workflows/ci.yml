@@ -61,6 +61,7 @@ jobs:
           sh -n debian/postinst
           sh -n debian/postrm
           sh -n debian/prerm
+          sh -n debian/wallvision-network-dispatcher
           sh -n scripts/build-deb.sh
       - name: Validate embedded Web Manager JavaScript
         run: node --check web/manager/app.js

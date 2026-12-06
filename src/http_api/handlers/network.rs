@@ -608,6 +608,46 @@ pub async fn validate_camera_bridge(
     Ok(Json(broker_request(payload).await?))
 }
 
+/// Apply Camera Bridge as a temporary transaction. The broker restores the
+/// previous network state unless the browser explicitly confirms the change.
+pub async fn apply_camera_bridge(
+    Json(input): Json<CameraBridgePreflightRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let mut payload = serde_json::to_value(input)
+        .map_err(|error| ApiError::Internal(format!("invalid camera bridge request: {error}")))?;
+    payload.as_object_mut()
+        .ok_or_else(|| ApiError::Internal("camera bridge request is not an object".into()))?
+        .insert("op".into(), Value::String("apply_camera_bridge".into()));
+    Ok(Json(broker_request(payload).await?))
+}
+
+/// Confirm the temporary Camera Bridge transaction after verifying connectivity.
+pub async fn confirm_camera_bridge(
+    Json(input): Json<NetworkTransactionRequest>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(broker_request(json!({
+        "op": "confirm_camera_bridge",
+        "transaction_id": input.transaction_id,
+        "token": input.token
+    })).await?))
+}
+
+/// Explicitly roll back a pending Camera Bridge transaction.
+pub async fn rollback_camera_bridge(
+    Json(input): Json<NetworkTransactionRequest>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(broker_request(json!({
+        "op": "rollback_camera_bridge",
+        "transaction_id": input.transaction_id,
+        "token": input.token
+    })).await?))
+}
+
+/// Deactivate the confirmed bridge and restore the saved interface state.
+pub async fn deactivate_camera_bridge() -> Result<Json<Value>, ApiError> {
+    Ok(Json(broker_request(json!({"op": "deactivate_camera_bridge"})).await?))
+}
+
 /// Create and activate a candidate profile. The root broker retains the old
 /// connection and starts an independent rollback timer until explicit confirm.
 pub async fn apply_profile(

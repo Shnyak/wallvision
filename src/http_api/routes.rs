@@ -66,6 +66,22 @@ pub fn router(state: AppState) -> Router {
             "/api/network/camera-bridge/validate",
             post(network::validate_camera_bridge),
         )
+        .route(
+            "/api/network/camera-bridge/apply",
+            post(network::apply_camera_bridge),
+        )
+        .route(
+            "/api/network/camera-bridge/confirm",
+            post(network::confirm_camera_bridge),
+        )
+        .route(
+            "/api/network/camera-bridge/rollback",
+            post(network::rollback_camera_bridge),
+        )
+        .route(
+            "/api/network/camera-bridge",
+            axum::routing::delete(network::deactivate_camera_bridge),
+        )
         .route("/api/network/confirm", post(network::confirm_profile))
         .route("/api/network/rollback", post(network::rollback_profile))
         .route("/api/network/profiles", get(network::saved_profiles))

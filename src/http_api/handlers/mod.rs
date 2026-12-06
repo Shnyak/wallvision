@@ -8,6 +8,7 @@ pub mod cameras;
 pub mod control;
 pub mod discovery;
 pub mod matter;
+pub mod rtsp_discovery;
 pub mod logs;
 pub mod network;
 pub mod nvr_discovery;

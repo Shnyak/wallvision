@@ -92,6 +92,7 @@ async function main() {
     const page = await context.newPage();
     const pageErrors = [];
     const networkApplyRequests = [];
+    const rtspDiscoveryRequests = [];
     const cameraBridgeValidationRequests = [];
     const cameraBridgeApplyRequests = [];
     const cameraBridgeConfirmRequests = [];
@@ -186,6 +187,24 @@ async function main() {
       return route.continue();
     });
 
+    await page.route("**/api/discovery/rtsp", async (route) => {
+      if (route.request().method() === "POST") {
+        rtspDiscoveryRequests.push(route.request().postDataJSON());
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            scanned_hosts: 254, scanned_ports: 3, scanned_targets: 762, elapsed_ms: 320,
+            devices: [{
+              host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
+              vendor: "Hikvision", requires_auth: true,
+              candidates: [{ label: "Основной поток", path: "/Streaming/Channels/101",
+                uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" }]
+            }]
+          })
+        });
+      }
+      return route.continue();
+    });
     await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
     await waitFor(
       page,
@@ -472,6 +491,21 @@ async function main() {
       await page.locator("#camera-url").inputValue(),
       "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101"
     );
+
+    // RTSP scan results transfer a suggested path into the camera editor
+    // without guessing credentials or embedding a password in the URI.
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#discover-rtsp").click();
+    await waitFor(page, () => document.querySelector("#rtsp-discovery-list")?.textContent.includes("192.168.1.30"),
+      "RTSP discovery result did not render");
+    assert.equal(rtspDiscoveryRequests.length, 1);
+    assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
+    await page.locator(".rtsp-candidate").first().click();
+    await waitFor(page, () => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
+      "RTSP candidate was not transferred to the camera editor");
+    assert(!await page.locator("#camera-url").inputValue().includes("@"));
+    await page.locator("#camera-cancel").click();
 
     // Mobile viewport smoke check: the navigation and Manager remain available.
     await page.setViewportSize({ width: 390, height: 844 });

@@ -1232,6 +1232,69 @@
       $("backup-restore-passphrase").value = "";
     }
   });
+  $("discover-rtsp").addEventListener("click", async function () {
+    var button = $("discover-rtsp");
+    button.disabled = true;
+    $("rtsp-discovery-status").textContent = "Проверяю RTSP-порты в выбранных CIDR (до 4096 адресов)…";
+    $("rtsp-discovery-list").textContent = "";
+    try {
+      var subnet = $("discovery-subnet").value.trim();
+      var result = await api("/api/discovery/rtsp", {
+        method: "POST",
+        body: JSON.stringify({
+          interface: $("discovery-interface").value || null,
+          subnet: subnet || null,
+          additional_cidrs: parseNetworkList($("discovery-additional-cidrs").value),
+          timeout_ms: 900
+        })
+      });
+      $("rtsp-discovery-status").textContent = "Проверено адресов: " + result.scanned_hosts +
+        ", портов: " + result.scanned_ports + ", RTSP-ответов: " + result.devices.length +
+        " за " + result.elapsed_ms + " мс.";
+      $("rtsp-discovery-list").innerHTML = result.devices.map(function (device, deviceIndex) {
+        var candidates = (device.candidates || []).map(function (candidate, candidateIndex) {
+          return '<button type="button" class="secondary rtsp-candidate" data-device-index="' + deviceIndex +
+            '" data-candidate-index="' + candidateIndex + '">' + escapeHtml(candidate.label) + '</button>';
+        }).join("");
+        return '<article class="list-item"><div><strong>' + escapeHtml(device.host + ":" + device.port) +
+          '</strong><small>' + escapeHtml(device.vendor || "Неизвестный производитель") +
+          (device.server ? " · " + escapeHtml(device.server) : "") + '</small><small>' +
+          (device.requires_auth ? "Требуется авторизация" : "RTSP ответ получен без запроса авторизации") +
+          " · RTSP " + escapeHtml(String(device.status_code)) + '</small><small>Пути — предварительные шаблоны, проверьте их после ввода учётных данных.</small></div>' +
+          '<div class="actions">' + candidates +
+          '<button type="button" class="secondary rtsp-nvr-use" data-device-index="' + deviceIndex + '">Настроить NVR</button></div></article>';
+      }).join("") || '<p class="muted">RTSP-устройства не найдены. Проверьте CIDR, VLAN и TCP-порт регистратора.</p>';
+      Array.prototype.forEach.call(document.querySelectorAll(".rtsp-candidate"), function (candidateButton) {
+        candidateButton.addEventListener("click", function () {
+          var device = result.devices[Number(candidateButton.dataset.deviceIndex)];
+          var candidate = device.candidates[Number(candidateButton.dataset.candidateIndex)];
+          $("camera-name").value = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_" + device.port;
+          $("camera-name").readOnly = false;
+          $("camera-url").value = candidate.uri;
+          $("camera-fullscreen").value = "";
+          $("camera-submit").textContent = "Сохранить камеру";
+          $("camera-form").hidden = false;
+          document.querySelector('[data-tab="cameras"]').click();
+          $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
+          toast("Предварительный RTSP URL добавлен. Введите логин и пароль и проверьте поток перед сохранением.");
+        });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll(".rtsp-nvr-use"), function (nvrButton) {
+        nvrButton.addEventListener("click", function () {
+          var device = result.devices[Number(nvrButton.dataset.deviceIndex)];
+          $("nvr-host").value = device.host;
+          $("nvr-rtsp-port").value = device.port;
+          $("nvr-vendor").value = device.vendor === "Hikvision" ? "hikvision" : device.vendor === "Dahua" ? "dahua" : "auto";
+          $("nvr-status").textContent = "Адрес RTSP-устройства перенесён. Введите HTTP-порт и учётные данные для поиска каналов NVR.";
+          $("nvr-host").scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+    } catch (error) {
+      $("rtsp-discovery-status").textContent = "Поиск RTSP не выполнен: " + (error.message || String(error));
+    } finally {
+      button.disabled = false;
+    }
+  });
   $("discover-onvif").addEventListener("click", async function () {
     var button = $("discover-onvif");
     button.disabled = true;

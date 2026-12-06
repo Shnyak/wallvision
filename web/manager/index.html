@@ -85,7 +85,7 @@
       </section>
 
       <section id="tab-discovery" class="tab-page" hidden>
-        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">ONVIF WS-Discovery в локальной сети. Поиск выполняется только по запросу.</p></div><button id="discover-onvif">Найти ONVIF-устройства</button></div>
+        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">ONVIF WS-Discovery и ограниченный RTSP TCP scan по выбранным CIDR. Поиск выполняется только по запросу.</p></div><div class="actions"><button id="discover-onvif">Найти ONVIF</button><button id="discover-rtsp" class="secondary">Найти RTSP</button></div></div>
         <div class="panel form-grid">
           <label>Сетевой адаптер<select id="discovery-interface"><option value="">По таблице маршрутизации</option></select></label>
           <label>Основная подсеть (необязательно)<input id="discovery-subnet" placeholder="192.168.1.0/24"></label>
@@ -95,6 +95,11 @@
           <p id="discovery-status" class="muted wide">Поиск отправляется через выбранный адаптер. Основная и дополнительные CIDR задают объединённый фильтр ответов.</p>
         </div>
         <div id="discovery-list" class="list"></div>
+         <div class="panel">
+           <h2>RTSP-устройства</h2>
+           <p id="rtsp-discovery-status" class="muted">Проверка выбранных IPv4 CIDR и стандартных RTSP-портов. Авторизация не перебирается.</p>
+           <div id="rtsp-discovery-list" class="list"></div>
+         </div>
         <div class="panel nvr-panel">
           <div class="section-heading">
             <div>

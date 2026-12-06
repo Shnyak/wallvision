@@ -193,8 +193,11 @@ class NetworkBrokerTests(unittest.TestCase):
             camera_route = "192.168.50.0/24 dev eth0 src 192.168.50.1"
             def fake_run(command, **_kwargs):
                 commands.append(list(command))
-                if command[1:5] == ["-4", "route", "show", "table"]:
-                    return camera_route + "\n" + "default via 192.0.2.1 dev wlan1\n"
+                if command[1:5] == ["-4", "-j", "route", "show"]:
+                    return json.dumps([
+                        {"dst": "192.168.50.0/24", "dev": "eth0", "prefsrc": "192.168.50.1", "scope": "link"},
+                        {"dst": "default", "gateway": "192.0.2.1", "dev": "wlan1"},
+                    ])
                 if command[1:4] == ["--get-values", "IP4.GATEWAY", "device"]:
                     return "192.0.2.254\n"
                 if command[1:4] == ["-4", "route", "get"]:
@@ -231,11 +234,11 @@ class NetworkBrokerTests(unittest.TestCase):
             commands = []
             def fake_run(command, **_kwargs):
                 commands.append(list(command))
-                if command[1:5] == ["-4", "route", "show", "table"]:
-                    return (
-                        "192.168.50.0/24 dev eth0 src 192.168.50.1\n"
-                        "default via 192.0.2.1 dev wlan1\n"
-                    )
+                if command[1:5] == ["-4", "-j", "route", "show"]:
+                    return json.dumps([
+                        {"dst": "192.168.50.0/24", "dev": "eth0", "prefsrc": "192.168.50.1", "scope": "link"},
+                        {"dst": "default", "gateway": "192.0.2.1", "dev": "wlan1"},
+                    ])
                 return ""
             with patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
                  patch.object(helper, "device_snapshot", return_value={"mac": config["uplink_mac"]}), \
@@ -270,7 +273,9 @@ class NetworkBrokerTests(unittest.TestCase):
                 snapshot.assert_not_called()
                 run.assert_not_called()
                 snapshot.return_value = {"mac": config["uplink_mac"]}
-                run.return_value = "default via 198.51.100.1 dev wlan1\n"
+                run.return_value = json.dumps([
+                    {"dst": "default", "gateway": "198.51.100.1", "dev": "wlan1"},
+                ])
                 with self.assertRaisesRegex(helper.BrokerError, "route not owned"):
                     helper.refresh_camera_uplink("wlan1", "up")
                 run.assert_called_once()
@@ -836,9 +841,11 @@ class NetworkBrokerTests(unittest.TestCase):
             commands.append(list(command))
             if command[1:4] == ["-4", "rule", "show"]:
                 return "0: from all lookup local\n12000: from 192.168.50.0/24 lookup 200\n"
-            if command[1:5] == ["-4", "route", "show", "table"]:
-                return ("192.168.50.0/24 dev eth0 src 192.168.50.1\n"
-                        "default via 192.0.2.1 dev wlan1\n")
+            if command[1:5] == ["-4", "-j", "route", "show"]:
+                return json.dumps([
+                    {"dst": "192.168.50.0/24", "dev": "eth0", "prefsrc": "192.168.50.1", "scope": "link"},
+                    {"dst": "default", "gateway": "192.0.2.1", "dev": "wlan1"},
+                ])
             return ""
         with tempfile.TemporaryDirectory() as temporary, \
              patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \

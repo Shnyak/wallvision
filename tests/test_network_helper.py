@@ -527,6 +527,8 @@ class NetworkBrokerTests(unittest.TestCase):
                 commands.append(list(command))
                 if command[:6] == [helper.NFT, "list", "chain", "ip", "wallvision", "forward_guard"]:
                     return "chain forward_guard { type filter hook forward priority -1; policy drop; }"
+                if command[:6] == [helper.NFT, "-a", "list", "chain", "ip", "wallvision", "forward_guard"]:
+                    return 'comment "wallvision:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:guard" # handle 77'
                 return ""
             with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
                  patch.object(helper, "IP_FORWARD_PATH", sysctl), \

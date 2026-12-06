@@ -1017,15 +1017,6 @@ def dispatch_non_forwarding(request):
         return apply_profile(request)
     if operation == "confirm":
         return confirm_transaction(request)
-    if operation == "add_forwarding":
-        return add_forwarding(request)
-    if operation == "list_forwarding":
-        validate_keys(request, ("op",))
-        return list_forwarding()
-    if operation == "delete_forwarding":
-        return delete_forwarding(request)
-    if operation == "confirm_forwarding":
-        return confirm_forwarding(request)
     if operation == "list_profiles":
         validate_keys(request, ("op",))
         return list_profiles()

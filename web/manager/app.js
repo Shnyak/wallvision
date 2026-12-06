@@ -73,7 +73,7 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadMatterSettings(), loadMatterAdmin()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -102,6 +102,11 @@
         "</td><td>" + escapeHtml(item.fallback_reason || "—") + "</td></tr>";
     }).join("");
     $("decoder-status-empty").hidden = decoderRows.length > 0;
+  };
+  var loadLogs = async function () {
+    var limit = Number($("logs-limit").value || 200);
+    var result = await api("/api/logs?limit=" + encodeURIComponent(limit));
+    $("logs-output").textContent = (result.entries || []).join("\\n") || "Журнал пока пуст.";
   };
   var loadUpdateStatus = async function () {
     try {
@@ -1039,6 +1044,8 @@
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
   $("network-refresh").addEventListener("click", function () { loadNetwork().catch(function (e) { toast(e.message, true); }); });
+  $("logs-refresh").addEventListener("click", function () { loadLogs().catch(function (e) { toast(e.message, true); }); });
+  $("logs-limit").addEventListener("change", function () { loadLogs().catch(function (e) { toast(e.message, true); }); });
   $("wifi-scan").addEventListener("click", scanWifi);
   $("network-forwarding-form").addEventListener("submit", addNetworkForwarding);
   $("network-forwarding-confirm-form").addEventListener("submit", confirmNetworkForwarding);

@@ -52,6 +52,14 @@
           <p id="decoder-status-empty" class="muted">Данные о декодерах ещё не получены.</p>
         </section>
         <section class="panel system-tools">
+          <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
+          <div class="actions">
+            <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>
+            <button id="logs-refresh" class="secondary" type="button">Обновить журнал</button>
+          </div>
+          <pre id="logs-output" class="update-log">Загрузка журнала…</pre>
+        </section>
+        <section class="panel system-tools">
           <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и перезапуск системы</p></div></div>
           <div class="actions">
             <button id="update-check" class="secondary" type="button">Проверить обновления</button>

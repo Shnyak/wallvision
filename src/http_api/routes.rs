@@ -9,7 +9,7 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::http_api::handlers::{
-    backup, cameras, control, discovery, matter, network, nvr_discovery, panels, restart, settings,
+    backup, cameras, control, discovery, logs, matter, network, nvr_discovery, panels, restart, settings,
     status, update,
 };
 use crate::http_api::manager;
@@ -169,6 +169,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/cameras/:name/snapshot", get(cameras::snapshot_camera))
         // Status
         .route("/api/status", get(status::status))
+        .route("/api/logs", get(logs::get_logs))
         .route("/api/restart", post(restart::restart))
         .route("/api/update/check", get(update::check))
         .route("/api/update/status", get(update::update_status))

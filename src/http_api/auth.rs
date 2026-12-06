@@ -377,9 +377,7 @@ fn privileged_write_route(method: &Method, path: &str) -> bool {
     (method == &Method::POST
         && matches!(
             path,
-            "/api/backup/export"
-                | "/api/backup/restore"
-                | "/api/cameras"
+            "/api/cameras"
                 | "/api/network/apply"
                 | "/api/network/confirm"
                 | "/api/network/rollback"
@@ -534,8 +532,6 @@ mod tests {
             (Method::POST, "/api/network/forwarding/rule-1/confirm"),
             (Method::PUT, "/api/network/profiles/uuid-1"),
             (Method::DELETE, "/api/network/profiles/uuid-1"),
-            (Method::POST, "/api/backup/export"),
-            (Method::POST, "/api/backup/restore"),
             (Method::POST, "/api/restart"),
             (Method::POST, "/api/update/install"),
             (Method::POST, "/api/reload"),

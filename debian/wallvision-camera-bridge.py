@@ -45,7 +45,7 @@ def validate_bridge_request(request):
     }
     optional = {
         "camera_cidr", "camera_address", "pool_start", "pool_end",
-        "lease", "occupied_networks", "rule_priority",
+        "lease", "occupied_networks", "rule_priority", "table",
     }
     if required - set(request) or set(request) - required - optional:
         raise BridgeConfigError("bridge request has missing or unknown fields")
@@ -111,6 +111,9 @@ def validate_bridge_request(request):
         if network.version == 4 and network.overlaps(camera_net):
             raise BridgeConfigError("camera subnet overlaps an existing network route")
 
+    table = request.get("table", POLICY_TABLE)
+    if table != POLICY_TABLE:
+        raise BridgeConfigError("camera bridge must use its dedicated policy table")
     priority = request.get("rule_priority", RULE_PRIORITY)
     if not isinstance(priority, int) or isinstance(priority, bool) or not 1000 <= priority <= 30000:
         raise BridgeConfigError("policy rule priority is outside the reserved safe range")
@@ -121,7 +124,7 @@ def validate_bridge_request(request):
         "uplink_gateway": str(gateway), "uplink_dns": parsed_dns,
         "camera_cidr": str(camera_net), "camera_address": str(camera_ip),
         "pool_start": str(pool_start), "pool_end": str(pool_end),
-        "lease": lease, "rule_priority": priority, "table": POLICY_TABLE,
+        "lease": lease, "rule_priority": priority, "table": table,
     }
 
 
@@ -171,10 +174,6 @@ def masquerade_plan(config):
 def interfaces_are_distinct_and_bound(config, camera_device, uplink_device):
     """Fail closed if runtime names or MACs no longer match the saved intent."""
     config = validate_bridge_request(config)
-    if config["camera_interface"] == "wlan0" and config["uplink_interface"] != "wlan0":
-        # wlan0 is allowed only as the explicitly selected camera-facing adapter,
-        # never as an inferred uplink. Normal deployments use Ethernet for camera LAN.
-        pass
     return (
         camera_device.get("interface") == config["camera_interface"]
         and str(camera_device.get("mac", "")).lower() == config["camera_mac"]

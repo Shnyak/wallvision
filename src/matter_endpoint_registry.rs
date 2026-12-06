@@ -14,9 +14,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub const FIRST_PANEL_ENDPOINT_ID: u16 = 1;
-pub const LAST_PANEL_ENDPOINT_ID: u16 = 253;
-pub const DISPLAY_ENDPOINT_ID: u16 = 254;
+pub const AGGREGATOR_ENDPOINT_ID: u16 = 1;
+pub const FIRST_PANEL_ENDPOINT_ID: u16 = 2;
+pub const LAST_PANEL_ENDPOINT_ID: u16 = 254;
+pub const DISPLAY_ENDPOINT_ID: u16 = 255;
 const REGISTRY_VERSION: u8 = 1;
 
 #[derive(Debug, thiserror::Error)]
@@ -73,9 +74,7 @@ impl PanelEndpointRegistry {
                     if panel_id.trim().is_empty() {
                         return Err(RegistryError::EmptyPanelId);
                     }
-                    if !(FIRST_PANEL_ENDPOINT_ID..=LAST_PANEL_ENDPOINT_ID)
-                        .contains(endpoint_id)
-                    {
+                    if !(FIRST_PANEL_ENDPOINT_ID..=LAST_PANEL_ENDPOINT_ID).contains(endpoint_id) {
                         return Err(RegistryError::InvalidEndpointId(*endpoint_id));
                     }
                     if !used.insert(*endpoint_id) {
@@ -101,10 +100,7 @@ impl PanelEndpointRegistry {
     /// Existing assignments are preserved. New IDs are allocated from the
     /// lowest free value. Removed panel entries remain reserved as tombstones.
     /// The returned map contains only currently configured panels.
-    pub fn reconcile<I, S>(
-        &mut self,
-        panel_ids: I,
-    ) -> Result<BTreeMap<String, u16>, RegistryError>
+    pub fn reconcile<I, S>(&mut self, panel_ids: I) -> Result<BTreeMap<String, u16>, RegistryError>
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
@@ -161,7 +157,9 @@ impl PanelEndpointRegistry {
             assignments: self.assignments.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&document)?;
-        let temp_path = self.path.with_extension(format!("json.tmp.{}", std::process::id()));
+        let temp_path = self
+            .path
+            .with_extension(format!("json.tmp.{}", std::process::id()));
 
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -197,26 +195,22 @@ mod tests {
         let path = dir.path().join("matter/endpoints.json");
         let mut registry = PanelEndpointRegistry::load(&path).unwrap();
 
-        let first = registry
-            .reconcile(["garage", "house", "yard"])
-            .unwrap();
-        assert_eq!(first["garage"], 1);
-        assert_eq!(first["house"], 2);
-        assert_eq!(first["yard"], 3);
+        let first = registry.reconcile(["garage", "house", "yard"]).unwrap();
+        assert_eq!(first["garage"], 2);
+        assert_eq!(first["house"], 3);
+        assert_eq!(first["yard"], 4);
 
-        let second = registry
-            .reconcile(["yard", "new-panel", "garage"])
-            .unwrap();
-        assert_eq!(second["garage"], 1);
-        assert_eq!(second["yard"], 3);
-        assert_eq!(second["new-panel"], 4);
+        let second = registry.reconcile(["yard", "new-panel", "garage"]).unwrap();
+        assert_eq!(second["garage"], 2);
+        assert_eq!(second["yard"], 4);
+        assert_eq!(second["new-panel"], 5);
         assert!(!second.contains_key("house"));
 
         let reloaded = PanelEndpointRegistry::load(&path).unwrap();
-        assert_eq!(reloaded.endpoint_for("garage"), Some(1));
-        assert_eq!(reloaded.endpoint_for("house"), Some(2));
-        assert_eq!(reloaded.endpoint_for("yard"), Some(3));
-        assert_eq!(reloaded.endpoint_for("new-panel"), Some(4));
+        assert_eq!(reloaded.endpoint_for("garage"), Some(2));
+        assert_eq!(reloaded.endpoint_for("house"), Some(3));
+        assert_eq!(reloaded.endpoint_for("yard"), Some(4));
+        assert_eq!(reloaded.endpoint_for("new-panel"), Some(5));
     }
 
     #[test]
@@ -226,7 +220,7 @@ mod tests {
         let mut registry = PanelEndpointRegistry::load(&path).unwrap();
         registry.reconcile(["old-panel"]).unwrap();
         let current = registry.reconcile(["replacement"]).unwrap();
-        assert_eq!(current["replacement"], 2);
+        assert_eq!(current["replacement"], 3);
     }
 
     #[test]
@@ -235,18 +229,20 @@ mod tests {
         let path = dir.path().join("endpoints.json");
         fs::write(
             &path,
-            r#"{"version":1,"assignments":{"garage":1,"yard":1}}"#,
+            r#"{"version":1,"assignments":{"garage":2,"yard":2}}"#,
         )
         .unwrap();
         assert!(matches!(
             PanelEndpointRegistry::load(&path),
-            Err(RegistryError::DuplicateEndpointId(1))
+            Err(RegistryError::DuplicateEndpointId(2))
         ));
     }
 
     #[test]
     fn display_endpoint_is_outside_panel_range() {
-        assert_eq!(DISPLAY_ENDPOINT_ID, 254);
-        assert_eq!(LAST_PANEL_ENDPOINT_ID, 253);
+        assert_eq!(AGGREGATOR_ENDPOINT_ID, 1);
+        assert_eq!(FIRST_PANEL_ENDPOINT_ID, 2);
+        assert_eq!(LAST_PANEL_ENDPOINT_ID, 254);
+        assert_eq!(DISPLAY_ENDPOINT_ID, 255);
     }
 }

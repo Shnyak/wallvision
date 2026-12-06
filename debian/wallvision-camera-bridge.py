@@ -282,6 +282,55 @@ def rollback_plan(config):
     ]
 
 
+def build_transaction_state(config, transaction_id, token_sha256, original_link_up, original_addresses, original_ip_forward):
+    """Build the durable, secret-free state for a pending bridge activation."""
+    config = validate_bridge_request(config)
+    if not isinstance(transaction_id, str) or not re.fullmatch(r"[0-9a-f]{32}", transaction_id):
+        raise BridgeConfigError("invalid bridge transaction identifier")
+    if not isinstance(token_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", token_sha256):
+        raise BridgeConfigError("invalid bridge confirmation digest")
+    if not isinstance(original_link_up, bool):
+        raise BridgeConfigError("invalid original camera link state")
+    if not isinstance(original_addresses, list) or len(original_addresses) > 32:
+        raise BridgeConfigError("invalid original camera address snapshot")
+    normalized_addresses = []
+    for item in original_addresses:
+        if not isinstance(item, str) or len(item) > 64:
+            raise BridgeConfigError("invalid original camera address")
+        try:
+            normalized_addresses.append(str(ipaddress.ip_interface(item)))
+        except ValueError as error:
+            raise BridgeConfigError("invalid original camera address") from error
+    if original_ip_forward not in ("0", "1"):
+        raise BridgeConfigError("invalid original IPv4 forwarding state")
+    return {
+        "id": transaction_id, "kind": "camera_bridge", "status": "preparing",
+        "config": config, "token_sha256": token_sha256,
+        "original_link_up": original_link_up,
+        "original_addresses": normalized_addresses,
+        "original_ip_forward": original_ip_forward,
+        "created_at": None,
+    }
+
+
+def validate_transaction_state(state, transaction_id):
+    """Validate persisted state before any rollback or confirmation action."""
+    if not isinstance(state, dict) or state.get("id") != transaction_id:
+        raise BridgeConfigError("bridge transaction state is invalid")
+    if state.get("kind") != "camera_bridge" or state.get("status") not in ("preparing", "pending"):
+        raise BridgeConfigError("bridge transaction status is invalid")
+    required = ("config", "token_sha256", "original_link_up",
+                "original_addresses", "original_ip_forward")
+    if any(key not in state for key in required):
+        raise BridgeConfigError("bridge transaction state is incomplete")
+    rebuilt = build_transaction_state(
+        state["config"], transaction_id, state["token_sha256"],
+        state["original_link_up"], state["original_addresses"],
+        state["original_ip_forward"],
+    )
+    return {**rebuilt, "status": state["status"], "created_at": state.get("created_at")}
+
+
 def interfaces_are_distinct_and_bound(config, camera_device, uplink_device):
     """Fail closed if runtime names or MACs no longer match the saved intent."""
     config = validate_bridge_request(config)

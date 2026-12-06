@@ -1084,6 +1084,62 @@ class NetworkBrokerTests(unittest.TestCase):
                 helper.delete_profile({"op": "delete_profile", "uuid": "11111111-2222-3333-4444-555555555555"})
             run.assert_not_called()
 
+    def test_add_forwarding_inherits_active_camera_bridge_sysctl_and_guard_ownership(self):
+        bridge_config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        bridge_state = {
+            "status": "active", "config": bridge_config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        request = {
+            "op": "add_forwarding", "ingress_interface": "eth0",
+            "ingress_mac": "aa:bb:cc:dd:ee:01", "egress_interface": "eth1",
+            "egress_mac": "aa:bb:cc:dd:ee:02", "source_cidr": "192.168.1.0/24",
+            "protocol": "tcp", "external_port": 8554,
+            "destination_ip": "192.168.1.50", "destination_port": 554,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            active_path = root / "camera-bridge-active.json"
+            state_path = root / "forwarding.json"
+            helper.atomic_json(active_path, bridge_state)
+            def fake_run(command, **_kwargs):
+                if command[1:4] == ["-4", "route", "get"]:
+                    return "192.168.1.50 dev eth1 src 192.168.1.2"
+                if command[1:] == ["--version"]:
+                    return "nftables v1.0"
+                return ""
+            with patch.object(helper, "STATE_DIR", root), \
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \
+                 patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "device_snapshot", side_effect=[
+                     {"mac": request["ingress_mac"]}, {"mac": request["egress_mac"]},
+                 ]), \
+                 patch.object(helper, "local_port_conflict", return_value=False), \
+                 patch.object(helper, "run_exec", side_effect=fake_run), \
+                 patch.object(helper, "start_forwarding_timer"), \
+                 patch.object(helper, "ensure_nft_chains") as ensure_chains, \
+                 patch.object(helper, "nft_rule_handle", return_value=None), \
+                 patch.object(helper, "add_nft_prerouting_rule"), \
+                 patch.object(helper, "add_nft_forward_rule") as add_forward_rule, \
+                 patch.object(helper, "set_ip_forward") as set_forward:
+                result = helper.add_forwarding(request)
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertTrue(result["rule"]["id"])
+            self.assertEqual(saved["ip_forward_original"], "0")
+            self.assertTrue(saved["ip_forward_changed"])
+            self.assertTrue(saved["guard_created"])
+            self.assertTrue(saved["guard_active"])
+            ensure_chains.assert_called_once_with(True)
+            add_forward_rule.assert_called_once()
+            self.assertTrue(add_forward_rule.call_args.args[1])
+            set_forward.assert_called_once_with("1")
+
     def test_add_forwarding_tracks_sysctl_and_does_not_flush_other_rules(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

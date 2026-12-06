@@ -290,9 +290,25 @@
       <section id="tab-integrations" class="tab-page" hidden>
         <div class="section-heading"><div><h1>Интеграции</h1><p class="muted">Подключение внешних систем</p></div></div>
         <article class="panel integration-card">
-          <div><h2>Matter Bridge</h2><p class="muted">Локальная публикация панелей, экрана и состояния WallVision для Home Assistant, Алисы и других Matter-контроллеров.</p></div>
-          <span class="status-pill pending">В разработке</span>
-          <p class="muted">Сопряжение, список публикуемых устройств и Multi-Admin появятся после проверки Matter-стека на ARM64. Камеры Matter — отдельный этап.</p>
+          <div class="integration-heading">
+            <div><h2>Matter Bridge</h2><p class="muted">Публикация панелей и дисплея WallVision как управляемых Matter-устройств.</p></div>
+            <span id="matter-status" class="status-pill pending">Проверка…</span>
+          </div>
+          <div class="form-grid">
+            <label class="checkbox-row wide"><input id="matter-enabled" type="checkbox"> Включить Matter Bridge</label>
+            <label class="checkbox-row wide"><input id="matter-development-credentials" type="checkbox"> Разрешить тестовые сертификаты (только для лабораторной проверки)</label>
+            <label class="wide">Сетевой интерфейс Matter
+              <input id="matter-network-interface" type="text" maxlength="15" placeholder="Автоматически — интерфейс маршрута по умолчанию">
+            </label>
+            <p id="matter-unavailable" class="muted wide" hidden>Эта сборка не содержит Matter runtime. Нужен пакет с поддержкой Matter (ARM64).</p>
+            <p class="muted wide">Тестовые сертификаты не предназначены для публичного сопряжения с коммерческими экосистемами: для production потребуется собственная цепочка аттестации VID/PID и DAC/PAI/PAA. По умолчанию Matter выключен.</p>
+            <p class="muted wide">В этой версии QR-код и ручной код сопряжения выводятся в журнал службы WallVision. Отображение QR и управление Multi-Admin через Web Manager — следующий этап.</p>
+            <div class="button-row wide">
+              <button id="matter-save" type="button">Сохранить настройки</button>
+              <button id="matter-restart" type="button" class="secondary" hidden>Перезапустить Raspberry Pi</button>
+            </div>
+            <p id="matter-message" class="muted wide" role="status"></p>
+          </div>
         </article>
         <article class="panel integration-card">
           <div><h2>Home Assistant</h2><p class="muted">Настройки WallVision остаются здесь. HA будет подключаться как контроллер Matter; существующая интеграция HA пока сохраняется для совместимости.</p></div>

@@ -70,6 +70,8 @@ pub struct AppState {
     pub config_path: Arc<String>,
     /// Current Matter Bridge runtime state, surfaced to the Web Manager.
     pub matter_status: Arc<RwLock<String>>,
+    #[cfg(feature = "matter")]
+    pub matter_control: Arc<RwLock<Option<crate::matter_runtime::MatterRuntimeControl>>>,
     /// Last validated configuration and the serialization lock for API writes.
     pub config: Arc<RwLock<Config>>,
     pub config_update_lock: Arc<Mutex<()>>,
@@ -246,6 +248,8 @@ impl AppState {
             uptime_started: Utc::now(),
             config_path: Arc::new(config_path.to_string()),
             matter_status,
+            #[cfg(feature = "matter")]
+            matter_control: Arc::new(RwLock::new(None)),
             config: Arc::new(RwLock::new(cfg.clone())),
             config_update_lock: Arc::new(Mutex::new(())),
             manager,

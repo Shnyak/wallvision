@@ -741,6 +741,29 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertIn("192.168.50.0/24", nft)
         self.assertNotIn("flush", nft)
 
+    def test_activation_and_rollback_plans_are_scoped_and_do_not_flush_global_state(self):
+        planner = self.load_planner()
+        config = planner.validate_bridge_request(self.request)
+        activate = planner.activation_plan(config)
+        rollback = planner.rollback_plan(config)
+        self.assertIn(
+            ["/usr/sbin/ip", "addr", "replace", "192.168.50.1/24", "dev", "eth0"],
+            activate,
+        )
+        self.assertIn(
+            ["/usr/sbin/ip", "-4", "rule", "add", "priority", "12000",
+             "from", "192.168.50.0/24", "table", "200"],
+            activate,
+        )
+        self.assertTrue(any("masquerade" in command for command in activate))
+        self.assertTrue(any("camera_forward" in command for command in activate))
+        self.assertTrue(any("camera_postrouting" in command for command in activate))
+        self.assertTrue(any(command[1:3] == ["flush", "chain"] for command in rollback))
+        self.assertFalse(any(command[1:2] == ["flush"] and "table" in command for command in rollback))
+        self.assertFalse(any(command[1:2] == ["flush"] and "chain" not in command for command in rollback))
+        self.assertFalse(any("wlan0" in command for command in activate + rollback))
+        self.assertTrue(all(isinstance(command, list) for command in activate + rollback))
+
     def test_runtime_interface_identity_requires_exact_mac_binding(self):
         planner = self.load_planner()
         config = planner.validate_bridge_request(self.request)

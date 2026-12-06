@@ -933,6 +933,7 @@
       stopped: "Остановлен"
     };
     var runtime = String(status.runtime || "unknown");
+    $("matter-open-window").disabled = runtime !== "running";
     $("matter-status").textContent = labels[runtime] || (runtime.indexOf("failed:") === 0 ? "Ошибка запуска" : runtime);
     $("matter-status").className = "status-pill " + (runtime === "running" ? "active-pill" : (runtime.indexOf("failed:") === 0 ? "error-pill" : "pending"));
     if (!status.available) {
@@ -1763,6 +1764,41 @@
       toast("Настройки Matter сохранены.");
     } catch (error) {
       showError("matter-message", error);
+    }
+  });
+  $("matter-open-window").addEventListener("click", async function () {
+    $("matter-pairing-message").textContent = "";
+    $("matter-open-window").disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      var result = await api("/api/matter/commissioning/open", {
+        method: "POST",
+        body: JSON.stringify({ timeout_secs: 300 })
+      });
+      $("matter-manual-code").textContent = result.manual_code || "";
+      $("matter-qr-payload").textContent = result.qr_payload || "";
+      $("matter-pairing-data").hidden = false;
+      $("matter-close-window").hidden = false;
+      $("matter-pairing-message").textContent = "Окно сопряжения открыто на 5 минут. Не передавайте код посторонним.";
+      toast("Окно Matter-сопряжения открыто.");
+    } catch (error) {
+      showError("matter-pairing-message", error);
+    } finally {
+      $("matter-open-window").disabled = false;
+    }
+  });
+  $("matter-close-window").addEventListener("click", async function () {
+    $("matter-close-window").disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      await api("/api/matter/commissioning/close", { method: "POST" });
+      $("matter-pairing-data").hidden = true;
+      $("matter-close-window").hidden = true;
+      $("matter-pairing-message").textContent = "Окно сопряжения закрыто.";
+    } catch (error) {
+      showError("matter-pairing-message", error);
+    } finally {
+      $("matter-close-window").disabled = false;
     }
   });
   $("matter-restart").addEventListener("click", async function () {

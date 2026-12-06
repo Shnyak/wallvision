@@ -491,7 +491,7 @@ mod tests {
         assert!(privileged_write_route(&Method::POST, "/api/matter/commissioning/open"));
         assert!(!privileged_write_route(&Method::GET, "/api/matter/admin/fabrics"));
         assert!(!privileged_write_route(&Method::DELETE, "/api/matter/admin/fabrics/2/extra"));
-        assert!(!camera_write_route(&Method::PUT, "/api/settings"));
+        assert!(!privileged_write_route(&Method::PUT, "/api/settings"));
     }
 
     #[test]

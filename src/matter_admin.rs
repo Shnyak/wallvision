@@ -26,8 +26,24 @@ fn may_bootstrap_local_admin(device_has_fabrics: bool, local_admin_node_exists: 
     !device_has_fabrics || local_admin_node_exists
 }
 
-fn is_local_admin_fabric(target_fabric_id: u64, local_fabric_id: u64) -> bool {
-    target_fabric_id == local_fabric_id
+fn select_local_admin_fabric(fabric_ids: impl IntoIterator<Item = u64>) -> anyhow::Result<u64> {
+    fabric_ids
+        .into_iter()
+        .find(|fabric_id| *fabric_id == LOCAL_ADMIN_FABRIC_ID)
+        .ok_or_else(|| anyhow!("persistent Matter controller store is missing the WallVision administrator Fabric"))
+}
+
+fn removable_fabric_id(
+    target_fabric_id: Option<u64>,
+    local_fabric_id: u64,
+) -> Result<u64, String> {
+    match target_fabric_id {
+        None => Err("the requested Matter Fabric index does not exist on this device".into()),
+        Some(fabric_id) if fabric_id == local_fabric_id => {
+            Err("The WallVision administrator Fabric is protected and cannot be removed here".into())
+        }
+        Some(fabric_id) => Ok(fabric_id),
+    }
 }
 
 #[derive(Clone)]
@@ -98,10 +114,8 @@ impl MatterAdminRuntime {
                 .context("creating the persistent WallVision administrator Fabric")?;
             controller_fabrics = controller.fabrics().await?;
         }
-        let local_fabric_id = controller_fabrics
-            .first()
-            .map(|f| f.fabric_id)
-            .ok_or_else(|| anyhow!("Matter controller has no persistent administrator Fabric"))?;
+        let local_fabric_id =
+            select_local_admin_fabric(controller_fabrics.iter().map(|fabric| fabric.fabric_id))?;
         let nodes = controller.nodes().await?;
         let existing_local_node = nodes.into_iter().find(|n| n.fabric_id == local_fabric_id);
         if !may_bootstrap_local_admin(device_has_fabrics, existing_local_node.is_some()) {
@@ -211,16 +225,11 @@ impl MatterAdminRuntime {
         let _guard = self.operation_lock.lock().await;
         let node = self.controller.node(self.node_id().await);
         let fabrics = node.list_fabrics().await.map_err(|e| e.to_string())?;
-        let target = fabrics
+        let target_fabric_id = fabrics
             .iter()
-            .find(|f| f.fabric_index == fabric_index)
-            .ok_or_else(|| format!("Fabric index {fabric_index} does not exist on this device"))?;
-        if is_local_admin_fabric(target.fabric_id, self.fabric_id) {
-            return Err(
-                "The WallVision administrator Fabric is protected and cannot be removed here"
-                    .into(),
-            );
-        }
+            .find(|fabric| fabric.fabric_index == fabric_index)
+            .map(|fabric| fabric.fabric_id);
+        removable_fabric_id(target_fabric_id, self.fabric_id)?;
         node.remove_fabric(fabric_index)
             .await
             .map_err(|e| e.to_string())
@@ -254,7 +263,10 @@ impl MatterAdminRuntime {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_local_admin_fabric, may_bootstrap_local_admin};
+    use super::{
+        may_bootstrap_local_admin, removable_fabric_id, select_local_admin_fabric,
+        LOCAL_ADMIN_FABRIC_ID,
+    };
 
     #[test]
     fn does_not_overwrite_an_existing_foreign_device_fabric() {
@@ -264,9 +276,30 @@ mod tests {
     }
 
     #[test]
-    fn protects_only_the_local_administrator_fabric() {
-        assert!(is_local_admin_fabric(7, 7));
-        assert!(!is_local_admin_fabric(8, 7));
+    fn selects_the_wallvision_fabric_independent_of_store_order() {
+        assert_eq!(
+            select_local_admin_fabric([42, LOCAL_ADMIN_FABRIC_ID, 77]).unwrap(),
+            LOCAL_ADMIN_FABRIC_ID
+        );
+    }
+
+    #[test]
+    fn refuses_a_controller_store_without_the_wallvision_fabric() {
+        assert!(select_local_admin_fabric([42, 77]).is_err());
+    }
+
+    #[test]
+    fn refuses_to_remove_a_missing_or_local_fabric() {
+        assert!(removable_fabric_id(None, LOCAL_ADMIN_FABRIC_ID).is_err());
+        assert!(removable_fabric_id(Some(LOCAL_ADMIN_FABRIC_ID), LOCAL_ADMIN_FABRIC_ID).is_err());
+    }
+
+    #[test]
+    fn allows_removing_a_non_local_fabric() {
+        assert_eq!(
+            removable_fabric_id(Some(42), LOCAL_ADMIN_FABRIC_ID).unwrap(),
+            42
+        );
     }
 }
 

@@ -963,3 +963,36 @@ pub async fn confirm_forwarding(
         .await?,
     ))
 }
+
+#[cfg(test)]
+mod camera_bridge_api_tests {
+    use super::*;
+
+    #[test]
+    fn camera_bridge_preflight_request_accepts_explicit_adapter_bindings() {
+        let request: CameraBridgePreflightRequest = serde_json::from_value(json!({
+            "camera_interface": "eth0",
+            "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1",
+            "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1"
+        }))
+        .unwrap();
+        assert_eq!(request.camera_interface, "eth0");
+        assert_eq!(request.uplink_interface, "wlan1");
+        assert!(request.uplink_dns.is_empty());
+    }
+
+    #[test]
+    fn camera_bridge_preflight_request_rejects_unknown_fields() {
+        let result = serde_json::from_value::<CameraBridgePreflightRequest>(json!({
+            "camera_interface": "eth0",
+            "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1",
+            "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1",
+            "run_shell": "true"
+        }));
+        assert!(result.is_err());
+    }
+}

@@ -21,6 +21,7 @@ pub mod feed;
 pub mod http_api;
 pub mod kms;
 pub mod matter_bridge;
+pub mod matter_endpoint_registry;
 #[cfg(feature = "native-pipeline")]
 pub mod native;
 pub mod native_controller;

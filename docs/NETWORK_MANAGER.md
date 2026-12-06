@@ -123,37 +123,89 @@ after reboot. Package removal deletes only WallVision-owned rules, stops
 their timers, rolls back pending network transactions and restores its own
 sysctl change.
 
-The current implementation is IPv4 DNAT. It is not the separate camera
-subnet-to-uplink masquerade bridge. Hairpin NAT, CGNAT and external
-router/firewall behavior remain deployment constraints.
+## Camera LAN Bridge (camera Ethernet to uplink)
+
+The separate Camera Bridge is implemented as an opt-in, MAC-bound network
+transaction; it is not the inbound DNAT feature described above.
+
+- Select a dedicated camera-facing Ethernet adapter and a separate uplink
+  adapter. The built-in `wlan0` is protected and cannot be selected as the
+  bridge uplink; this prevents WallVision from disrupting the primary Wi-Fi
+  management connection.
+- NetworkManager temporarily marks only the selected camera Ethernet device
+  unmanaged using a WallVision-owned drop-in. The previous managed state and
+  active connection UUID are recorded and restored on rollback/deactivation.
+- The camera side receives a configurable private IPv4 subnet and address.
+  DHCP is served by a dedicated, interface-bound dnsmasq unit (DNS service
+  disabled); default settings are `192.168.50.1/24`, pool
+  `192.168.50.100–192.168.50.150`, and a seven-day lease.
+- Policy routing uses the dedicated table 200 and a reserved rule-priority
+  range. The camera subnet is routed through the selected camera interface;
+  the policy default route uses the selected uplink gateway. The NetworkManager
+  dispatcher refreshes that policy route when the uplink's DHCP gateway
+  changes and removes only the owned route when the uplink goes down.
+- nftables rules are isolated in WallVision-owned camera-forward and
+  camera-postrouting chains. Only the configured camera subnet is forwarded
+  from the camera interface to the selected uplink and masqueraded on egress;
+  established/related return traffic is allowed. Existing unrelated firewall
+  tables and rules are not flushed.
+- If IPv4 forwarding was disabled before activation, a shared default-drop
+  guard allows only the configured bridge flow and established/related
+  replies. Existing DNAT rules and a bridge can share the guard without one
+  feature deleting the other's rules. The previous sysctl value is restored
+  only when the last WallVision feature that owns it is removed.
+- Before any live mutation, the broker verifies both adapter MAC addresses,
+  route-table/rule-priority ownership, subnet overlap, DHCP pool, gateway and
+  DNS. It persists a secret-free snapshot and starts an independent 90-second
+  rollback timer before changing the host. A one-time token is required to
+  confirm; timeout, failure, explicit rollback, or power loss before
+  confirmation restores the previous adapter, NetworkManager, routing,
+  firewall, DHCP and forwarding state.
+- Confirmed configuration is stored under `/var/lib/wallvision/network` and
+  restored at boot. An explicit deactivate operation removes only the
+  resources owned by the bridge and restores the original adapter state.
+  While active or pending, both selected adapters are reserved against
+  conflicting profile edits and inbound DNAT operations.
+
+The bridge is intended for a directly attached camera LAN. It does not turn
+the Pi into an L2 Ethernet switch, does not proxy RTSP through WallVision, and
+does not bypass upstream router/firewall policy or CGNAT. Hairpin NAT is not
+provided. The uplink's Internet access and upstream routing remain controlled
+by the selected uplink network.
 
 ## Validation
 
-### Automated tests — passed
+### Automated tests — CI re-run pending
 
-Push CI [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191)
-and PR CI [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368)
-passed on code HEAD `1d4d126`. Coverage includes:
-- strict broker request validation, peer UID and stale/missing MAC rejection;
-- persistent NetworkManager keyfile creation, secure permissions, confirmation
-  and removal on rollback;
-- DHCP/static profile validation, WPA3-SAE and secret redaction;
-- profile transaction confirmation, timeout/boot rollback;
-- NAT token hash, timer dispatch, port conflict detection, state locking,
-  sysctl restoration and guard-chain behavior;
-- installer/helper validation, embedded JavaScript, Rust/API tests, native
-  pipeline, FFmpeg/DRM renderer, browser E2E, `cargo fmt --check` and Clippy.
+The earlier completed CI runs [47614837191](https://github.com/Shnyak/wallvision/actions/runs/47614837191)
+and [47614838368](https://github.com/Shnyak/wallvision/actions/runs/47614838368)
+passed on the older code HEAD `1d4d126`. A later run
+[47634269597](https://github.com/Shnyak/wallvision/actions/runs/47634269597)
+failed one regression test concerning ownership of a pre-existing
+`forward_guard` chain. The behavior was corrected in commit
+`64a567c9c69eb53de8b619270b9697453a3f9138`; CI for that corrected commit has
+not yet been reported. Package builds remain skipped by project policy.
 
-Debian package build jobs were skipped according to the project build policy.
+The automated suite covers strict broker request validation, peer UID and
+stale/missing MAC rejection; persistent NetworkManager profiles; DHCP/static
+configuration; WPA3-SAE and secret redaction; profile confirmation and
+rollback; inbound DNAT; Camera Bridge validation, DHCP, policy routing,
+masquerade, confirmation/rollback, boot restoration, adapter reservation and
+shared firewall-guard ownership; installer/helper validation; embedded
+JavaScript; Rust/API tests; native pipeline; FFmpeg/DRM renderer; browser E2E;
+formatting and Clippy.
 
 ### Hardware acceptance — not performed
 
 RegMon02 acceptance still needs multiple USB Ethernet/Wi-Fi adapters,
 independent scan/connect/reconnect, DHCP/static addressing, multiple saved
 networks and priorities, route metrics, wrong passwords, dropped browser
-sessions, timed rollback, Ethernet recovery and explicit NAT enable/disable.
-Real camera/NVR port-forward reachability and reboot restoration also remain
-to be checked.
+sessions, timed rollback and Ethernet recovery. Camera Bridge acceptance must
+verify DHCP leases on the camera port, camera-to-uplink connectivity, dynamic
+uplink gateway changes, masquerade/return traffic, confirmation timeout,
+reboot restoration, explicit deactivation and coexistence with DNAT rules.
+Real camera/NVR port-forward reachability and clean-card installation also
+remain to be checked.
 
 Development CI must not change any live Raspberry Pi or network. Hardware
 acceptance requires the user's explicit authorization.

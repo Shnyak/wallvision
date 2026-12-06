@@ -11,7 +11,7 @@ use thiserror::Error;
 
 use crate::http_api::state::{AppState, WallCommand};
 
-/// Reserved endpoint ID for the physical display power control.
+/// Reserved endpoint ID for the Matter Aggregator device.
 pub const AGGREGATOR_ENDPOINT_ID: u16 = 1;
 /// Endpoint IDs 2..=254 are reserved for configured panels.
 pub const FIRST_PANEL_ENDPOINT_ID: u16 = 2;

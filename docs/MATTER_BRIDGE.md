@@ -37,14 +37,14 @@ No dependency is approved for the production build until the feature-gated ARM64
 
 ## Implementation stages
 
-1. **Compile-time isolation:** add an opt-in Cargo feature and a minimal Matter module/binary path. Default builds must not pull Matter crates or change runtime behavior.
-2. **Linux ARM64 accessory PoC:** start one standard On/Off endpoint, generate onboarding data, advertise via real Linux mDNS, commission from an independent non-HA controller/tool, read and toggle the attribute.
-3. **Persistence:** restart WallVision and prove the fabric and operational state survive. Verify file permissions and explicit reset behavior.
-4. **Core routing:** route On/Off to a typed Core adapter, with tests for panel exclusivity, unknown endpoint IDs, unavailable panels and screen-control errors.
-5. **Multi-Admin:** add a second fabric/controller using standard commissioning handover and prove both controllers can read state and issue commands without desynchronization.
-6. **Product integration:** Web Manager enable/commission/status/revoke controls, QR/manual pairing code, endpoint selection, logs with secrets redacted, package dependencies and service lifecycle.
-7. **Compatibility and resource validation:** test representative controllers and record exact model/OS/app versions; measure idle/commissioned RAM and CPU on Raspberry Pi 3 Model B+ (1 GB). Matter failure must not block video.
-8. **Release gate:** Bookworm armhf/arm64 and Trixie arm64 package builds, no-Docker CI, installation/upgrade/rollback tests. Do not mark the feature supported until external commissioning and Pi hardware validation pass.
+1. **Compile-time isolation — implemented:** the Matter stack is behind the opt-in Cargo feature `matter`; default builds do not pull its dependencies or start the runtime.
+2. **Bridge runtime — implemented in code, hardware proof pending:** root and Aggregator endpoints, persistent panel endpoints, a separate display endpoint, Bridged Basic Information and On/Off clusters are built by the runtime. Linux mDNS uses the selected uplink interface.
+3. **Persistence — implemented in code, restart proof pending:** endpoint identities are stored in the WallVision Matter state directory; rs-matter fabric/operational state uses its persistent directory store. Both directories are owner-only.
+4. **Core routing — implemented:** On/Off writes route through the typed Core adapter to panel selection and display power. Core remains the only configuration authority.
+5. **Multi-Admin — not yet accepted:** the stack's fabric support is present, but opening a commissioning window for a second administrator and verifying concurrent controllers still need implementation and external tests.
+6. **Web Manager — initial controls implemented:** enable/disable, explicit development-credential opt-in, network-interface override, runtime status and a guarded host-restart action are exposed. QR/manual onboarding data is currently printed to the service journal; displaying it in the Web Manager and fabric reset/revoke controls remain.
+7. **Compatibility and resource validation — pending:** test independent controllers and record exact model/OS/app versions; measure idle/commissioned RAM and CPU on Raspberry Pi 3 Model B+ (1 GB). Matter failure must not block video.
+8. **Release gate — pending:** build and install Bookworm arm64 and Trixie arm64 packages with Matter, retain the legacy Bookworm armhf package without Matter, then validate on RegMon02. Do not mark the feature supported until external commissioning and Pi hardware validation pass.
 
 ## Acceptance matrix
 
@@ -73,15 +73,18 @@ No dependency is approved for the production build until the feature-gated ARM64
 
 ## Current implementation status
 
-The Core-side implementation in `src/matter_bridge.rs` provides a typed adapter for:
-- listing configured panels as endpoint descriptors;
-- reading active-panel and display-power state;
-- selecting a panel through `PanelManager`;
-- controlling display power through the existing pause/resume path;
-- producing snapshots with persistent endpoint identities through `snapshot_with_registry`.
+The optional `matter` Cargo feature pins `rs-matter = 0.5.1` and is compiled by CI. The runtime in `src/matter_runtime.rs` now builds:
+- Matter root endpoint 0 and Aggregator endpoint 1;
+- one bridged-node endpoint per configured panel, with persistent endpoint IDs and standard On/Off;
+- display endpoint 255, also with On/Off;
+- Bridged Basic Information labels and unique IDs;
+- a typed command channel from Matter handlers into the existing Core adapter;
+- a dedicated Matter thread with startup/shutdown tied to the WallVision process.
 
-Persistent endpoint assignments are implemented in `src/matter_endpoint_registry.rs`. The registry reserves endpoint 1 for the Aggregator, allocates panel endpoints in the range 2..=254, and reserves endpoint 255 for display power. Assignments survive restarts and panel reordering; removed IDs remain reserved and are not automatically reused. The registry is atomically written under a restrictive directory/file permission policy.
+The Core adapter in `src/matter_bridge.rs` reads panel/display state and routes On/Off writes through `PanelManager` and the existing display-control path. It does not expose arbitrary REST or shell commands. The endpoint registry in `src/matter_endpoint_registry.rs` reserves endpoint 1 for the Aggregator, allocates panel endpoints in 2..=254 and reserves 255 for display power. Removed endpoint IDs are not automatically reused.
 
-This is still Core groundwork, not a Matter protocol server. The branch does not yet include the `rs-matter` dependency, cluster handlers, commissioning, fabric persistence, mDNS advertising, Multi-Admin or Web Manager controls. Those remain the next implementation stages.
+Fabric state is stored under `/var/lib/wallvision/matter/fabrics`; endpoint assignments are stored beside it. Both directories are created with owner-only permissions. Linux network discovery is filtered to the configured Matter interface, or to the interface with the lowest-metric IPv4 default route. This avoids advertising Matter on an isolated camera-facing interface such as `eth0` when the home-network uplink is Wi-Fi.
 
-The adapter is a narrow Core boundary: Matter cluster handlers must call these typed methods only. They must not call arbitrary REST endpoints or shell commands.
+The Web Manager now exposes enablement, explicit development-credential opt-in, interface selection, runtime status and a host-restart action. The default remains disabled. The current runtime uses rs-matter's built-in development DAC/commissioning credentials and test VID; this is strictly for lab/test commissioners. Production ecosystem pairing is not promised until a registered VID/PID and production DAC/PAI/PAA chain are configured. The QR/manual onboarding data is currently emitted to the service journal, not yet rendered in the Web Manager.
+
+The Matter runtime has passed x86_64 feature compilation and the current repository CI path. ARM64 package builds, external-controller commissioning, fabric survival across a real Pi restart, Multi-Admin handover, resource measurements and RegMon02 hardware tests remain open.

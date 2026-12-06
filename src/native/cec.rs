@@ -132,6 +132,8 @@ pub fn watch(card: u32, connector: u32, name: &str) -> Result<Arc<Tv>, String> {
         asked: None,
         questioned: None,
         refused: false,
+        #[cfg(test)]
+        transmit_result: None,
     };
     if let Ok(dup) = bus.adapter.try_clone() {
         CLAIMED.lock().unwrap().push(dup);
@@ -253,6 +255,8 @@ struct Bus {
     questioned: Option<Instant>,
     /// Whether the kernel has refused a message, which is said once.
     refused: bool,
+    #[cfg(test)]
+    transmit_result: Option<bool>,
 }
 
 /// How often a sleeping television may be asked whether it has woken, which
@@ -593,6 +597,10 @@ impl Bus {
     /// next change. A message the kernel refuses is, once, since it means the
     /// wall cannot say anything at all.
     fn send(&mut self, to: u8, body: &[u8]) -> bool {
+        #[cfg(test)]
+        if let Some(result) = self.transmit_result {
+            return result;
+        }
         // From the adapter's own logical address, which the kernel wants
         // written in rather than filling it in: a message that names another
         // is refused. Read each time, since it is claimed again whenever
@@ -670,6 +678,7 @@ mod tests {
             asked: None,
             questioned: None,
             refused: false,
+            transmit_result: Some(true),
         }
     }
 

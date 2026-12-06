@@ -203,7 +203,6 @@ pub async fn close_commissioning_window(
     }
 }
 
-
 #[cfg(all(test, feature = "matter"))]
 mod tests {
     use super::render_commissioning_qr;

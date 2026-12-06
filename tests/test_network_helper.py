@@ -66,6 +66,74 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(result["uplink_adapter"]["interface"], "wlan1")
         self.assertEqual(run.call_count, 4)
 
+    def test_camera_bridge_apply_persists_token_digest_and_starts_rollback_before_mutation(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        preflight = {"validated": True, "configuration": config}
+        events = []
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "STATE_DIR", Path(temporary)), \
+             patch.object(helper, "validate_camera_bridge", return_value=preflight), \
+             patch.object(helper, "camera_bridge_snapshot", return_value=(False, ["192.168.50.2/24"])), \
+             patch.object(helper, "current_ip_forward", return_value="0"), \
+             patch.object(helper, "start_camera_bridge_rollback_timer", side_effect=lambda _id: events.append("timer")), \
+             patch.object(helper, "device_snapshot", side_effect=[
+                 {"kind": "ethernet", "mac": "02:00:00:00:00:01"},
+                 {"kind": "wifi", "mac": "02:00:00:00:00:02"},
+             ]), \
+             patch.object(helper, "ensure_nft_chains", side_effect=lambda: events.append("nft-base")), \
+             patch.object(helper, "run_exec", side_effect=lambda command, **_kw: events.append(command)), \
+             patch.object(helper, "set_ip_forward", side_effect=lambda value: events.append("forward-" + value)):
+            result = helper.apply_camera_bridge({
+                "op": "apply_camera_bridge", "camera_interface": "eth0",
+                "camera_mac": "02:00:00:00:00:01", "uplink_interface": "wlan1",
+                "uplink_mac": "02:00:00:00:00:02", "uplink_gateway": "192.0.2.1",
+                "uplink_dns": ["192.0.2.53"],
+            })
+            state_path = helper.transaction_path(result["transaction_id"])
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["status"], "pending")
+            self.assertEqual(state["kind"], "camera_bridge")
+            self.assertNotIn("token", state)
+            self.assertEqual(state["token_sha256"], hashlib.sha256(result["token"].encode("ascii")).hexdigest())
+            self.assertEqual(events[0], "timer")
+            self.assertLess(events.index("nft-base"), len(events))
+            self.assertTrue(result["pending_confirmation"])
+            self.assertEqual(result["rollback_seconds"], 90)
+
+    def test_camera_bridge_rollback_restores_only_owned_address_and_original_link_state(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(helper, "STATE_DIR", Path(temporary)):
+                transaction_id = "d" * 32
+                state = helper.camera_bridge.build_transaction_state(
+                    config, transaction_id, "e" * 64, False,
+                    ["192.168.50.2/24"], "0",
+                )
+                state["status"] = "pending"
+                helper.atomic_json(helper.transaction_path(transaction_id), state)
+                commands = []
+                with patch.object(helper.camera_bridge, "rollback_plan", return_value=[["nft", "delete", "owned-chain"]]), \
+                     patch.object(helper, "run_exec", side_effect=lambda command, **_kw: commands.append(command)), \
+                     patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \
+                     patch.object(helper, "set_ip_forward") as set_forward, \
+                     patch.object(helper, "stop_camera_bridge_rollback_timer"):
+                    result = helper.rollback_camera_bridge_transaction(transaction_id)
+                self.assertTrue(result["rolled_back"])
+                self.assertIn([helper.IP, "addr", "del", "192.168.50.1/24", "dev", "eth0"], commands)
+                self.assertIn([helper.IP, "addr", "replace", "192.168.50.2/24", "dev", "eth0"], commands)
+                self.assertIn([helper.IP, "link", "set", "dev", "eth0", "down"], commands)
+                self.assertFalse(any("flush" in command or "wlan0" in command for command in commands))
+                set_forward.assert_called_once_with("0")
+                self.assertFalse(helper.transaction_path(transaction_id).exists())
+
     def test_camera_bridge_preflight_rejects_stale_mac_before_route_queries(self):
         with patch.object(helper, "device_snapshot", side_effect=[
             {"kind": "ethernet", "mac": "02:00:00:00:00:01"},

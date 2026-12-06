@@ -41,7 +41,7 @@ No dependency is approved for the production build until the feature-gated ARM64
 2. **Bridge runtime — implemented in code, hardware proof pending:** root and Aggregator endpoints, persistent panel endpoints, a separate display endpoint, Bridged Basic Information and On/Off clusters are built by the runtime. Linux mDNS uses the selected uplink interface.
 3. **Persistence — implemented in code, restart proof pending:** endpoint identities are stored in the WallVision Matter state directory; rs-matter fabric/operational state uses its persistent directory store. Both directories are owner-only.
 4. **Core routing — implemented:** On/Off writes route through the typed Core adapter to panel selection and display power. Core remains the only configuration authority.
-5. **Multi-Admin — not yet accepted:** the stack's fabric support is present, but opening a commissioning window for a second administrator and verifying concurrent controllers still need implementation and external tests.
+5. **Multi-Admin — implemented in code, interoperability pending:** Enhanced Commissioning opens a second-administrator window through the persistent local administrator CASE session; Fabric inventory/removal, commissioning revoke and explicit reset/recommission are exposed through authenticated Web Manager APIs. Unit/CI coverage verifies local-Fabric protection and safe local-admin bootstrap. External commissioning with two independent controllers, concurrent CASE sessions and restart recovery remains an acceptance gate.
 6. **Web Manager — commissioning controls implemented in code:** enable/disable, explicit development-credential opt-in, network-interface override, runtime status, guarded host-restart action, authenticated commissioning-window open/close, manual code, QR payload and a locally generated SVG QR image. The QR image is generated on the WallVision host; no third-party QR service is used. Fabric reset/revoke controls remain pending.
 7. **Compatibility and resource validation — pending:** test independent controllers and record exact model/OS/app versions; measure idle/commissioned RAM and CPU on Raspberry Pi 3 Model B+ (1 GB). Matter failure must not block video.
 8. **Release gate — pending:** build and install Bookworm arm64 and Trixie arm64 packages with Matter, retain the legacy Bookworm armhf package without Matter, then validate on RegMon02. Do not mark the feature supported until external commissioning and Pi hardware validation pass.
@@ -101,3 +101,12 @@ The controller uses CSA example-device attestation roots and development VID/PID
 MAX_FABRICS is 5: WallVision's local administrator consumes one slot, leaving at most four additional administrator Fabrics. Do not promise unlimited Multi-Admin.
 
 **Validation status:** the dependency and Matter-enabled compile path have passed CI. The integrated controller/API/UI change is awaiting its own full CI run and must still pass external-controller commissioning, restart persistence, revoke/removal and reset tests on a real Raspberry Pi before being considered complete.
+
+
+## Multi-Admin implementation notes
+
+The local administrator controller store has one reserved WallVision Fabric identity (Fabric ID 1). Startup now selects that exact Fabric by identity rather than relying on the first entry returned by the controller store; if the persistent store contains no WallVision administrator Fabric, startup fails closed instead of silently adopting another Fabric. External administrator Fabrics are represented in the bridge device Fabric table and are not treated as the local controller's own identity.
+
+Fabric removal resolves the requested Fabric index against the live device table, rejects stale/missing indices and protects the local administrator Fabric before issuing the removal command. Automated tests cover store-order independence, missing local administrator state, missing Fabric indices, local-Fabric protection and removal of a non-local Fabric.
+
+These checks improve local state integrity but do not prove external Multi-Admin interoperability. Required remaining acceptance includes at least two independent Matter controllers, concurrent CASE sessions, process/device restart with multiple fabrics, revoke/removal under controller unavailability, and reset/recommission recovery after partial failure.

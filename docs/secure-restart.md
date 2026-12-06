@@ -14,10 +14,10 @@ The API deliberately separates public local operation from protected
 configuration:
 
 - The static Manager shell, authentication status/login/logout, read-only
-  inventory/status, discovery, and live playback/display controls are available
-  without a master-password session. Camera RTSP credentials are masked in
-  camera API responses. Treat these endpoints and their metadata as visible to
-  clients on the trusted LAN.
+  inventory/status, bounded redacted application logs, discovery, and live
+  playback/display controls are available without a master-password session.
+  Camera RTSP credentials are masked in camera API responses. Treat these
+  endpoints and their metadata as visible to clients on the trusted LAN.
 - Configuration and system mutations require either a valid Web Manager
   session or the installation Bearer token. This includes camera and panel
   CRUD/reordering, display settings, Matter administration, NetworkManager

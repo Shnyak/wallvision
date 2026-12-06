@@ -229,12 +229,10 @@ def rollback_plan(config):
         ipaddress.ip_network(config["camera_cidr"]).prefixlen
     )
     return [
-        ["/usr/sbin/nft", "delete", "rule", "ip", "wallvision", "camera_postrouting",
-         "comment", "wallvision:camera-bridge:masquerade"],
-        ["/usr/sbin/nft", "delete", "rule", "ip", "wallvision", "camera_forward",
-         "comment", "wallvision:camera-bridge:return"],
-        ["/usr/sbin/nft", "delete", "rule", "ip", "wallvision", "camera_forward",
-         "comment", "wallvision:camera-bridge:forward"],
+        # These chains are dedicated to this feature, so flushing them cannot
+        # remove rules owned by NetworkManager, the user, or NAT port mapping.
+        ["/usr/sbin/nft", "flush", "chain", "ip", "wallvision", "camera_postrouting"],
+        ["/usr/sbin/nft", "flush", "chain", "ip", "wallvision", "camera_forward"],
         ["/usr/sbin/nft", "delete", "chain", "ip", "wallvision", "camera_postrouting"],
         ["/usr/sbin/nft", "delete", "chain", "ip", "wallvision", "camera_forward"],
         ["/usr/sbin/ip", "-4", "rule", "del", "priority", str(config["rule_priority"]),

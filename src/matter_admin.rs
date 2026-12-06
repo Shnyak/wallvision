@@ -37,6 +37,18 @@ fn select_local_admin_fabric(fabric_ids: impl IntoIterator<Item = u64>) -> anyho
         })
 }
 
+fn is_live_local_admin_node(
+    candidate_node_id: u64,
+    local_fabric_id: u64,
+    device_fabrics: impl IntoIterator<Item = (u64, u64)>,
+) -> bool {
+    device_fabrics
+        .into_iter()
+        .any(|(fabric_id, node_id)| {
+            fabric_id == local_fabric_id && node_id == candidate_node_id
+        })
+}
+
 fn removable_fabric_id(target_fabric_id: Option<u64>, local_fabric_id: u64) -> Result<u64, String> {
     match target_fabric_id {
         None => Err("the requested Matter Fabric index does not exist on this device".into()),
@@ -128,9 +140,13 @@ impl MatterAdminRuntime {
             for candidate in nodes.iter().filter(|n| n.fabric_id == local_fabric_id) {
                 if let Ok(device_fabrics) = controller.node(candidate.node_id).list_fabrics().await
                 {
-                    if device_fabrics.iter().any(|fabric| {
-                        fabric.fabric_id == local_fabric_id && fabric.node_id == candidate.node_id
-                    }) {
+                    if is_live_local_admin_node(
+                        candidate.node_id,
+                        local_fabric_id,
+                        device_fabrics
+                            .iter()
+                            .map(|fabric| (fabric.fabric_id, fabric.node_id)),
+                    ) {
                         matching_node_id = Some(candidate.node_id);
                         break;
                     }
@@ -308,8 +324,8 @@ impl MatterAdminRuntime {
 #[cfg(test)]
 mod tests {
     use super::{
-        may_bootstrap_local_admin, removable_fabric_id, select_local_admin_fabric,
-        LOCAL_ADMIN_FABRIC_ID,
+        is_live_local_admin_node, may_bootstrap_local_admin, removable_fabric_id,
+        select_local_admin_fabric, LOCAL_ADMIN_FABRIC_ID,
     };
 
     #[test]
@@ -330,6 +346,33 @@ mod tests {
     #[test]
     fn refuses_a_controller_store_without_the_wallvision_fabric() {
         assert!(select_local_admin_fabric([42, 77]).is_err());
+    }
+
+    #[test]
+    fn live_local_node_requires_matching_fabric_and_node_ids() {
+        assert!(is_live_local_admin_node(
+            7,
+            LOCAL_ADMIN_FABRIC_ID,
+            [(LOCAL_ADMIN_FABRIC_ID, 7), (42, 9)],
+        ));
+    }
+
+    #[test]
+    fn stale_node_record_does_not_match_device_fabric_table() {
+        assert!(!is_live_local_admin_node(
+            7,
+            LOCAL_ADMIN_FABRIC_ID,
+            [(LOCAL_ADMIN_FABRIC_ID, 8)],
+        ));
+    }
+
+    #[test]
+    fn foreign_fabric_does_not_validate_local_admin_node() {
+        assert!(!is_live_local_admin_node(
+            7,
+            LOCAL_ADMIN_FABRIC_ID,
+            [(42, 7)],
+        ));
     }
 
     #[test]

@@ -309,13 +309,15 @@
             <section id="matter-pairing-data" class="wide" hidden aria-live="polite">
               <p><strong>Ручной код Matter</strong></p>
               <code id="matter-manual-code"></code>
-              <p><strong>QR payload Matter</strong></p>
+              <p><strong>QR-код для сопряжения Matter</strong></p>
+              <img id="matter-qr-image" class="matter-qr-image" alt="QR-код Matter для сопряжения" hidden>
+              <p><strong>Текст QR payload</strong></p>
               <code id="matter-qr-payload"></code>
-              <p class="muted">QR payload — текст для кодирования в QR. Не публикуйте его: он даёт возможность начать сопряжение в течение открытого окна.</p>
+              <p class="muted">Не публикуйте QR-код, ручной код или payload: они позволяют начать сопряжение, пока окно открыто.</p>
             </section>
             <p id="matter-pairing-message" class="muted wide" role="status"></p>
             <p class="muted wide">Тестовые сертификаты не предназначены для публичного сопряжения с коммерческими экосистемами: для production потребуется собственная цепочка аттестации VID/PID и DAC/PAI/PAA. По умолчанию Matter выключен.</p>
-            <p class="muted wide">Запуск сетевого Matter runtime реализован, но окно сопряжения и выдача QR/ручного кода пока не подключены. Добавление контроллера через Web Manager и Multi-Admin остаются следующими этапами.</p>
+            <p class="muted wide">QR-код формируется локально на Raspberry Pi и показывается только после авторизованного открытия окна сопряжения. Поддержка Multi-Admin и управление fabric остаются следующими этапами.</p>
             <div class="button-row wide">
               <button id="matter-save" type="button">Сохранить настройки</button>
               <button id="matter-restart" type="button" class="secondary" hidden>Перезапустить Raspberry Pi</button>

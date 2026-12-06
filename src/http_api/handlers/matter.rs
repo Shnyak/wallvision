@@ -43,21 +43,25 @@ pub async fn update_settings(
     settings.validate()?;
     let _guard = state.config_update_lock.lock().await;
     let mut candidate = state.config.read().await.clone();
-    candidate.matter = settings.clone();
-    candidate.validate()?;
-    state.persist_config(&candidate)?;
-    state.publish_config(candidate).await;
+    let changed = candidate.matter != settings;
+    if changed {
+        candidate.matter = settings.clone();
+        candidate.validate()?;
+        state.persist_config(&candidate)?;
+        state.publish_config(candidate).await;
 
-    let runtime = if cfg!(feature = "matter") {
-        "restart_required"
-    } else {
-        "unavailable"
-    };
-    *state.matter_status.write().await = runtime.to_string();
+        let runtime = if cfg!(feature = "matter") {
+            "restart_required"
+        } else {
+            "unavailable"
+        };
+        *state.matter_status.write().await = runtime.to_string();
+    }
 
+    let restart_required = state.matter_status.read().await.as_str() == "restart_required";
     Ok(Json(MatterSettingsUpdateResponse {
         settings,
-        restart_required: true,
+        restart_required,
     }))
 }
 

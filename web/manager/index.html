@@ -216,6 +216,29 @@
           <div id="network-forwarding-list" class="list"><p class="muted">Правил нет.</p></div>
         </section>
 
+        <section class="panel" id="camera-bridge">
+          <h2>Камера как отдельная сеть (Camera Bridge)</h2>
+          <p class="muted">Предварительная проверка конфигурации без изменения сети. Камера подключается к Ethernet-порту Raspberry Pi, выбранный uplink обеспечивает выход в основную сеть. Интерфейсы и MAC-адреса задаются явно; встроенный Wi-Fi не выбирается автоматически. Активация пока отключена.</p>
+          <form id="camera-bridge-form" class="form-grid">
+            <label>Интерфейс камеры (Ethernet)<select id="bridge-camera-interface" required><option value="">Выберите Ethernet</option></select></label>
+            <label>MAC камеры-интерфейса<input id="bridge-camera-mac" readonly required></label>
+            <label>Восходящий интерфейс<select id="bridge-uplink-interface" required><option value="">Выберите uplink</option></select></label>
+            <label>MAC восходящего интерфейса<input id="bridge-uplink-mac" readonly required></label>
+            <label>Шлюз uplink<input id="bridge-uplink-gateway" required placeholder="Например, 192.168.1.1"></label>
+            <label>DNS uplink<input id="bridge-uplink-dns" placeholder="1.1.1.1, 8.8.8.8"></label>
+            <label>Подсеть камеры<input id="bridge-camera-cidr" value="192.168.50.0/24" required></label>
+            <label>Адрес Raspberry Pi<input id="bridge-camera-address" value="192.168.50.1" required></label>
+            <label>DHCP: начало пула<input id="bridge-pool-start" value="192.168.50.100" required></label>
+            <label>DHCP: конец пула<input id="bridge-pool-end" value="192.168.50.150" required></label>
+            <label>Срок DHCP-аренды<input id="bridge-lease" value="7d" required></label>
+            <label>Приоритет policy rule<input id="bridge-rule-priority" type="number" min="1" max="32765" value="10000" required></label>
+            <label>Таблица маршрутизации<input id="bridge-table" type="number" min="1" max="4294967295" value="200" required></label>
+            <div class="actions wide"><button id="bridge-validate" type="submit">Проверить конфигурацию</button></div>
+            <p id="bridge-result" class="muted wide" role="status">Проверка доступна только для чтения. Она не включает DHCP, NAT и маршрутизацию.</p>
+            <pre id="bridge-details" class="update-log wide" hidden></pre>
+          </form>
+        </section>
+
         <form id="network-config-form" class="panel form-grid" hidden>
           <div class="wide"><h2>Параметры подключения</h2><p class="muted">Изменения применяются как временная транзакция. Если новое соединение не подтвердить, прежний профиль будет восстановлен автоматически.</p></div>
           <label>Адаптер<input id="network-config-interface" readonly required></label>

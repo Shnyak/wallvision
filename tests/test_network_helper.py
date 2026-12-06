@@ -280,6 +280,34 @@ class NetworkBrokerTests(unittest.TestCase):
                     helper.refresh_camera_uplink("wlan1", "up")
                 run.assert_called_once()
 
+    def test_camera_bridge_refuses_to_adopt_foreign_forward_guard(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "active.json"), \
+             patch.object(helper, "validate_camera_bridge", return_value={"configuration": config}), \
+             patch.object(helper, "pending_network_profile_interfaces", return_value=set()), \
+             patch.object(helper, "camera_bridge_snapshot", return_value=(False, [])), \
+             patch.object(helper, "device_snapshot", return_value={
+                 "mac": config["camera_mac"], "managed": False, "connection_uuid": ""
+             }), patch.object(helper, "current_ip_forward", return_value="1"), \
+             patch.object(helper, "read_forwarding_state", return_value={
+                 "ip_forward_original": None, "ip_forward_changed": False,
+                 "guard_created": False, "guard_active": False, "rules": [],
+             }), patch.object(helper, "nft_chain_exists",
+                              side_effect=lambda name: name == "forward_guard"), \
+             patch.object(helper, "start_camera_bridge_rollback_timer") as timer:
+            with self.assertRaisesRegex(helper.BrokerError, "not owned by WallVision"):
+                helper.apply_camera_bridge({
+                    "op": "apply_camera_bridge", **{
+                        key: value for key, value in config.items()
+                    },
+                })
+            timer.assert_not_called()
+
     def test_camera_bridge_apply_persists_token_digest_and_starts_rollback_before_mutation(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",

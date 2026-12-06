@@ -13,7 +13,6 @@ use crate::http_api::state::AppState;
 pub struct MatterSettingsUpdateResponse {
     pub settings: MatterSettings,
     pub restart_required: bool,
-    pub restart_available: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -24,6 +23,7 @@ pub struct MatterStatusResponse {
     pub network_interface: Option<String>,
     pub runtime: String,
     pub restart_required: bool,
+    pub restart_available: bool,
 }
 
 pub async fn get_settings(State(state): State<AppState>) -> Json<MatterSettings> {

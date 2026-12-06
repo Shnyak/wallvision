@@ -737,10 +737,17 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertIn("ReadWritePaths=/var/lib/wallvision/network", unit)
         self.assertIn("CAP_NET_ADMIN", unit)
         self.assertNotIn("dnsmasq.service", unit)
+        self.assertIn("\n[Service]\n", unit)
+        self.assertTrue(unit.endswith("\n"))
+        self.assertEqual(unit.count("\n"), len(unit.splitlines()))
         with self.assertRaises(planner.BridgeConfigError):
             planner.render_dnsmasq_systemd_unit("/etc/dnsmasq.conf")
         with self.assertRaises(planner.BridgeConfigError):
             planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/../dnsmasq.conf")
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/bad\nExecStart=/bin/sh")
+        with self.assertRaises(planner.BridgeConfigError):
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/bad\x00.conf")
 
     def test_policy_routing_and_masquerade_are_scoped_to_camera_subnet(self):
         planner = self.load_planner()

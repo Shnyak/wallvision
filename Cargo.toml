@@ -42,11 +42,17 @@ rustix = { version = "1", features = ["event"], optional = true }
 libc = "0.2"
 openssl = "0.10"
 fontdue = { version = "0.9.4", default-features = false, features = ["std"], optional = true }
+rs-matter = { version = "=0.5.1", optional = true, features = ["groups"] }
+rand = { version = "0.10", optional = true }
+static_cell = { version = "2", optional = true }
+futures-lite = { version = "2", optional = true }
+env_logger = { version = "0.11", optional = true }
 
 [features]
 default = []
 hw = ["dep:drm", "native-pipeline"]
 native-pipeline = ["dep:drm", "dep:yaml-rust2", "dep:rustix", "dep:fontdue"]
+matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger"]
 
 [dependencies.drm]
 version = "0.15"

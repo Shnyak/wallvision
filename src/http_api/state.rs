@@ -68,6 +68,8 @@ pub struct AppState {
     pub command_tx: mpsc::Sender<WallCommand>,
     pub uptime_started: DateTime<Utc>,
     pub config_path: Arc<String>,
+    /// Current Matter Bridge runtime state, surfaced to the Web Manager.
+    pub matter_status: Arc<RwLock<String>>,
     /// Last validated configuration and the serialization lock for API writes.
     pub config: Arc<RwLock<Config>>,
     pub config_update_lock: Arc<Mutex<()>>,
@@ -238,6 +240,7 @@ impl AppState {
             command_tx: tx,
             uptime_started: Utc::now(),
             config_path: Arc::new(config_path.to_string()),
+            matter_status,
             config: Arc::new(RwLock::new(cfg.clone())),
             config_update_lock: Arc::new(Mutex::new(())),
             manager,

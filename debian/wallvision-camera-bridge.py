@@ -54,6 +54,11 @@ def validate_bridge_request(request):
     uplink_if = _interface(request["uplink_interface"], "uplink interface")
     if camera_if == uplink_if:
         raise BridgeConfigError("camera and uplink interfaces must differ")
+    # wlan0 is the Raspberry Pi's built-in Wi-Fi and may carry the Manager
+    # session/uplink. The camera bridge must never reconfigure it, even when
+    # a caller explicitly submits its name; use a separately selected adapter.
+    if uplink_if == "wlan0":
+        raise BridgeConfigError("built-in wlan0 is protected; select a separate uplink adapter")
     camera_mac = _mac(request["camera_mac"], "camera interface MAC")
     uplink_mac = _mac(request["uplink_mac"], "uplink interface MAC")
 

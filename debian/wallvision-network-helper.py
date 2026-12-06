@@ -799,23 +799,29 @@ def add_nft_prerouting_rule(rule):
     ], timeout=10)
 
 
-def add_nft_forward_rule(rule, guard_forwarding=False):
-    tag = forwarding_comment(rule["id"])
-    match = [
+def nft_forward_match(rule):
+    return [
         "iifname", rule["ingress_interface"], "oifname", rule["egress_interface"],
         "ip", "saddr", rule["source_cidr"], "ip", "daddr", rule["destination_ip"],
         rule["protocol"], "dport", str(rule["destination_port"]),
         "ct", "status", "dnat", "accept",
     ]
+
+
+def add_nft_guard_rule(rule):
     run_exec([
-        NFT, "add", "rule", "ip", "wallvision", "forward", *match,
-        "comment", tag,
+        NFT, "add", "rule", "ip", "wallvision", "forward_guard",
+        *nft_forward_match(rule), "comment", forwarding_comment(rule["id"]) + ":guard",
+    ], timeout=10)
+
+
+def add_nft_forward_rule(rule, guard_forwarding=False):
+    run_exec([
+        NFT, "add", "rule", "ip", "wallvision", "forward",
+        *nft_forward_match(rule), "comment", forwarding_comment(rule["id"]),
     ], timeout=10)
     if guard_forwarding:
-        run_exec([
-            NFT, "add", "rule", "ip", "wallvision", "forward_guard", *match,
-            "comment", tag + ":guard",
-        ], timeout=10)
+        add_nft_guard_rule(rule)
 
 
 def add_nft_rules(rule, guard_forwarding=False):
@@ -1063,7 +1069,7 @@ def restore_forwarding():
         if not nft_rule_handle("forward", tag):
             add_nft_forward_rule(rule, guard_forwarding)
         if guard_forwarding and not nft_rule_handle("forward_guard", tag + ":guard"):
-            add_nft_forward_rule(rule, True)
+            add_nft_guard_rule(rule)
         restored += 1
     return {"restored": restored, "rolled_back": rolled_back}
 
@@ -1096,6 +1102,11 @@ def remove_all_forwarding():
     for rule in list(state["rules"]):
         delete_forwarding({"op": "delete_forwarding", "rule_id": rule["id"]})
         removed += 1
+    if not state["rules"]:
+        if FORWARDING_STATE_PATH.exists():
+            cleanup_empty_forwarding_state(state)
+        else:
+            remove_forwarding_guard()
     return {"removed": removed}
 
 

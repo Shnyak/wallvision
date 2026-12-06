@@ -88,7 +88,6 @@ impl MatterAdminRuntime {
             .context("starting persistent Matter administrator controller")?;
 
         let mut controller_fabrics = controller.fabrics().await?;
-        let nodes = controller.nodes().await?;
         let device_has_fabrics = control
             .has_fabrics()
             .await
@@ -151,7 +150,9 @@ impl MatterAdminRuntime {
             return Err(anyhow!("WallVision has device-side Fabric entries that are not managed by the persistent local administrator; refusing to replace them."));
         }
         let node = if device_has_fabrics {
-            existing_local_node.expect("guard above requires the local admin node")
+            existing_local_node.ok_or_else(|| {
+                anyhow!("WallVision has device-side Fabric entries but no verified local administrator node")
+            })?
         } else {
             if let Some(stale_node) = existing_local_node {
                 controller.forget_node(stale_node.node_id).await.context(

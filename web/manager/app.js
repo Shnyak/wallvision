@@ -1136,6 +1136,18 @@
   });
   $("screen-on").addEventListener("click", async function () { try { await api("/api/resume", { method: "POST" }); await loadStatus(); toast("Экран включён."); } catch (e) { toast(e.message, true); } });
   $("screen-off").addEventListener("click", async function () { try { await api("/api/pause", { method: "POST" }); await loadStatus(); toast("Экран выключен."); } catch (e) { toast(e.message, true); } });
+  $("tv-show").addEventListener("click", async function () {
+    this.disabled = true;
+    try { await api("/api/tv/show", { method: "POST" }); toast("Запрос HDMI-CEC на выбор WallVision отправлен."); }
+    catch (e) { toast(e.message, true); }
+    finally { this.disabled = false; }
+  });
+  $("tv-return").addEventListener("click", async function () {
+    this.disabled = true;
+    try { await api("/api/tv/return", { method: "POST" }); toast("Запрос HDMI-CEC на освобождение входа отправлен."); }
+    catch (e) { toast(e.message, true); }
+    finally { this.disabled = false; }
+  });
   $("settings-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var patch = {

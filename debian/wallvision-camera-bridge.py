@@ -158,9 +158,9 @@ def render_dnsmasq_config(config, lease_file="/var/lib/wallvision/network/camera
 def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-dhcp.conf"):
     """Return a dedicated foreground dnsmasq unit, not the host-wide service.
 
-    The broker installs/enables this unit only while a confirmed bridge
-    transaction is active. The dedicated config uses port=0 and binds DHCP
-    exclusively to the camera-facing interface.
+    The broker starts this static unit only while a Camera Bridge transaction
+    is active. It is deliberately not enabled at boot: the boot-restore job
+    starts it only after restoring a confirmed bridge.
     """
     if (
         not isinstance(config_path, str)
@@ -187,9 +187,6 @@ def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-
         "ReadWritePaths=/var/lib/wallvision/network",
         "CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW",
         "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW",
-        "",
-        "[Install]",
-        "WantedBy=multi-user.target",
         "",
     ])
 

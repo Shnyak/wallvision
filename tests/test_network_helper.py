@@ -603,6 +603,31 @@ class NetworkBrokerTests(unittest.TestCase):
         commands = [call.args[0] for call in run.call_args_list]
         self.assertIn([helper.SYSTEMCTL, "start", helper.CAMERA_DHCP_UNIT], commands)
         self.assertFalse(any(command[1:2] == ["enable"] for command in commands))
+    def test_camera_dhcp_service_stops_without_disabling_a_static_unit(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path = Path(temporary) / "camera-dhcp.conf"
+            unit_path = Path(temporary) / "wallvision-camera-dhcp.service"
+            with (
+                patch.object(helper, "CAMERA_DHCP_CONFIG_PATH", config_path),
+                patch.object(helper, "CAMERA_DHCP_UNIT_PATH", unit_path),
+            ):
+                config_text, unit_text = helper.camera_dhcp_file_contents(config)
+                config_path.write_text(config_text, encoding="utf-8")
+                unit_path.write_text(unit_text, encoding="utf-8")
+                with patch.object(helper, "run_exec") as run:
+                    result = helper.stop_camera_dhcp_service(config)
+        self.assertFalse(result["camera_dhcp_active"])
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn([helper.SYSTEMCTL, "stop", helper.CAMERA_DHCP_UNIT], commands)
+        self.assertFalse(any(command[1:2] in (["disable"], ["enable"]) for command in commands))
+        self.assertFalse(config_path.exists())
+        self.assertFalse(unit_path.exists())
+
     def test_camera_bridge_status_exposes_only_confirmed_configuration(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
@@ -1024,6 +1049,8 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertIn("CAP_NET_ADMIN", unit)
         self.assertIn("CAP_NET_RAW", unit)
         self.assertNotIn("dnsmasq.service", unit)
+        self.assertNotIn("[Install]", unit)
+        self.assertNotIn("WantedBy=", unit)
         self.assertIn("\n[Service]\n", unit)
         self.assertTrue(unit.endswith("\n"))
         self.assertEqual(unit.count("\n"), len(unit.splitlines()))

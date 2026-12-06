@@ -568,7 +568,7 @@ pub struct NetworkTransactionRequest {
     pub token: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CameraBridgePreflightRequest {
     pub camera_interface: String,

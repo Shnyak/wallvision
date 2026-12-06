@@ -337,9 +337,9 @@ def camera_nm_unmanaged_contents(config):
     """Match only the selected camera adapter by its verified hardware address."""
     config = camera_bridge.validate_bridge_request(config)
     return (
-        "[device-wallvision-camera-bridge]\\n"
-        "match-device=mac:" + config["camera_mac"] + "\\n"
-        "managed=0\\n"
+        "[device-wallvision-camera-bridge]\n"
+        "match-device=mac:" + config["camera_mac"] + "\n"
+        "managed=0\n"
     )
 
 

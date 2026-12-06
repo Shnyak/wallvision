@@ -117,8 +117,36 @@ impl MatterAdminRuntime {
         }
         let local_fabric_id =
             select_local_admin_fabric(controller_fabrics.iter().map(|fabric| fabric.fabric_id))?;
+
+        // A reset/recommission can leave an obsolete controller node record if
+        // cleanup was interrupted. Do not select the first node for this
+        // Fabric: verify that its operational node ID is still present in the
+        // bridge's live Fabric table. This also makes startup recoverable after
+        // a successful recommission followed by a failed stale-record cleanup.
         let nodes = controller.nodes().await?;
-        let existing_local_node = nodes.into_iter().find(|n| n.fabric_id == local_fabric_id);
+        let existing_node_id = if device_has_fabrics {
+            let mut matching_node_id = None;
+            for candidate in nodes.iter().filter(|n| n.fabric_id == local_fabric_id) {
+                if let Ok(device_fabrics) = controller.node(candidate.node_id).list_fabrics().await {
+                    if device_fabrics.iter().any(|fabric| {
+                        fabric.fabric_id == local_fabric_id
+                            && fabric.node_id == candidate.node_id
+                    }) {
+                        matching_node_id = Some(candidate.node_id);
+                        break;
+                    }
+                }
+            }
+            matching_node_id
+        } else {
+            nodes
+                .iter()
+                .find(|n| n.fabric_id == local_fabric_id)
+                .map(|n| n.node_id)
+        };
+        let existing_local_node = nodes
+            .into_iter()
+            .find(|node| Some(node.node_id) == existing_node_id);
         if !may_bootstrap_local_admin(device_has_fabrics, existing_local_node.is_some()) {
             return Err(anyhow!("WallVision has device-side Fabric entries that are not managed by the persistent local administrator; refusing to replace them."));
         }

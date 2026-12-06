@@ -1907,9 +1907,15 @@ def apply_camera_bridge(request):
         raise BrokerError("cannot snapshot IPv4 forwarding state") from error
     if nft_chain_exists("camera_forward") or nft_chain_exists("camera_postrouting"):
         raise BrokerError("camera bridge firewall chains are already present")
+    # A pre-existing guard can be shared only when the persisted DNAT
+    # state proves that WallVision owns it. Never adopt an unrelated chain
+    # merely because it uses the same table/name.
+    forwarding_state = read_forwarding_state()
+    original_guard_present = nft_chain_exists("forward_guard")
+    if original_guard_present and not forwarding_state.get("guard_active", False):
+        raise BrokerError("pre-existing forwarding guard is not owned by WallVision")
     transaction_id = uuid.uuid4().hex
     token = secrets.token_urlsafe(32)
-    original_guard_present = nft_chain_exists("forward_guard")
     state = camera_bridge.build_transaction_state(
         config, transaction_id, hashlib.sha256(token.encode("ascii")).hexdigest(),
         camera_up, original_addresses, original_ip_forward, original_guard_present,

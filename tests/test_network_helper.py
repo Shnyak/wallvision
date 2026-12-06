@@ -361,6 +361,8 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertTrue(result["deleted"])
             self.assertEqual(sysctl.read_text(encoding="ascii"), "0\n")
             self.assertFalse(state_path.exists())
+            self.assertTrue(any(call.args[0][:6] == [helper.NFT, "delete", "chain", "ip", "wallvision", "forward_guard"]
+                                for call in run.call_args_list))
             self.assertFalse(any("flush" in call.args[0] for call in run.call_args_list))
 
     def test_nat_rollback_timer_cli_dispatches_rule_id(self):
@@ -441,6 +443,8 @@ class NetworkBrokerTests(unittest.TestCase):
                 commands.append(list(command))
                 if command[1:4] == ["-4", "route", "get"]:
                     return "192.168.1.50 dev eth1 src 192.168.1.2"
+                if command[:6] == [helper.NFT, "list", "chain", "ip", "wallvision", "forward_guard"]:
+                    return "chain forward_guard { type filter hook forward priority -1; policy drop; }"
                 return ""
             with patch.object(helper, "IP_FORWARD_PATH", sysctl), \
                  patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
@@ -464,6 +468,74 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertNotIn(result["confirmation_token"], state_path.read_text(encoding="utf-8"))
             self.assertFalse(any("flush" in command for command in commands))
             self.assertTrue(any(command[:4] == [helper.NFT, "add", "rule", "ip"] for command in commands))
+            self.assertTrue(any(command[:6] == [helper.NFT, "add", "chain", "ip", "wallvision", "forward_guard"]
+                                and "policy" in command and "drop" in command for command in commands))
+            self.assertTrue(any(command[:6] == [helper.NFT, "add", "rule", "ip", "wallvision", "forward_guard"]
+                                and "established,related" in command for command in commands))
+            self.assertTrue(any(command[:6] == [helper.NFT, "add", "rule", "ip", "wallvision", "forward_guard"]
+                                and "ct" in command and "dnat" in command for command in commands))
+
+    def test_preexisting_ipv4_forwarding_is_not_restricted_by_wallvision_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sysctl = root / "ip_forward"
+            sysctl.write_text("1", encoding="ascii")
+            state_path = root / "forwarding.json"
+            commands = []
+            def fake_run(command, **_kwargs):
+                commands.append(list(command))
+                if command[1:4] == ["-4", "route", "get"]:
+                    return "192.168.1.50 dev eth1 src 192.168.1.2"
+                return ""
+            with patch.object(helper, "IP_FORWARD_PATH", sysctl), \
+                 patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "device_snapshot", return_value={
+                     "kind": "ethernet", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": ""
+                 }), patch.object(helper, "local_port_conflict", return_value=False), \
+                 patch.object(helper, "run_exec", side_effect=fake_run):
+                result = helper.add_forwarding({
+                    "op": "add_forwarding", "ingress_interface": "eth0",
+                    "ingress_mac": "aa:bb:cc:dd:ee:ff", "egress_interface": "eth1",
+                    "egress_mac": "aa:bb:cc:dd:ee:ff", "source_cidr": "192.168.1.0/24",
+                    "protocol": "tcp", "external_port": 8554,
+                    "destination_ip": "192.168.1.50", "destination_port": 554,
+                })
+            self.assertTrue(result["rule"]["id"])
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "1")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertFalse(state["ip_forward_changed"])
+            self.assertFalse(any("forward_guard" in command for command in commands))
+
+    def test_boot_restore_installs_drop_guard_for_confirmed_rules_when_forwarding_was_disabled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state_path = root / "forwarding.json"
+            sysctl = root / "ip_forward"
+            sysctl.write_text("0", encoding="ascii")
+            rule = {
+                "id": "e" * 32, "ingress_interface": "eth0", "ingress_mac": "aa:bb:cc:dd:ee:01",
+                "egress_interface": "eth1", "egress_mac": "aa:bb:cc:dd:ee:02",
+                "source_cidr": "192.168.1.0/24", "protocol": "tcp",
+                "external_port": 8554, "destination_ip": "192.168.1.50",
+                "destination_port": 554, "confirmed": True,
+            }
+            helper.atomic_json(state_path, {
+                "ip_forward_original": "0", "ip_forward_changed": True, "rules": [rule]
+            })
+            commands = []
+            def fake_run(command, **_kwargs):
+                commands.append(list(command))
+                if command[:6] == [helper.NFT, "list", "chain", "ip", "wallvision", "forward_guard"]:
+                    return "chain forward_guard { type filter hook forward priority -1; policy drop; }"
+                return ""
+            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \
+                 patch.object(helper, "run_exec", side_effect=fake_run):
+                result = helper.restore_forwarding()
+            self.assertEqual(result["restored"], 1)
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "1\n")
+            self.assertTrue(any(command[:6] == [helper.NFT, "add", "rule", "ip", "wallvision", "forward_guard"]
+                                and "dnat" in command for command in commands))
 
     def test_rollback_restores_previous_profile_and_removes_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -64,6 +64,8 @@ pub fn router(state: AppState) -> Router {
             get(matter::get_settings).put(matter::update_settings),
         )
         .route("/api/matter/status", get(matter::get_status))
+        .route("/api/matter/commissioning/open", post(matter::open_commissioning_window))
+        .route("/api/matter/commissioning/close", post(matter::close_commissioning_window))
         .route("/api/network", get(network::status))
         .route("/api/network/wifi/scan", post(network::scan_wifi))
         .route("/api/network/apply", post(network::apply_profile))

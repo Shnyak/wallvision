@@ -18,11 +18,17 @@ configuration:
   playback/display controls are available without a master-password session.
   Camera RTSP credentials are masked in camera API responses. Treat these
   endpoints and their metadata as visible to clients on the trusted LAN.
-- Configuration and system mutations require either a valid Web Manager
-  session or the installation Bearer token. This includes camera and panel
+- All state-changing API routes require either a valid Web Manager session
+  or the installation Bearer token by default. Only an explicit allowlist of
+  local operational actions (playback/display controls, camera tests, Wi-Fi
+  scans, bounded device discovery, and panel activation) is exempt. Encrypted
+  backup export/restore use their independent passphrase and same-origin
+  protection. Configuration and system changes—including camera and panel
   CRUD/reordering, display settings, Matter administration, NetworkManager
   profiles, Camera Bridge and forwarding changes, reload/restart, and update
-  installation.
+  installation—require the operator session or installation token. New
+  mutation routes are protected unless deliberately added to the operational
+  allowlist.
 - Initial master-password setup is one-time and requires the installation
   Bearer token. Login and logout are public authentication endpoints; state
   changing browser requests with an Origin header must match both the request

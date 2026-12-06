@@ -134,6 +134,7 @@ fn main() -> anyhow::Result<()> {
                 };
                 match matter_runtime::start(state.clone(), runtime_config).await {
                     Ok(runtime) => {
+                        *state.matter_control.write().await = Some(runtime.control());
                         let mut status_rx = runtime.status();
                         let status_state = state.matter_status.clone();
                         tokio::spawn(async move {

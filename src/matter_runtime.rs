@@ -24,18 +24,16 @@ use rs_matter::crypto::{default_crypto, Crypto};
 use rs_matter::dm::clusters::app::on_off::{
     self, EffectVariantEnum, NoLevelControl, OnOffHooks, OutOfBandMessage,
 };
+use rs_matter::dm::clusters::decl::bridged_device_basic_information::{self, KeepActiveRequest};
 use rs_matter::dm::clusters::desc::{self, ClusterHandler as _};
-use rs_matter::dm::clusters::decl::bridged_device_basic_information::{
-    self, KeepActiveRequest,
-};
-use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
+use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter::dm::networks::{eth::EthNetwork, SysNetifs};
 use rs_matter::dm::{
-    Async, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler, Endpoint,
-    Handler, HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata,
-    Node, NonBlockingHandler, ReadContext, ReadReply, WriteContext,
+    Async, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler, Endpoint, Handler,
+    HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata, Node,
+    NonBlockingHandler, ReadContext, ReadReply, WriteContext,
 };
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::persist::{DirKvBlobStore, VENDOR_KEYS_START};
@@ -51,12 +49,12 @@ use static_cell::StaticCell;
 use tokio::sync::{mpsc, watch};
 use tracing::{error, warn};
 
+use crate::http_api::state::AppState;
 use crate::matter_bridge::{
     BridgeSnapshot, MatterCoreAdapter, AGGREGATOR_ENDPOINT_ID, DISPLAY_ENDPOINT_ID,
     FIRST_PANEL_ENDPOINT_ID,
 };
 use crate::matter_endpoint_registry::PanelEndpointRegistry;
-use crate::http_api::state::AppState;
 
 pub const MAX_FABRICS: usize = 5;
 pub const MAX_PANEL_ENDPOINTS: usize = 253;
@@ -331,11 +329,7 @@ struct PanelDispatcher {
 }
 
 impl Handler for PanelDispatcher {
-    fn read(
-        &self,
-        ctx: impl ReadContext,
-        reply: impl ReadReply,
-    ) -> Result<(), Error> {
+    fn read(&self, ctx: impl ReadContext, reply: impl ReadReply) -> Result<(), Error> {
         let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
         let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
         let handler = self
@@ -373,11 +367,7 @@ impl Handler for PanelDispatcher {
         }
     }
 
-    fn invoke(
-        &self,
-        ctx: impl InvokeContext,
-        reply: impl InvokeReply,
-    ) -> Result<(), Error> {
+    fn invoke(&self, ctx: impl InvokeContext, reply: impl InvokeReply) -> Result<(), Error> {
         let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
         let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
         let handler = self
@@ -416,11 +406,7 @@ impl Handler for PanelDispatcher {
         }
     }
 
-    fn lifecycle(
-        &self,
-        ctx: impl HandlerContext,
-        op: LifecycleOp,
-    ) -> Result<(), Error> {
+    fn lifecycle(&self, ctx: impl HandlerContext, op: LifecycleOp) -> Result<(), Error> {
         for handler in self.handlers.values() {
             handler.desc.lifecycle(&ctx, op)?;
             handler.bridged.lifecycle(&ctx, op)?;
@@ -429,10 +415,7 @@ impl Handler for PanelDispatcher {
         Ok(())
     }
 
-    fn run(
-        &self,
-        ctx: impl HandlerContext,
-    ) -> impl Future<Output = Result<(), Error>> + MaybeSend {
+    fn run(&self, ctx: impl HandlerContext) -> impl Future<Output = Result<(), Error>> + MaybeSend {
         async move {
             let adaptors: Vec<_> = self
                 .handlers
@@ -691,12 +674,7 @@ fn run_stack(
     );
 
     let matter_future = stack.run_eth(
-        PreexistingEthernet::new(
-            StdNetStack::new(),
-            SysNetifs,
-            &(),
-            BuiltinMdns::new(),
-        ),
+        PreexistingEthernet::new(StdNetStack::new(), SysNetifs, &(), BuiltinMdns::new()),
         &crypto,
         data_model,
         kv,
@@ -730,7 +708,7 @@ fn build_data_model<'a>(
     panel_states: HashMap<String, watch::Receiver<bool>>,
     display_state: watch::Receiver<bool>,
     commands: mpsc::UnboundedSender<MatterCommand>,
- ) -> impl DataModel + 'a {
+) -> impl DataModel + 'a {
     let mut node = DynamicNode::<MAX_ENDPOINTS>::new();
     assert!(node.add(ROOT_ENDPOINT.clone()).is_ok());
     assert!(node
@@ -807,8 +785,7 @@ fn build_data_model<'a>(
     let metadata = MatterMetadata { node };
     let dispatcher = PanelDispatcher { handlers };
     let root = MatterStack::<0, EthNetwork>::root_handler(matter, &(), rng);
-    let aggregator =
-        desc::DescHandler::new_aggregator(Dataver::new_rand(&mut rng)).adapt();
+    let aggregator = desc::DescHandler::new_aggregator(Dataver::new_rand(&mut rng)).adapt();
 
     (
         metadata,
@@ -816,8 +793,7 @@ fn build_data_model<'a>(
             .chain(|endpoint, _| endpoint == ROOT_ENDPOINT_ID, Async(root))
             .chain(
                 |endpoint, cluster| {
-                    endpoint == AGGREGATOR_ENDPOINT_ID
-                        && cluster == desc::DescHandler::CLUSTER.id
+                    endpoint == AGGREGATOR_ENDPOINT_ID && cluster == desc::DescHandler::CLUSTER.id
                 },
                 Async(aggregator),
             )

@@ -654,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn same_origin_browser_can_call_privileged_manager_actions_without_master_password() {
+    fn same_origin_origin_guard_does_not_replace_master_session_authorization() {
         let mut headers = HeaderMap::new();
         headers.insert(
             axum::http::header::HOST,
@@ -665,6 +665,8 @@ mod tests {
             HeaderValue::from_static("http://wallvision.local"),
         );
         assert!(same_origin_browser_request(&headers));
+        assert!(requires_master_session(&Method::POST, "/api/restart"));
+        assert!(!requires_master_session(&Method::POST, "/api/backup/export"));
         headers.insert(
             axum::http::header::ORIGIN,
             HeaderValue::from_static("https://attacker.example"),

@@ -1291,13 +1291,18 @@ def load_active_camera_bridge():
             raise ValueError("invalid original link state")
         if not isinstance(state.get("original_guard_present"), bool):
             raise ValueError("invalid original firewall guard state")
-        if state.get("original_nm_managed", False) not in (True, False):
-            raise ValueError("invalid original NetworkManager managed state")
-        if state.get("camera_nm_unmanaged_config_created", False) not in (True, False):
+        original_nm_managed = state.get("original_nm_managed", False)
+        nm_unmanaged_created = state.get("camera_nm_unmanaged_config_created", False)
+        original_connection_uuid = state.get("original_connection_uuid", "")
+        if type(original_nm_managed) is not bool or type(nm_unmanaged_created) is not bool:
             raise ValueError("invalid NetworkManager ownership state")
-        if state.get("original_connection_uuid", "") and not UUID_RE.fullmatch(state["original_connection_uuid"]):
+        if original_nm_managed != nm_unmanaged_created:
+            raise ValueError("inconsistent NetworkManager ownership snapshot")
+        if not isinstance(original_connection_uuid, str) or (
+            original_connection_uuid and not UUID_RE.fullmatch(original_connection_uuid)
+        ):
             raise ValueError("invalid original NetworkManager connection UUID")
-        if state.get("original_nm_managed", False) and not state.get("original_connection_uuid"):
+        if original_nm_managed and not original_connection_uuid:
             raise ValueError("managed camera interface has no original connection")
         if not isinstance(state.get("camera_forward_created"), bool) or not isinstance(state.get("camera_postrouting_created"), bool):
             raise ValueError("invalid firewall ownership state")

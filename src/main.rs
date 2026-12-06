@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use wallvision::config::Config;
@@ -20,6 +20,8 @@ use wallvision::kms::{DisplayBackend, HeadlessBackend};
 use wallvision::native_controller::NativeRendererController;
 use wallvision::wall::Resolution;
 use wallvision::{cec, DEFAULT_API_BIND, DEFAULT_CONFIG_PATH};
+#[cfg(feature = "matter")]
+use wallvision::matter_runtime::{self, MatterRuntimeConfig, MatterRuntimeStatus};
 
 fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
@@ -121,6 +123,57 @@ fn main() -> anyhow::Result<()> {
         .await
         .context("starting HTTP API")?;
 
+        #[cfg(feature = "matter")]
+        let matter_runtime = {
+            let settings = state.config.read().await.matter.clone();
+            if settings.enabled {
+                let runtime_config = MatterRuntimeConfig {
+                    network_interface: settings.network_interface.clone(),
+                    development_credentials: settings.development_credentials,
+                    ..MatterRuntimeConfig::default()
+                };
+                match matter_runtime::start(state.clone(), runtime_config).await {
+                    Ok(runtime) => {
+                        let mut status_rx = runtime.status();
+                        let status_state = state.matter_status.clone();
+                        tokio::spawn(async move {
+                            loop {
+                                let status_text = match &*status_rx.borrow() {
+                                    MatterRuntimeStatus::Disabled => "disabled".to_string(),
+                                    MatterRuntimeStatus::Starting => "starting".to_string(),
+                                    MatterRuntimeStatus::Running => "running".to_string(),
+                                    MatterRuntimeStatus::RestartRequired => "restart_required".to_string(),
+                                    MatterRuntimeStatus::Failed(message) => format!("failed: {message}"),
+                                    MatterRuntimeStatus::Stopped => "stopped".to_string(),
+                                };
+                                *status_state.write().await = status_text;
+                                if status_rx.changed().await.is_err() {
+                                    break;
+                                }
+                            }
+                        });
+                        Some(runtime)
+                    }
+                    Err(error) => {
+                        *state.matter_status.write().await = format!("failed: {error}");
+                        error!(%error, "Matter Bridge could not start; HTTP API remains available");
+                        None
+                    }
+                }
+            } else {
+                *state.matter_status.write().await = "disabled".to_string();
+                None
+            }
+        };
+
+        #[cfg(not(feature = "matter"))]
+        {
+            if state.config.read().await.matter.enabled {
+                *state.matter_status.write().await = "unavailable".to_string();
+                warn!("Matter is enabled in configuration, but this build has no Matter feature");
+            }
+        }
+
         // CEC keeps working exactly like the original project when a TV
         // is attached; harmless no-op otherwise.
         let adapter: Arc<dyn cec::CecAdapter> = cec::default_adapter();
@@ -130,7 +183,11 @@ fn main() -> anyhow::Result<()> {
         tokio::signal::ctrl_c()
             .await
             .context("waiting for ctrl-c")?;
-        info!("shutting down: stopping renderer and pausing decoders cleanly");
+        info!("shutting down: stopping Matter Bridge, renderer and decoders cleanly");
+        #[cfg(feature = "matter")]
+        if let Some(runtime) = matter_runtime {
+            runtime.shutdown().await;
+        }
         if let Some(renderer) = &native_renderer {
             renderer.stop().await;
         }

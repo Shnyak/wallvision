@@ -1478,7 +1478,10 @@ def main():
     if sys.argv[1:] and len(sys.argv) == 3 and sys.argv[1] == "--rollback":
         rollback_transaction(sys.argv[2])
         return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":\n        rollback_camera_bridge_transaction(sys.argv[2])\n        return 0\n    if sys.argv[1:] == ["--restore-network-state"]:
+    if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":
+        rollback_camera_bridge_transaction(sys.argv[2])
+        return 0
+    if sys.argv[1:] == ["--restore-network-state"]:
         with forwarding_state_lock():
             restore_network_state()
         return 0

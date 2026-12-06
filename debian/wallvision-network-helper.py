@@ -1437,11 +1437,6 @@ def refresh_camera_uplink(interface, action):
         raise BrokerError("camera bridge uplink adapter identity changed")
     table = str(config["table"])
     old_gateway = config["uplink_gateway"]
-    camera_route = (
-        config["camera_cidr"] + " dev " + config["camera_interface"]
-        + " src " + config["camera_address"]
-    )
-    old_default = "default via " + old_gateway + " dev " + interface
     route_state = inspect_camera_bridge_policy_routes(config)
     if action in ("down", "pre-down"):
         if route_state["default_gateway"] == old_gateway:
@@ -1474,7 +1469,6 @@ def refresh_camera_uplink(interface, action):
     gateway_fields = gateway_route.split()
     if "dev" not in gateway_fields or gateway_fields[gateway_fields.index("dev") + 1] != interface:
         raise BrokerError("updated uplink gateway is not reachable through the selected adapter")
-    new_default = "default via " + gateway + " dev " + interface
     if route_state["default_gateway"] != gateway:
         run_exec([
             IP, "-4", "route", "replace", "default", "via", gateway,

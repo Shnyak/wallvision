@@ -92,17 +92,23 @@ impl Write for LogBufferWriter {
 fn redact_line(line: &str) -> String {
     let mut output = redact_rtsp_urls(line);
     for key in ["password=", "passwd=", "pwd=", "token=", "api_key=", "apikey=", "secret=", "authorization="] {
+        let mut cursor = 0;
         loop {
             let lower = output.to_ascii_lowercase();
-            let Some(at) = lower.find(key) else { break };
+            let Some(relative) = lower.get(cursor..).and_then(|tail| tail.find(key)) else { break };
+            let at = cursor + relative;
             let value_start = at + key.len();
-            if output[value_start..].starts_with("[redacted]") { break; }
+            if output[value_start..].starts_with("[redacted]") {
+                cursor = value_start + "[redacted]".len();
+                continue;
+            }
             let value_end = output[value_start..]
                 .find(|character: char| character.is_whitespace() || matches!(character, '&' | ',' | ';' | '"' | '\'' | '}'))
                 .map(|offset| value_start + offset).unwrap_or(output.len());
             if value_end == value_start { break; }
             let was_end = value_end == output.len();
             output.replace_range(value_start..value_end, "[redacted]");
+            cursor = value_start + "[redacted]".len();
             if was_end { break; }
         }
     }

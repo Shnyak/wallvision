@@ -236,6 +236,36 @@ class NetworkBrokerTests(unittest.TestCase):
                     "op": "set_profile_priority", "uuid": profile["uuid"], "priority": 50
                 })
 
+    def test_local_port_conflict_detects_wildcard_tcp_and_udp_sockets(self):
+        tcp_listener = (
+            "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+            "0: 00000000:216A 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12345\n"
+        )
+        tcp_established = tcp_listener.replace(" 0A ", " 01 ")
+        tcp_loopback = tcp_listener.replace("00000000:216A", "0100007F:216A")
+        udp_bound = tcp_listener.replace(" 0A ", " 07 ")
+        self.assertTrue(helper.local_port_conflict("tcp", 8554, tcp_listener))
+        self.assertFalse(helper.local_port_conflict("tcp", 8554, tcp_established))
+        self.assertFalse(helper.local_port_conflict("tcp", 8554, tcp_loopback))
+        self.assertTrue(helper.local_port_conflict("udp", 8554, udp_bound))
+        self.assertFalse(helper.local_port_conflict("udp", 8555, udp_bound))
+
+    def test_add_forwarding_rejects_a_port_used_by_a_local_service(self):
+        request = {
+            "op": "add_forwarding", "ingress_interface": "eth0",
+            "ingress_mac": "aa:bb:cc:dd:ee:01", "egress_interface": "eth1",
+            "egress_mac": "aa:bb:cc:dd:ee:02", "source_cidr": "192.168.1.0/24",
+            "protocol": "tcp", "external_port": 8554,
+            "destination_ip": "192.168.1.50", "destination_port": 554,
+        }
+        with patch.object(helper, "device_snapshot", return_value={
+            "kind": "ethernet", "mac": "aa:bb:cc:dd:ee:01", "connection_uuid": ""
+        }), patch.object(helper, "local_port_conflict", return_value=True), \
+             patch.object(helper, "run_exec") as run:
+            with self.assertRaises(helper.BrokerError):
+                helper.add_forwarding(request)
+        run.assert_not_called()
+
     def test_forwarding_requires_mac_binding_for_both_adapters(self):
         base = {
             "op": "add_forwarding", "ingress_interface": "eth0",
@@ -408,7 +438,8 @@ class NetworkBrokerTests(unittest.TestCase):
                  patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
                  patch.object(helper, "device_snapshot", return_value={
                      "kind": "ethernet", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": ""
-                 }), patch.object(helper, "run_exec", side_effect=fake_run):
+                 }), patch.object(helper, "local_port_conflict", return_value=False), \
+                 patch.object(helper, "run_exec", side_effect=fake_run):
                 result = helper.add_forwarding({
                     "op": "add_forwarding", "ingress_interface": "eth0",
                     "ingress_mac": "aa:bb:cc:dd:ee:ff", "egress_interface": "eth1",

@@ -1088,9 +1088,18 @@ def rollback_pending_network_transactions():
     rolled_back = 0
     for path in list(STATE_DIR.glob("*.json")):
         transaction_id = path.stem
-        if TXN_RE.fullmatch(transaction_id):
+        if not TXN_RE.fullmatch(transaction_id):
+            continue
+        try:
+            with path.open("r", encoding="utf-8") as stream:
+                state_kind = json.load(stream).get("kind")
+        except (OSError, ValueError, AttributeError):
+            state_kind = None
+        if state_kind == "camera_bridge":
+            rollback_camera_bridge_transaction(transaction_id)
+        else:
             rollback_transaction(transaction_id)
-            rolled_back += 1
+        rolled_back += 1
     return rolled_back
 
 
@@ -1133,10 +1142,13 @@ def dispatch(request):
     operation = request.get("op")
     if operation in {
         "add_forwarding", "confirm_forwarding", "delete_forwarding",
-        "list_forwarding",
+        "list_forwarding", "apply_camera_bridge", "confirm_camera_bridge",
+        "rollback_camera_bridge",
     }:
         with forwarding_state_lock():
-            return dispatch_forwarding(request)
+            return dispatch_forwarding(request) if operation in {
+                "add_forwarding", "confirm_forwarding", "delete_forwarding", "list_forwarding"
+            } else dispatch_non_forwarding(request)
     return dispatch_non_forwarding(request)
 
 
@@ -1456,6 +1468,9 @@ def main():
     if sys.argv[1:] == ["--remove-network-state"]:
         with forwarding_state_lock():
             remove_all_network_state()
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":
+        rollback_camera_bridge_transaction(sys.argv[2])
         return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--rollback-forwarding":
         with forwarding_state_lock():

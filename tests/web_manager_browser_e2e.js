@@ -91,8 +91,49 @@ async function main() {
     });
     const page = await context.newPage();
     const pageErrors = [];
+    const networkApplyRequests = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
+    await page.route("**/api/network**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === "/api/network" && request.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            available: true,
+            message: null,
+            devices: [{
+              interface: "wlan0", kind: "wifi", state: "connected",
+              connection: "Office", mac: "aa:bb:cc:dd:ee:ff", driver: "test",
+              ssid: "Office", wifi_signal: 90, wifi_security: "WPA3",
+              addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
+            }]
+          })
+        });
+      }
+      if (url.pathname === "/api/network/profiles" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [] }) });
+      }
+      if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
+      }
+      if (url.pathname === "/api/network/apply" && request.method() === "POST") {
+        networkApplyRequests.push(request.postDataJSON());
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            transaction_id: "browser-network-transaction",
+            token: "browser-network-confirmation-token",
+            rollback_seconds: 90,
+            interface: "wlan0"
+          })
+        });
+      }
+      return route.continue();
+    });
 
     await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
     await waitFor(
@@ -107,6 +148,29 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+
+    // WPA3-SAE must expose the password field and submit the secret to the
+    // transactional NetworkManager API just like WPA2-PSK.
+    await page.locator('[data-tab="network"]').click();
+    await waitFor(
+      page,
+      () => document.querySelector("#network-devices")?.textContent.includes("wlan0"),
+      "Network adapter inventory did not load"
+    );
+    await page.locator('[data-network-interface="wlan0"]').click();
+    await page.locator("#network-config-security").selectOption("wpa-psk");
+    await page.locator("#network-config-security").selectOption("sae");
+    assert.equal(await page.locator("#network-password-wrap").isVisible(), true);
+    await page.locator("#network-config-password").fill("browser-wpa3-secret");
+    await page.locator("#network-config-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
+      "WPA3 network profile was not submitted"
+    );
+    assert.equal(networkApplyRequests.length, 1);
+    assert.equal(networkApplyRequests[0].security, "sae");
+    assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
 
     // A clean boot exposes the wall and Manager without asking for the master password.
     await page.locator('[data-tab="cameras"]').click();

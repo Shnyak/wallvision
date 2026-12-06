@@ -85,9 +85,13 @@ class DebianIdentityTests(unittest.TestCase):
         service = self.read("debian/wallvision-network.service")
         socket = self.read("debian/wallvision-network.socket")
         helper = self.read("debian/wallvision-network-helper.py")
+        restore = self.read("debian/wallvision-network-restore.service")
+        postinst = self.read("debian/postinst")
         self.assertIn("network-helper.py", rules)
         self.assertIn("SO_PEERCRED", helper)
-        self.assertIn("RuntimeDirectory=wallvision-network", service)
+        self.assertIn("ReadWritePaths=/etc/NetworkManager/system-connections", service)
+        self.assertIn("ReadWritePaths=/etc/NetworkManager/system-connections", restore)
+        self.assertIn("/etc/NetworkManager/system-connections", postinst)
         self.assertIn("SocketGroup=wallvision", socket)
 
     def test_release_tagging_requires_manual_dispatch(self):

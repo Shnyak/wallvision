@@ -50,6 +50,8 @@ override_dh_auto_install:
 		debian/wallvision/usr/lib/systemd/system/wallvision-update.socket
 	install -D -m 0755 debian/wallvision-network-helper.py \
 		debian/wallvision/usr/lib/wallvision/network-helper.py
+	install -D -m 0644 debian/wallvision-camera-bridge.py \
+		debian/wallvision/usr/lib/wallvision/wallvision-camera-bridge.py
 	install -D -m 0644 debian/wallvision-network.service \
 		debian/wallvision/usr/lib/systemd/system/wallvision-network.service
 	install -D -m 0644 debian/wallvision-network.socket \

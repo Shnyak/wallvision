@@ -761,10 +761,41 @@ def stop_forwarding_timer(rule_id):
     run_exec([SYSTEMCTL, "stop", unit + ".timer", unit + ".service"], timeout=10, check=False)
 
 
+def local_port_conflict(protocol, port, raw=None):
+    """Detect an IPv4 TCP listener or bound UDP socket that DNAT would shadow."""
+    if protocol not in ("tcp", "udp") or not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise BrokerError("invalid local port conflict query")
+    if raw is None:
+        try:
+            raw = Path("/proc/net/" + protocol).read_text(encoding="ascii")
+        except OSError as error:
+            raise BrokerError("cannot inspect local socket ports safely") from error
+    for line in raw.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        try:
+            address_hex, port_hex = fields[1].split(":")
+            local_port = int(port_hex, 16)
+            if local_port != port:
+                continue
+            if protocol == "tcp" and fields[3] != "0A":
+                continue
+            address = socket.inet_ntoa(struct.pack("<I", int(address_hex, 16)))
+        except (ValueError, struct.error):
+            continue
+        parsed_address = ipaddress.ip_address(address)
+        if address == "0.0.0.0" or not parsed_address.is_loopback:
+            return True
+    return False
+
+
 def add_forwarding(request):
     config = validate_forwarding_request(request)
     ingress = device_snapshot(config["ingress_interface"])
     egress = device_snapshot(config["egress_interface"])
+    if local_port_conflict(config["protocol"], config["external_port"]):
+        raise BrokerError("external port is already used by a local service on this device")
     if not ingress["mac"] or ingress["mac"] != config["ingress_mac"]:
         raise BrokerError("ingress adapter MAC address changed")
     if not egress["mac"] or egress["mac"] != config["egress_mac"]:

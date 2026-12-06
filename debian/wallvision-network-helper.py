@@ -1180,7 +1180,7 @@ def deactivate_camera_bridge(preserve_shared=False):
     if camera.get("mac", "").lower() != config["camera_mac"] or uplink.get("mac", "").lower() != config["uplink_mac"]:
         raise BrokerError("confirmed camera bridge adapter identity changed; refusing deactivation")
     rules = run_exec([IP, "-4", "rule", "show"], timeout=5)
-    rule_match = re.search(r"^\\s*" + str(config["rule_priority"]) + r":\\s*(.*?)$", rules, re.MULTILINE)
+    rule_match = re.search(r"^\s*" + str(config["rule_priority"]) + r":\s*(.*?)$", rules, re.MULTILINE)
     expected_rule = "from " + config["camera_cidr"] + " lookup " + str(config["table"])
     if rule_match and rule_match.group(1).strip() != expected_rule:
         raise BrokerError("camera bridge policy priority is now owned by another rule")

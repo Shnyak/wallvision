@@ -557,19 +557,19 @@ class NetworkBrokerTests(unittest.TestCase):
         def fake_run(command, **_kwargs):
             commands.append(list(command))
             if command[1:4] == ["-4", "rule", "show"]:
-                return "0: from all lookup local\\n12000: from 192.168.50.0/24 lookup 200\\n"
+                return "0: from all lookup local\n12000: from 192.168.50.0/24 lookup 200\n"
             if command[1:5] == ["-4", "route", "show", "table"]:
-                return ("192.168.50.0/24 dev eth0 src 192.168.50.1\\n"
-                        "default via 192.0.2.1 dev wlan1\\n")
+                return ("192.168.50.0/24 dev eth0 src 192.168.50.1\n"
+                        "default via 192.0.2.1 dev wlan1\n")
             return ""
-        with tempfile.TemporaryDirectory() as temporary, \\
-             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
-             patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
-             patch.object(helper, "run_exec", side_effect=fake_run), \\
-             patch.object(helper, "nft_chain_exists", return_value=True), \\
-             patch.object(helper, "nft_rule_handle", return_value="9"), \\
-             patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \\
-             patch.object(helper, "remove_forwarding_guard") as remove_guard, \\
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
+             patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \
+             patch.object(helper, "run_exec", side_effect=fake_run), \
+             patch.object(helper, "nft_chain_exists", return_value=True), \
+             patch.object(helper, "nft_rule_handle", return_value="9"), \
+             patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \
+             patch.object(helper, "remove_forwarding_guard") as remove_guard, \
              patch.object(helper, "set_ip_forward") as set_forward:
             helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
             result = helper.deactivate_camera_bridge()
@@ -594,8 +594,8 @@ class NetworkBrokerTests(unittest.TestCase):
             "original_ip_forward": "0", "original_guard_present": False,
             "camera_forward_created": True, "camera_postrouting_created": True,
         }
-        with tempfile.TemporaryDirectory() as temporary, \\
-             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \
              patch.object(helper, "device_snapshot", side_effect=[
                  {"mac": "02:00:00:00:00:99"}, {"mac": config["uplink_mac"]},
              ]), patch.object(helper, "run_exec") as run:

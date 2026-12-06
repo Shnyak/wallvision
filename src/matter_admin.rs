@@ -44,9 +44,7 @@ fn is_live_local_admin_node(
 ) -> bool {
     device_fabrics
         .into_iter()
-        .any(|(fabric_id, node_id)| {
-            fabric_id == local_fabric_id && node_id == candidate_node_id
-        })
+        .any(|(fabric_id, node_id)| fabric_id == local_fabric_id && node_id == candidate_node_id)
 }
 
 fn removable_fabric_id(target_fabric_id: Option<u64>, local_fabric_id: u64) -> Result<u64, String> {

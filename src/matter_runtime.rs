@@ -51,7 +51,7 @@ use rs_matter::utils::init::InitMaybeUninit;
 use rs_matter::utils::sync::MaybeSend;
 use rs_matter::{clusters, devices, root_endpoint, with};
 use static_cell::StaticCell;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{error, warn};
 
 use crate::http_api::state::AppState;
@@ -509,8 +509,55 @@ impl NetChangeNotif for MatterUplinkNetifs {
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MatterOnboardingData {
+    pub manual_code: String,
+    pub qr_payload: String,
+}
+
+enum MatterControlCommand {
+    Open {
+        timeout_secs: u16,
+        reply: oneshot::Sender<Result<MatterOnboardingData, String>>,
+    },
+    Close {
+        reply: oneshot::Sender<Result<bool, String>>,
+    },
+}
+
+#[derive(Clone)]
+pub struct MatterRuntimeControl {
+    commands: mpsc::UnboundedSender<MatterControlCommand>,
+}
+
+impl MatterRuntimeControl {
+    pub async fn open_commissioning_window(
+        &self,
+        timeout_secs: u16,
+    ) -> Result<MatterOnboardingData, String> {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(MatterControlCommand::Open { timeout_secs, reply })
+            .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
+        result
+            .await
+            .map_err(|_| "Matter runtime stopped before opening commissioning".to_string())?
+    }
+
+    pub async fn close_commissioning_window(&self) -> Result<bool, String> {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(MatterControlCommand::Close { reply })
+            .map_err(|_| "Matter runtime is not accepting commands".to_string())?;
+        result
+            .await
+            .map_err(|_| "Matter runtime stopped before closing commissioning".to_string())?
+    }
+}
+
 pub struct MatterRuntimeHandle {
     shutdown_tx: watch::Sender<bool>,
+    control: MatterRuntimeControl,
     status_rx: watch::Receiver<MatterRuntimeStatus>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     thread: Option<JoinHandle<()>>,
@@ -519,6 +566,10 @@ pub struct MatterRuntimeHandle {
 impl MatterRuntimeHandle {
     pub fn status(&self) -> watch::Receiver<MatterRuntimeStatus> {
         self.status_rx.clone()
+    }
+
+    pub fn control(&self) -> MatterRuntimeControl {
+        self.control.clone()
     }
 
     pub async fn shutdown(mut self) {
@@ -579,6 +630,7 @@ pub async fn start(
     }
     let (display_sender, display_receiver) = watch::channel(snapshot.display_on);
     let (command_tx, command_rx) = mpsc::unbounded_channel();
+    let (commissioning_tx, commissioning_rx) = mpsc::unbounded_channel();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (status_tx, status_rx) = watch::channel(MatterRuntimeStatus::Starting);
 
@@ -595,6 +647,7 @@ pub async fn start(
                 panel_receivers,
                 display_receiver,
                 command_tx,
+                commissioning_rx,
                 thread_shutdown,
                 thread_status.clone(),
             ) {
@@ -621,6 +674,7 @@ pub async fn start(
 
     Ok(MatterRuntimeHandle {
         shutdown_tx,
+        control: MatterRuntimeControl { commands: commissioning_tx },
         status_rx,
         tasks: vec![command_task, state_task],
         thread: Some(thread),
@@ -716,6 +770,7 @@ fn run_stack(
     panel_states: HashMap<String, watch::Receiver<bool>>,
     display_state: watch::Receiver<bool>,
     commands: mpsc::UnboundedSender<MatterCommand>,
+    commissioning: mpsc::UnboundedReceiver<MatterControlCommand>,
     mut shutdown: watch::Receiver<bool>,
     status: watch::Sender<MatterRuntimeStatus>,
 ) -> anyhow::Result<()> {
@@ -767,13 +822,47 @@ fn run_stack(
         }
     };
 
-    pin_mut!(matter_future, shutdown_future);
+    let control_future = async move {
+        let mut commissioning = commissioning;
+        while let Some(command) = commissioning.recv().await {
+            match command {
+                MatterControlCommand::Open { timeout_secs, reply } => {
+                    let result = stack
+                        .matter()
+                        .open_basic_comm_window(timeout_secs.clamp(60, 900), &crypto, &())
+                        .map_err(|error| error.to_string())
+                        .and_then(|()| {
+                            development_onboarding_data()
+                                .map(|(manual_code, qr_payload)| MatterOnboardingData {
+                                    manual_code,
+                                    qr_payload,
+                                })
+                                .map_err(|error| error.to_string())
+                        });
+                    let _ = reply.send(result);
+                }
+                MatterControlCommand::Close { reply } => {
+                    let result = stack
+                        .matter()
+                        .close_comm_window(&())
+                        .map_err(|error| error.to_string());
+                    let _ = reply.send(result);
+                }
+            }
+        }
+    };
+
+    pin_mut!(matter_future, shutdown_future, control_future);
     status.send_replace(MatterRuntimeStatus::Running);
-    match futures_lite::future::block_on(select(matter_future, shutdown_future)) {
+    match futures_lite::future::block_on(select(
+        matter_future,
+        select(shutdown_future, control_future),
+    )) {
         Either::Left((result, _)) => {
             result.context("Matter network stack exited")?;
         }
-        Either::Right(((), _)) => {}
+        Either::Right((Either::Left(((), _)), _)) => {}
+        Either::Right((Either::Right(((), _)), _)) => {}
     }
     status.send_replace(MatterRuntimeStatus::Stopped);
     Ok(())

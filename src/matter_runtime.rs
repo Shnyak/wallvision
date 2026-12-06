@@ -31,8 +31,7 @@ use rs_matter::dm::clusters::decl::bridged_device_basic_information::{
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
-use rs_matter::dm::networks::eth::EthNetwork;
-use rs_matter::dm::networks::SysNetifs;
+use rs_matter::dm::networks::eth::{EthNetwork, SysNetifs};
 use rs_matter::dm::{
     Async, AsyncHandler, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler,
     Endpoint, HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata,
@@ -50,11 +49,11 @@ use rs_matter::utils::sync::MaybeSend;
 use rs_matter::{clusters, devices, root_endpoint, with};
 use static_cell::StaticCell;
 use tokio::sync::{mpsc, watch};
-use tracing::{error, info, warn};
+use tracing::{error, warn};
 
 use crate::matter_bridge::{
-    BridgeSnapshot, MatterCoreAdapter, PanelEndpoint, AGGREGATOR_ENDPOINT_ID,
-    DISPLAY_ENDPOINT_ID, FIRST_PANEL_ENDPOINT_ID,
+    BridgeSnapshot, MatterCoreAdapter, AGGREGATOR_ENDPOINT_ID, DISPLAY_ENDPOINT_ID,
+    FIRST_PANEL_ENDPOINT_ID,
 };
 use crate::matter_endpoint_registry::PanelEndpointRegistry;
 use crate::http_api::state::AppState;
@@ -240,19 +239,16 @@ impl BridgedHandler {
         }
     }
 
-    fn adapt(self) -> bridged_device_basic_information::HandlerAdaptor<Self> {
-        bridged_device_basic_information::HandlerAdaptor(self)
-    }
 }
 
 impl bridged_device_basic_information::ClusterHandler for BridgedHandler {
     const CLUSTER: Cluster<'static> = Self::CLUSTER;
 
     fn dataver(&self) -> u32 {
-        self.dataver.get()
+        self.dataver.dataver()
     }
 
-    fn dataver_changed(&self) {
+    fn dataver_changed(&mut self) {
         self.dataver.changed();
     }
 
@@ -279,7 +275,7 @@ impl bridged_device_basic_information::ClusterHandler for BridgedHandler {
     fn handle_keep_active(
         &self,
         _ctx: impl InvokeContext,
-        _request: KeepActiveRequest<'_>,
+        _request: KeepActiveRequest,
     ) -> Result<(), Error> {
         Ok(())
     }
@@ -303,7 +299,9 @@ impl EndpointHandlers {
         rng: &mut impl Rng,
     ) -> Self {
         let desc = desc::DescHandler::new(Dataver::new_rand(rng)).adapt();
-        let bridged = BridgedHandler::new(Dataver::new_rand(rng), unique_id, label).adapt();
+        let bridged = bridged_device_basic_information::ClusterHandler::adapt(
+            BridgedHandler::new(Dataver::new_rand(rng), unique_id, label),
+        );
         let hooks = PanelHooks {
             target,
             commands,
@@ -540,6 +538,7 @@ pub async fn start(
     let thread_config = config.clone();
     let thread_snapshot = snapshot.clone();
     let thread_status = status_tx.clone();
+    let thread_shutdown = shutdown_rx.clone();
     let thread = thread::Builder::new()
         .name("wallvision-matter".into())
         .spawn(move || {
@@ -549,7 +548,7 @@ pub async fn start(
                 panel_receivers,
                 display_receiver,
                 command_tx,
-                shutdown_rx.clone(),
+                thread_shutdown,
                 thread_status.clone(),
             ) {
                 error!(%error, "Matter Bridge runtime stopped with an error");

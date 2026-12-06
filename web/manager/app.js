@@ -923,7 +923,7 @@
     $("matter-enabled").disabled = !status.available;
     $("matter-development-credentials").disabled = !status.available;
     $("matter-network-interface").disabled = !status.available;
-    $("matter-restart").hidden = !status.restart_required;
+    $("matter-restart").hidden = !status.restart_required || !status.restart_available;
     var labels = {
       disabled: "Выключен",
       unavailable: "Нет Matter в сборке",
@@ -939,6 +939,8 @@
       $("matter-message").textContent = "Установлен пакет без Matter runtime. Поддержка Matter включается в ARM64-сборках.";
     } else if (runtime.indexOf("failed:") === 0) {
       $("matter-message").textContent = runtime.slice(7);
+    } else if (status.restart_required && !status.restart_available) {
+      $("matter-message").textContent = "Настройки сохранены. Перезапуск из Web Manager недоступен в этой системной конфигурации.";
     } else if (status.restart_required) {
       $("matter-message").textContent = "Настройки сохранены. Перезапустите Raspberry Pi для применения.";
     } else {

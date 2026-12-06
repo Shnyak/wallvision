@@ -1229,6 +1229,179 @@ def validate_camera_bridge(request):
             "rollback_seconds": ROLLBACK_SECONDS}
 
 
+
+def camera_bridge_timer_unit(transaction_id):
+    return "wallvision-camera-bridge-rollback-" + transaction_id
+
+
+def start_camera_bridge_rollback_timer(transaction_id):
+    run_exec([
+        SYSTEMD_RUN, "--quiet", "--collect",
+        "--unit=" + camera_bridge_timer_unit(transaction_id),
+        "--on-active=" + str(ROLLBACK_SECONDS) + "s",
+        "/usr/bin/python3", HELPER, "--rollback-camera-bridge", transaction_id,
+    ], timeout=15)
+
+
+def stop_camera_bridge_rollback_timer(transaction_id):
+    run_exec([SYSTEMCTL, "stop", camera_bridge_timer_unit(transaction_id) + ".timer"],
+             timeout=10, check=False)
+
+
+def load_camera_bridge_transaction(transaction_id):
+    path = transaction_path(transaction_id)
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            raw = json.load(stream)
+        state = camera_bridge.validate_transaction_state(raw, transaction_id)
+    except (OSError, ValueError, camera_bridge.BridgeConfigError) as error:
+        raise BrokerError("camera bridge transaction state is unavailable or invalid") from error
+    return path, state
+
+
+def camera_bridge_snapshot(interface):
+    addresses = run_exec([IP, "-o", "-4", "addr", "show", "dev", interface], timeout=5)
+    saved = []
+    for line in addresses.splitlines():
+        fields = line.split()
+        if "inet" in fields:
+            index = fields.index("inet")
+            if index + 1 < len(fields):
+                saved.append(fields[index + 1])
+    if len(saved) > 32:
+        raise BrokerError("camera interface has too many IPv4 addresses to snapshot safely")
+    link = run_exec([IP, "-o", "link", "show", "dev", interface], timeout=5)
+    match = re.search(r"<([^>]*)>", link)
+    if not match:
+        raise BrokerError("cannot determine camera interface link state")
+    return "UP" in match.group(1).split(","), saved
+
+
+def restore_camera_bridge_state(transaction_id, state):
+    config = state["config"]
+    for command in camera_bridge.rollback_plan(config):
+        run_exec(command, timeout=10, check=False)
+    interface = config["camera_interface"]
+    camera_address = config["camera_address"] + "/" + str(
+        ipaddress.ip_network(config["camera_cidr"]).prefixlen
+    )
+    # Remove only the address installed by WallVision, then restore the
+    # exact pre-transaction IPv4 addresses without flushing the interface.
+    run_exec([IP, "addr", "del", camera_address, "dev", interface],
+             timeout=8, check=False)
+    for address in state["original_addresses"]:
+        run_exec([IP, "addr", "replace", address, "dev", interface],
+                 timeout=8, check=False)
+    run_exec([IP, "link", "set", "dev", interface,
+              "up" if state["original_link_up"] else "down"],
+             timeout=8, check=False)
+    if state["original_ip_forward"] == "0":
+        forwarding = read_forwarding_state()
+        if not forwarding.get("rules"):
+            set_ip_forward("0")
+    stop_camera_bridge_rollback_timer(transaction_id)
+    try:
+        transaction_path(transaction_id).unlink()
+    except FileNotFoundError:
+        pass
+    return {"rolled_back": True, "interface": interface}
+
+
+def rollback_camera_bridge_transaction(transaction_id):
+    lock = transaction_lock(transaction_id)
+    try:
+        try:
+            _path, state = load_camera_bridge_transaction(transaction_id)
+        except BrokerError:
+            return {"rolled_back": False, "reason": "transaction no longer exists"}
+        if state["status"] not in ("preparing", "pending"):
+            raise BrokerError("camera bridge transaction cannot be rolled back")
+        return restore_camera_bridge_state(transaction_id, state)
+    finally:
+        lock.close()
+
+
+def apply_camera_bridge(request):
+    validate_keys(request, ("op", "camera_interface", "camera_mac",
+                            "uplink_interface", "uplink_mac",
+                            "uplink_gateway", "uplink_dns"),
+                  ("camera_cidr", "camera_address", "pool_start", "pool_end",
+                   "lease", "occupied_networks", "rule_priority", "table"))
+    intent = {key: value for key, value in request.items() if key != "op"}
+    preflight = validate_camera_bridge({"op": "validate_camera_bridge", **intent})
+    config = preflight["configuration"]
+    camera_up, original_addresses = camera_bridge_snapshot(config["camera_interface"])
+    try:
+        original_ip_forward = current_ip_forward()
+    except Exception as error:
+        raise BrokerError("cannot snapshot IPv4 forwarding state") from error
+    transaction_id = uuid.uuid4().hex
+    token = secrets.token_urlsafe(32)
+    state = camera_bridge.build_transaction_state(
+        config, transaction_id, hashlib.sha256(token.encode("ascii")).hexdigest(),
+        camera_up, original_addresses, original_ip_forward,
+    )
+    state["created_at"] = int(__import__("time").time())
+    state_path = transaction_path(transaction_id)
+    atomic_json(state_path, state)
+    try:
+        start_camera_bridge_rollback_timer(transaction_id)
+        # Recheck both adapter identities immediately before the first change.
+        camera_device = {"interface": config["camera_interface"],
+                         **device_snapshot(config["camera_interface"])}
+        uplink_device = {"interface": config["uplink_interface"],
+                         **device_snapshot(config["uplink_interface"])}
+        if not camera_bridge.interfaces_are_distinct_and_bound(
+            config, camera_device, uplink_device
+        ):
+            raise BrokerError("selected adapter identity changed before activation")
+        ensure_nft_chains()
+        for command in camera_bridge.activation_plan(config):
+            run_exec(command, timeout=10)
+        set_ip_forward("1")
+        state["status"] = "pending"
+        atomic_json(state_path, state)
+    except Exception as error:
+        try:
+            restore_camera_bridge_state(transaction_id, state)
+        except Exception as rollback_error:
+            raise BrokerError("camera bridge activation failed and automatic rollback needs recovery") from rollback_error
+        if isinstance(error, BrokerError):
+            raise
+        raise BrokerError("camera bridge activation failed and was rolled back") from error
+    return {
+        "transaction_id": transaction_id, "token": token,
+        "rollback_seconds": ROLLBACK_SECONDS,
+        "camera_interface": config["camera_interface"],
+        "uplink_interface": config["uplink_interface"],
+        "pending_confirmation": True,
+    }
+
+
+def confirm_camera_bridge(request):
+    validate_keys(request, ("op", "transaction_id", "token"))
+    transaction_id = request["transaction_id"]
+    lock = transaction_lock(transaction_id)
+    try:
+        path, state = load_camera_bridge_transaction(transaction_id)
+        token = request["token"]
+        if not isinstance(token, str) or len(token) > 256:
+            raise BrokerError("invalid camera bridge confirmation token")
+        try:
+            digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+        except UnicodeEncodeError as error:
+            raise BrokerError("invalid camera bridge confirmation token") from error
+        if not hmac.compare_digest(digest, state["token_sha256"]):
+            raise BrokerError("camera bridge confirmation failed")
+        if state["status"] != "pending":
+            raise BrokerError("camera bridge is not awaiting confirmation")
+        stop_camera_bridge_rollback_timer(transaction_id)
+        path.unlink()
+        return {"confirmed": True, "camera_interface": state["config"]["camera_interface"]}
+    finally:
+        lock.close()
+
+
 def dispatch_non_forwarding(request):
     operation = request.get("op")
     if operation == "validate_camera_bridge":
@@ -1276,7 +1449,7 @@ def main():
     if sys.argv[1:] and len(sys.argv) == 3 and sys.argv[1] == "--rollback":
         rollback_transaction(sys.argv[2])
         return 0
-    if sys.argv[1:] == ["--restore-network-state"]:
+    if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":\n        rollback_camera_bridge_transaction(sys.argv[2])\n        return 0\n    if sys.argv[1:] == ["--restore-network-state"]:
         with forwarding_state_lock():
             restore_network_state()
         return 0

@@ -245,10 +245,10 @@ impl MatterAdminRuntime {
             .await
             .map_err(|e| e.to_string())?;
         let onboarding = self.control.factory_reset().await?;
-        self.controller
-            .forget_node(old_node_id)
-            .await
-            .map_err(|e| e.to_string())?;
+        // Keep the old controller-side node record until recommissioning has
+        // succeeded. The device has already been factory-reset, so the old
+        // CASE session cannot be used; retaining the record lets startup
+        // recognize and recover this interrupted reset if commissioning fails.
         let info = commission_with_onboarding(&self.controller, &self.control, onboarding)
             .await
             .map_err(|e| e.to_string())?;
@@ -256,6 +256,12 @@ impl MatterAdminRuntime {
             return Err(
                 "Matter reset restored the bridge on an unexpected administrator Fabric".into(),
             );
+        }
+        if info.node_id != old_node_id {
+            self.controller
+                .forget_node(old_node_id)
+                .await
+                .map_err(|e| format!("recommissioning succeeded but stale controller node cleanup failed: {e}"))?;
         }
         *self.node_id.write().await = info.node_id;
         Ok(())

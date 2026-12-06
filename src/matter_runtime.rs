@@ -26,7 +26,7 @@ use rs_matter::dm::clusters::app::on_off::{
 };
 use rs_matter::dm::clusters::desc::{self, ClusterHandler as _};
 use rs_matter::dm::clusters::decl::bridged_device_basic_information::{
-    self, ClusterHandler as _, KeepActiveRequest,
+    self, KeepActiveRequest,
 };
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
@@ -77,6 +77,7 @@ const DEV_TYPE_WALLVISION_DISPLAY: DeviceType = DeviceType {
 };
 
 static MATTER_STACK: StaticCell<MatterStack<BUMP_SIZE, EthNetwork>> = StaticCell::new();
+const ROOT_ENDPOINT: Endpoint<'static> = root_endpoint!(eth);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MatterRuntimeStatus {
@@ -429,11 +430,13 @@ impl Handler for PanelDispatcher {
         &self,
         ctx: impl HandlerContext,
     ) -> impl Future<Output = Result<(), Error>> + MaybeSend {
-        let futures = self
-            .handlers
-            .values()
-            .map(|handler| on_off::HandlerAdaptor(&handler.on_off).run(&ctx));
         async move {
+            let adaptors: Vec<_> = self
+                .handlers
+                .values()
+                .map(|handler| on_off::HandlerAdaptor(&handler.on_off))
+                .collect();
+            let futures = adaptors.iter().map(|handler| handler.run(&ctx));
             try_join_all(futures).await?;
             Ok(())
         }
@@ -670,7 +673,7 @@ fn run_stack(
     ));
     let mut store = DirKvBlobStore::new(fabric_dir);
     let crypto = default_crypto(rand::rng(), DAC_PRIVKEY);
-    let mut rng = crypto.rand().context("initializing Matter random source")?;
+    let rng = crypto.rand().context("initializing Matter random source")?;
 
     futures_lite::future::block_on(stack.startup(&crypto, &mut store))
         .context("restoring Matter fabrics and commissioning state")?;
@@ -726,7 +729,7 @@ fn build_data_model<'a>(
     commands: mpsc::UnboundedSender<MatterCommand>,
  ) -> impl DataModel + 'a {
     let mut node = DynamicNode::<MAX_ENDPOINTS>::new();
-    assert!(node.add(root_endpoint!(eth)).is_ok());
+    assert!(node.add(ROOT_ENDPOINT.clone()).is_ok());
     assert!(node
         .add(Endpoint::new(
             AGGREGATOR_ENDPOINT_ID,

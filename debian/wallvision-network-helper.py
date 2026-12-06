@@ -1203,7 +1203,7 @@ def deactivate_camera_bridge(preserve_shared=False):
         elif command[1:4] == ["-4", "route", "del"]:
             if not table_routes.strip():
                 continue
-            if command[5] == "default":
+            if command[4] == "default":
                 if not any(line.strip() == "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"] for line in table_routes.splitlines()):
                     continue
             elif not any(line.strip() == config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"] for line in table_routes.splitlines()):

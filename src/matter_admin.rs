@@ -30,18 +30,19 @@ fn select_local_admin_fabric(fabric_ids: impl IntoIterator<Item = u64>) -> anyho
     fabric_ids
         .into_iter()
         .find(|fabric_id| *fabric_id == LOCAL_ADMIN_FABRIC_ID)
-        .ok_or_else(|| anyhow!("persistent Matter controller store is missing the WallVision administrator Fabric"))
+        .ok_or_else(|| {
+            anyhow!(
+                "persistent Matter controller store is missing the WallVision administrator Fabric"
+            )
+        })
 }
 
-fn removable_fabric_id(
-    target_fabric_id: Option<u64>,
-    local_fabric_id: u64,
-) -> Result<u64, String> {
+fn removable_fabric_id(target_fabric_id: Option<u64>, local_fabric_id: u64) -> Result<u64, String> {
     match target_fabric_id {
         None => Err("the requested Matter Fabric index does not exist on this device".into()),
-        Some(fabric_id) if fabric_id == local_fabric_id => {
-            Err("The WallVision administrator Fabric is protected and cannot be removed here".into())
-        }
+        Some(fabric_id) if fabric_id == local_fabric_id => Err(
+            "The WallVision administrator Fabric is protected and cannot be removed here".into(),
+        ),
         Some(fabric_id) => Ok(fabric_id),
     }
 }

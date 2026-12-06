@@ -31,8 +31,7 @@ use rs_matter::dm::clusters::decl::bridged_device_basic_information::{
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
-use rs_matter::dm::networks::eth::EthNetwork;
-use rs_matter::dm::networks::SysNetifs;
+use rs_matter::dm::networks::{eth::EthNetwork, SysNetifs};
 use rs_matter::dm::{
     Async, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler, Endpoint,
     Handler, HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata,
@@ -333,46 +332,40 @@ impl Handler for PanelDispatcher {
         ctx: impl ReadContext,
         reply: impl ReadReply,
     ) -> Result<(), Error> {
-            let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
-            let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
-            let handler = self
-                .handlers
-                .get(&endpoint_id)
-                .ok_or(ErrorCode::EndpointNotFound)?;
+        let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
+        let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
+        let handler = self
+            .handlers
+            .get(&endpoint_id)
+            .ok_or(ErrorCode::EndpointNotFound)?;
 
-            if cluster_id == desc::DescHandler::CLUSTER.id {
-                handler.desc.read(ctx, reply)
-            } else if cluster_id == BridgedHandler::CLUSTER.id {
-                handler.bridged.read(ctx, reply)
-            } else if cluster_id == PanelHooks::CLUSTER.id {
-                on_off::HandlerAdaptor(&handler.on_off)
-                    .read(ctx, reply)
-            } else {
-                Err(ErrorCode::AttributeNotFound.into())
-            }
+        if cluster_id == desc::DescHandler::CLUSTER.id {
+            handler.desc.read(ctx, reply)
+        } else if cluster_id == BridgedHandler::CLUSTER.id {
+            handler.bridged.read(ctx, reply)
+        } else if cluster_id == PanelHooks::CLUSTER.id {
+            on_off::HandlerAdaptor(&handler.on_off).read(ctx, reply)
+        } else {
+            Err(ErrorCode::AttributeNotFound.into())
         }
     }
 
-    fn write(
-        &self,
-        ctx: impl WriteContext,
-    ) -> Result<(), Error> {
-            let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
-            let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
-            let handler = self
-                .handlers
-                .get(&endpoint_id)
-                .ok_or(ErrorCode::EndpointNotFound)?;
+    fn write(&self, ctx: impl WriteContext) -> Result<(), Error> {
+        let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
+        let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
+        let handler = self
+            .handlers
+            .get(&endpoint_id)
+            .ok_or(ErrorCode::EndpointNotFound)?;
 
-            if cluster_id == desc::DescHandler::CLUSTER.id {
-                handler.desc.write(ctx)
-            } else if cluster_id == BridgedHandler::CLUSTER.id {
-                handler.bridged.write(ctx)
-            } else if cluster_id == PanelHooks::CLUSTER.id {
-                on_off::HandlerAdaptor(&handler.on_off).write(ctx)
-            } else {
-                Err(ErrorCode::AttributeNotFound.into())
-            }
+        if cluster_id == desc::DescHandler::CLUSTER.id {
+            handler.desc.write(ctx)
+        } else if cluster_id == BridgedHandler::CLUSTER.id {
+            handler.bridged.write(ctx)
+        } else if cluster_id == PanelHooks::CLUSTER.id {
+            on_off::HandlerAdaptor(&handler.on_off).write(ctx)
+        } else {
+            Err(ErrorCode::AttributeNotFound.into())
         }
     }
 
@@ -381,23 +374,21 @@ impl Handler for PanelDispatcher {
         ctx: impl InvokeContext,
         reply: impl InvokeReply,
     ) -> Result<(), Error> {
-            let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
-            let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
-            let handler = self
-                .handlers
-                .get(&endpoint_id)
-                .ok_or(ErrorCode::EndpointNotFound)?;
+        let endpoint_id = ctx.endpt().ok_or(ErrorCode::EndpointNotFound)?;
+        let cluster_id = ctx.cluster().ok_or(ErrorCode::ClusterNotFound)?;
+        let handler = self
+            .handlers
+            .get(&endpoint_id)
+            .ok_or(ErrorCode::EndpointNotFound)?;
 
-            if cluster_id == desc::DescHandler::CLUSTER.id {
-                handler.desc.invoke(ctx, reply)
-            } else if cluster_id == BridgedHandler::CLUSTER.id {
-                handler.bridged.invoke(ctx, reply)
-            } else if cluster_id == PanelHooks::CLUSTER.id {
-                on_off::HandlerAdaptor(&handler.on_off)
-                    .invoke(ctx, reply)
-            } else {
-                Err(ErrorCode::CommandNotFound.into())
-            }
+        if cluster_id == desc::DescHandler::CLUSTER.id {
+            handler.desc.invoke(ctx, reply)
+        } else if cluster_id == BridgedHandler::CLUSTER.id {
+            handler.bridged.invoke(ctx, reply)
+        } else if cluster_id == PanelHooks::CLUSTER.id {
+            on_off::HandlerAdaptor(&handler.on_off).invoke(ctx, reply)
+        } else {
+            Err(ErrorCode::CommandNotFound.into())
         }
     }
 

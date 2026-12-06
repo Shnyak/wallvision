@@ -37,6 +37,7 @@ CAMERA_BRIDGE_ACTIVE_PATH = STATE_DIR / "camera-bridge-active.json"
 CAMERA_DHCP_CONFIG_PATH = STATE_DIR / "camera-dhcp.conf"
 CAMERA_DHCP_UNIT_PATH = Path("/etc/systemd/system/wallvision-camera-dhcp.service")
 CAMERA_DHCP_UNIT = "wallvision-camera-dhcp.service"
+CAMERA_NM_UNMANAGED_PATH = Path("/etc/NetworkManager/conf.d/90-wallvision-camera-bridge.conf")
 PROFILE_DIR = Path("/etc/NetworkManager/system-connections")
 MAX_REQUEST = 65536
 MAX_OUTPUT = 65536
@@ -317,15 +318,81 @@ def device_snapshot(interface):
     if device_type is None:
         raise BrokerError("selected network adapter is not present")
     details = run_exec([
-        NMCLI, "--get-values", "GENERAL.TYPE,GENERAL.HWADDR,GENERAL.CON-UUID",
+        NMCLI, "--get-values",
+        "GENERAL.TYPE,GENERAL.HWADDR,GENERAL.CON-UUID,GENERAL.MANAGED",
         "device", "show", interface,
     ]).splitlines()
-    details += [""] * (3 - len(details))
+    details += [""] * (4 - len(details))
+    managed_text = details[3].strip().lower()
+    managed = True if managed_text in ("yes", "true") else False if managed_text in ("no", "false") else None
     return {
         "kind": details[0].strip() or device_type,
         "mac": details[1].strip().lower() if details[1].strip() not in ("", "--") else "",
         "connection_uuid": details[2].strip() if details[2].strip() not in ("", "--") else "",
+        "managed": managed,
     }
+
+
+def camera_nm_unmanaged_contents(config):
+    """Match only the selected camera adapter by its verified hardware address."""
+    config = camera_bridge.validate_bridge_request(config)
+    return (
+        "[device-wallvision-camera-bridge]\\n"
+        "match-device=mac:" + config["camera_mac"] + "\\n"
+        "managed=0\\n"
+    )
+
+
+def ensure_camera_nm_unmanaged(config):
+    """Persistently exclude the camera NIC from NetworkManager ownership."""
+    expected = camera_nm_unmanaged_contents(config)
+    path = CAMERA_NM_UNMANAGED_PATH
+    if path.exists():
+        try:
+            metadata = path.lstat()
+            current = path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise BrokerError("camera NetworkManager ownership file is unavailable") from error
+        if not stat.S_ISREG(metadata.st_mode) or current != expected:
+            raise BrokerError("camera NetworkManager ownership file belongs to another configuration")
+    else:
+        atomic_text(path, expected, 0o644)
+    run_exec([NMCLI, "general", "reload"], timeout=15)
+    run_exec([NMCLI, "device", "set", config["camera_interface"], "managed", "no"], timeout=10)
+    snapshot = device_snapshot(config["camera_interface"])
+    if snapshot.get("mac", "").lower() != config["camera_mac"] or snapshot.get("managed") is not False:
+        raise BrokerError("NetworkManager did not release the selected camera adapter")
+    return True
+
+
+def restore_camera_network_manager(config, state):
+    """Remove only our MAC-scoped exclusion and restore the prior NM profile."""
+    if not state.get("camera_nm_unmanaged_config_created", False):
+        return False
+    path = CAMERA_NM_UNMANAGED_PATH
+    expected = camera_nm_unmanaged_contents(config)
+    if path.exists():
+        try:
+            metadata = path.lstat()
+            current = path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise BrokerError("camera NetworkManager ownership file is unavailable") from error
+        if not stat.S_ISREG(metadata.st_mode) or current != expected:
+            raise BrokerError("camera NetworkManager ownership file was changed outside WallVision")
+        path.unlink()
+    run_exec([NMCLI, "general", "reload"], timeout=15)
+    if state.get("original_nm_managed", False):
+        run_exec([NMCLI, "device", "set", config["camera_interface"], "managed", "yes"], timeout=10)
+        connection_uuid = state.get("original_connection_uuid", "")
+        if not connection_uuid or not UUID_RE.fullmatch(connection_uuid):
+            raise BrokerError("original NetworkManager connection is unavailable for camera adapter recovery")
+        run_exec([
+            NMCLI, "connection", "up", "uuid", connection_uuid,
+            "ifname", config["camera_interface"],
+        ], timeout=35)
+        return True
+    run_exec([NMCLI, "device", "set", config["camera_interface"], "managed", "no"], timeout=10)
+    return False
 
 
 def ip_keyfile_section(name, settings):
@@ -1220,8 +1287,19 @@ def load_active_camera_bridge():
             raise ValueError("invalid original link state")
         if not isinstance(state.get("original_guard_present"), bool):
             raise ValueError("invalid original firewall guard state")
+        if state.get("original_nm_managed", False) not in (True, False):
+            raise ValueError("invalid original NetworkManager managed state")
+        if state.get("camera_nm_unmanaged_config_created", False) not in (True, False):
+            raise ValueError("invalid NetworkManager ownership state")
+        if state.get("original_connection_uuid", "") and not UUID_RE.fullmatch(state["original_connection_uuid"]):
+            raise ValueError("invalid original NetworkManager connection UUID")
+        if state.get("original_nm_managed", False) and not state.get("original_connection_uuid"):
+            raise ValueError("managed camera interface has no original connection")
         if not isinstance(state.get("camera_forward_created"), bool) or not isinstance(state.get("camera_postrouting_created"), bool):
             raise ValueError("invalid firewall ownership state")
+        state.setdefault("original_connection_uuid", "")
+        state.setdefault("original_nm_managed", False)
+        state.setdefault("camera_nm_unmanaged_config_created", False)
         return state
     except (OSError, ValueError, TypeError, camera_bridge.BridgeConfigError) as error:
         raise BrokerError("confirmed camera bridge state is unavailable or invalid") from error
@@ -1250,6 +1328,8 @@ def restore_active_camera_bridge():
     uplink = device_snapshot(config["uplink_interface"])
     if camera.get("mac", "").lower() != config["camera_mac"] or uplink.get("mac", "").lower() != config["uplink_mac"]:
         raise BrokerError("confirmed camera bridge adapter identity changed; refusing automatic network changes")
+    if state.get("camera_nm_unmanaged_config_created"):
+        ensure_camera_nm_unmanaged(config)
     rules = run_exec([IP, "-4", "rule", "show"], timeout=5)
     rule_match = re.search(r"^\s*" + str(config["rule_priority"]) + r":\s*(.*?)$", rules, re.MULTILINE)
     expected_rule = "from " + config["camera_cidr"] + " lookup " + str(config["table"])
@@ -1333,13 +1413,15 @@ def deactivate_camera_bridge(preserve_shared=False):
     camera_address = config["camera_address"] + "/" + str(
         ipaddress.ip_network(config["camera_cidr"]).prefixlen
     )
-    run_exec([IP, "addr", "del", camera_address, "dev", config["camera_interface"]],
-             timeout=8, check=False)
-    for address in state["original_addresses"]:
-        run_exec([IP, "addr", "replace", address, "dev", config["camera_interface"]],
+    restored_by_nm = restore_camera_network_manager(config, state)
+    if not restored_by_nm:
+        run_exec([IP, "addr", "del", camera_address, "dev", config["camera_interface"]],
                  timeout=8, check=False)
-    run_exec([IP, "link", "set", "dev", config["camera_interface"],
-              "up" if state["original_link_up"] else "down"], timeout=8)
+        for address in state["original_addresses"]:
+            run_exec([IP, "addr", "replace", address, "dev", config["camera_interface"]],
+                     timeout=8, check=False)
+        run_exec([IP, "link", "set", "dev", config["camera_interface"],
+                  "up" if state["original_link_up"] else "down"], timeout=8, check=False)
     if not preserve_shared and not has_forwarding_rules and state["original_ip_forward"] == "0":
         set_ip_forward("0")
     CAMERA_BRIDGE_ACTIVE_PATH.unlink()
@@ -1385,7 +1467,7 @@ def remove_all_forwarding():
 
 @contextlib.contextmanager
 def forwarding_state_lock():
-    """Serialize NAT state changes against confirmation and rollback timers."""
+    """Serialize NetworkManager, Camera Bridge and NAT state transitions."""
     STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = STATE_DIR / "forwarding.lock"
     with lock_path.open("a", encoding="ascii") as stream:
@@ -1398,16 +1480,12 @@ def forwarding_state_lock():
 
 def dispatch(request):
     operation = request.get("op")
-    if operation in {
-        "add_forwarding", "confirm_forwarding", "delete_forwarding",
-        "list_forwarding", "apply_camera_bridge", "confirm_camera_bridge",
-        "rollback_camera_bridge", "deactivate_camera_bridge", "camera_bridge_status",
-    }:
-        with forwarding_state_lock():
-            return dispatch_forwarding(request) if operation in {
-                "add_forwarding", "confirm_forwarding", "delete_forwarding", "list_forwarding"
-            } else dispatch_non_forwarding(request)
-    return dispatch_non_forwarding(request)
+    # Serialize every broker request that can touch NetworkManager or shared
+    # forwarding state. A profile change must not race Camera Bridge activation.
+    with forwarding_state_lock():
+        return dispatch_forwarding(request) if operation in {
+            "add_forwarding", "confirm_forwarding", "delete_forwarding", "list_forwarding"
+        } else dispatch_non_forwarding(request)
 
 
 def dispatch_forwarding(request):
@@ -1566,16 +1644,18 @@ def restore_camera_bridge_state(transaction_id, state):
     camera_address = config["camera_address"] + "/" + str(
         ipaddress.ip_network(config["camera_cidr"]).prefixlen
     )
-    # Remove only the address installed by WallVision, then restore the
-    # exact pre-transaction IPv4 addresses without flushing the interface.
-    run_exec([IP, "addr", "del", camera_address, "dev", interface],
-             timeout=8, check=False)
-    for address in state["original_addresses"]:
-        run_exec([IP, "addr", "replace", address, "dev", interface],
+    # Return ownership to NetworkManager when it managed this adapter before
+    # the transaction; otherwise restore only the original kernel addresses.
+    restored_by_nm = restore_camera_network_manager(config, state)
+    if not restored_by_nm:
+        run_exec([IP, "addr", "del", camera_address, "dev", interface],
                  timeout=8, check=False)
-    run_exec([IP, "link", "set", "dev", interface,
-              "up" if state["original_link_up"] else "down"],
-             timeout=8, check=False)
+        for address in state["original_addresses"]:
+            run_exec([IP, "addr", "replace", address, "dev", interface],
+                     timeout=8, check=False)
+        run_exec([IP, "link", "set", "dev", interface,
+                  "up" if state["original_link_up"] else "down"],
+                 timeout=8, check=False)
     delete_nft_rule("forward_guard", "wallvision:camera-bridge:guard-forward")
     delete_nft_rule("forward_guard", "wallvision:camera-bridge:guard-return")
     if state["original_ip_forward"] == "0":
@@ -1618,6 +1698,13 @@ def apply_camera_bridge(request):
     preflight = validate_camera_bridge({"op": "validate_camera_bridge", **intent})
     config = preflight["configuration"]
     camera_up, original_addresses = camera_bridge_snapshot(config["camera_interface"])
+    camera_nm = device_snapshot(config["camera_interface"])
+    if camera_nm.get("mac", "").lower() != config["camera_mac"]:
+        raise BrokerError("camera adapter identity changed before activation")
+    if not isinstance(camera_nm.get("managed"), bool):
+        raise BrokerError("cannot determine NetworkManager ownership of the camera adapter")
+    if camera_nm["managed"] and not camera_nm.get("connection_uuid"):
+        raise BrokerError("managed camera adapter must have an active NetworkManager profile before bridging")
     try:
         original_ip_forward = current_ip_forward()
     except Exception as error:
@@ -1630,6 +1717,9 @@ def apply_camera_bridge(request):
     state = camera_bridge.build_transaction_state(
         config, transaction_id, hashlib.sha256(token.encode("ascii")).hexdigest(),
         camera_up, original_addresses, original_ip_forward, original_guard_present,
+        original_connection_uuid=camera_nm.get("connection_uuid", ""),
+        original_nm_managed=camera_nm["managed"],
+        camera_nm_unmanaged_config_created=camera_nm["managed"],
     )
     state["created_at"] = int(__import__("time").time())
     state_path = transaction_path(transaction_id)
@@ -1645,6 +1735,9 @@ def apply_camera_bridge(request):
             config, camera_device, uplink_device
         ):
             raise BrokerError("selected adapter identity changed before activation")
+        if state["camera_nm_unmanaged_config_created"]:
+            ensure_camera_nm_unmanaged(config)
+            atomic_json(state_path, state)
         guard_required = original_guard_present or original_ip_forward == "0"
         ensure_nft_chains(guard_forwarding=guard_required)
         for command in camera_bridge.activation_plan(config):
@@ -1705,6 +1798,9 @@ def confirm_camera_bridge(request):
             "original_guard_present": state["original_guard_present"],
             "camera_forward_created": state["camera_forward_created"],
             "camera_postrouting_created": state["camera_postrouting_created"],
+            "original_connection_uuid": state.get("original_connection_uuid", ""),
+            "original_nm_managed": state.get("original_nm_managed", False),
+            "camera_nm_unmanaged_config_created": state.get("camera_nm_unmanaged_config_created", False),
         }
         atomic_json(CAMERA_BRIDGE_ACTIVE_PATH, active_state)
         stop_camera_bridge_rollback_timer(transaction_id)

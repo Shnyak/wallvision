@@ -118,7 +118,7 @@ class NetworkBrokerTests(unittest.TestCase):
             with patch.object(helper, "STATE_DIR", root / "state"), \
                  patch.object(helper, "PROFILE_DIR", root / "profiles"), \
                  patch.object(helper, "device_snapshot", return_value={
-                     "kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": "old-uuid"
+                     "kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
                  }), patch.object(helper, "start_rollback_timer"), \
                  patch.object(helper, "run_exec") as run:
                 captured = {}

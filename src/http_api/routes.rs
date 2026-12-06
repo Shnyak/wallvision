@@ -9,7 +9,7 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::http_api::handlers::{
-    backup, cameras, control, discovery, network, nvr_discovery, panels, restart, settings, status,
+    backup, cameras, control, discovery, matter, network, nvr_discovery, panels, restart, settings, status,
     update,
 };
 use crate::http_api::manager;
@@ -59,6 +59,11 @@ pub fn router(state: AppState) -> Router {
             post(nvr_discovery::discover_nvr_channels).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         // Read-only NetworkManager inventory and on-demand Wi-Fi scan.
+        .route(
+            "/api/matter/settings",
+            get(matter::get_settings).put(matter::update_settings),
+        )
+        .route("/api/matter/status", get(matter::get_status))
         .route("/api/network", get(network::status))
         .route("/api/network/wifi/scan", post(network::scan_wifi))
         .route("/api/network/apply", post(network::apply_profile))

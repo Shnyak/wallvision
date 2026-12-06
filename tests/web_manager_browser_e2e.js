@@ -93,6 +93,9 @@ async function main() {
     const pageErrors = [];
     const networkApplyRequests = [];
     const cameraBridgeValidationRequests = [];
+    const cameraBridgeApplyRequests = [];
+    const cameraBridgeConfirmRequests = [];
+    const cameraBridgeDeactivateRequests = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
     await page.route("**/api/network**", async (route) => {
@@ -137,6 +140,23 @@ async function main() {
           contentType: "application/json",
           body: JSON.stringify({ valid: true, checks: ["interfaces", "mac_binding", "gateway", "subnet_overlap", "policy_rule", "routing_table"] })
         });
+      }
+      if (url.pathname === "/api/network/camera-bridge/apply" && request.method() === "POST") {
+        cameraBridgeApplyRequests.push(request.postDataJSON());
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          transaction_id: "browser-camera-bridge-transaction",
+          token: "browser-camera-bridge-token",
+          rollback_seconds: 90, camera_interface: "eth0", uplink_interface: "wlan1",
+          pending_confirmation: true
+        }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge/confirm" && request.method() === "POST") {
+        cameraBridgeConfirmRequests.push(request.postDataJSON());
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ confirmed: true, camera_interface: "eth0" }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge" && request.method() === "DELETE") {
+        cameraBridgeDeactivateRequests.push(true);
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ camera_bridge_deactivated: true }) });
       }
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
         networkApplyRequests.push(request.postDataJSON());
@@ -201,7 +221,7 @@ async function main() {
     await page.locator("#camera-bridge-form").locator("button[type='submit']").click();
     await waitFor(
       page,
-      () => document.querySelector("#bridge-result")?.textContent.includes("завершилась успешно"),
+      () => document.querySelector("#bridge-result")?.textContent.includes("Проверка пройдена"),
       "Camera Bridge preflight did not report success"
     );
     assert.equal(cameraBridgeValidationRequests.length, 1);
@@ -212,6 +232,24 @@ async function main() {
     assert.equal(cameraBridgeValidationRequests[0].camera_address, "192.168.50.1");
     assert.equal(cameraBridgeValidationRequests[0].pool_start, "192.168.50.100");
     assert.equal(cameraBridgeValidationRequests[0].pool_end, "192.168.50.150");
+    assert.equal(await page.locator("#bridge-apply").isEnabled(), true);
+    await page.locator("#bridge-apply").click();
+    await waitFor(page, () => document.querySelector("#bridge-transaction")?.hidden === false,
+      "Camera Bridge activation did not expose confirmation details");
+    assert.equal(cameraBridgeApplyRequests.length, 1);
+    assert.equal(cameraBridgeApplyRequests[0].camera_interface, "eth0");
+    assert.equal(await page.locator("#bridge-transaction-id").inputValue(), "browser-camera-bridge-transaction");
+    await page.locator("#bridge-confirm").click();
+    await waitFor(page, () => document.querySelector("#bridge-transaction")?.hidden === true,
+      "Camera Bridge confirmation did not complete");
+    assert.equal(cameraBridgeConfirmRequests.length, 1);
+    assert.equal(cameraBridgeConfirmRequests[0].transaction_id, "browser-camera-bridge-transaction");
+    assert.equal(cameraBridgeConfirmRequests[0].token, "browser-camera-bridge-token");
+    assert.equal(await page.locator("#bridge-deactivate").isVisible(), true);
+    await page.locator("#bridge-deactivate").click();
+    await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === true,
+      "Camera Bridge deactivation did not complete");
+    assert.equal(cameraBridgeDeactivateRequests.length, 1);
     assert.equal(await page.locator("#network-transaction-id").inputValue(), "browser-network-transaction");
 
     // A clean boot exposes the wall and Manager without asking for the master password.

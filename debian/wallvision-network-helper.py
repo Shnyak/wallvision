@@ -434,7 +434,9 @@ def ensure_camera_dhcp_service(config):
         else:
             atomic_text(path, expected, mode)
     run_exec([SYSTEMCTL, "daemon-reload"], timeout=15)
-    run_exec([SYSTEMCTL, "enable", "--now", CAMERA_DHCP_UNIT], timeout=20)
+    # Start for this live transaction only. The boot-restore service starts
+    # DHCP after it has restored a confirmed bridge; do not enable autostart.
+    run_exec([SYSTEMCTL, "start", CAMERA_DHCP_UNIT], timeout=20)
     return {"camera_dhcp_active": True}
 
 

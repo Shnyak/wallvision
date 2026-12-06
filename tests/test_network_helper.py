@@ -587,6 +587,21 @@ class NetworkBrokerTests(unittest.TestCase):
         remove_guard.assert_called_once_with()
         set_forward.assert_called_once_with("0")
 
+    def test_camera_dhcp_service_starts_without_enabling_boot_autostart(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(helper, "CAMERA_DHCP_CONFIG_PATH", Path(temporary) / "camera-dhcp.conf"), \
+                 patch.object(helper, "CAMERA_DHCP_UNIT_PATH", Path(temporary) / "wallvision-camera-dhcp.service"), \
+                 patch.object(helper, "run_exec") as run:
+                result = helper.ensure_camera_dhcp_service(config)
+        self.assertTrue(result["camera_dhcp_active"])
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn([helper.SYSTEMCTL, "start", helper.CAMERA_DHCP_UNIT], commands)
+        self.assertFalse(any(command[1:2] == ["enable"] for command in commands))
     def test_deactivate_refuses_when_camera_bridge_adapter_mac_changed(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",

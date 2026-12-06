@@ -1104,7 +1104,7 @@ def add_forwarding(request):
             # Do not adopt it or add WallVision rules when IPv4 forwarding was
             # already enabled; the bridge-specific shared-guard path above
             # handles the guard only when WallVision owns that transaction.
-            guard_active = changed and not guard_present
+            guard_active = changed or guard_present
     elif bridge_state:
         bridge_guard_active = (
             bridge_state["original_ip_forward"] == "0"

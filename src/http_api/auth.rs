@@ -401,6 +401,11 @@ fn privileged_write_route(method: &Method, path: &str) -> bool {
                 || path == "/api/matter/admin/commissioning/revoke"
                 || path == "/api/matter/admin/reset"
                 || path == "/api/network/forwarding"))
+        || (method == &Method::POST
+            && path
+                .strip_prefix("/api/network/forwarding/")
+                .and_then(|tail| tail.strip_suffix("/confirm"))
+                .is_some_and(|rule_id| !rule_id.is_empty() && !rule_id.contains('/')))
         || (method == &Method::DELETE
             && (single_path_segment(path, "/api/matter/admin/fabrics/")
                 || single_path_segment(path, "/api/network/profiles/")
@@ -523,6 +528,7 @@ mod tests {
             (Method::POST, "/api/network/camera-bridge/rollback"),
             (Method::DELETE, "/api/network/camera-bridge"),
             (Method::POST, "/api/network/forwarding"),
+            (Method::POST, "/api/network/forwarding/rule-1/confirm"),
             (Method::DELETE, "/api/network/forwarding/rule-1"),
             (Method::POST, "/api/network/forwarding/rule-1/confirm"),
             (Method::PUT, "/api/network/profiles/uuid-1"),

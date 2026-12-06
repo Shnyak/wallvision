@@ -154,6 +154,44 @@ def render_dnsmasq_config(config, lease_file="/var/lib/wallvision/network/camera
     return "\n".join(lines) + "\n"
 
 
+def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-dhcp.conf"):
+    """Return a dedicated foreground dnsmasq unit, not the host-wide service.
+
+    The broker installs/enables this unit only while a confirmed bridge
+    transaction is active. The dedicated config uses port=0 and binds DHCP
+    exclusively to the camera-facing interface.
+    """
+    if (
+        not isinstance(config_path, str)
+        or not config_path.startswith("/var/lib/wallvision/network/")
+        or ".." in config_path.split("/")
+        or "\\n" in config_path
+        or "\\x00" in config_path
+    ):
+        raise BridgeConfigError("unsafe DHCP configuration path")
+    return "\\n".join([
+        "[Unit]",
+        "Description=WallVision camera LAN DHCP service",
+        "After=network.target",
+        "ConditionPathExists=" + config_path,
+        "",
+        "[Service]",
+        "Type=simple",
+        "ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=" + config_path,
+        "Restart=on-failure",
+        "RestartSec=2s",
+        "NoNewPrivileges=true",
+        "ProtectSystem=strict",
+        "ProtectHome=true",
+        "ReadWritePaths=/var/lib/wallvision/network",
+        "CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN",
+        "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        "",
+    ])
+
 def policy_route_plan(config):
     """Return argv arrays; caller must resolve and verify both interface MACs."""
     config = validate_bridge_request(config)

@@ -402,7 +402,7 @@ fn single_path_segment_with_suffix(path: &str, prefix: &str, suffix: &str) -> bo
 /// trusted LAN without a master-password session. New write routes are denied
 /// by default until deliberately classified here.
 fn public_operational_write_route(method: &Method, path: &str) -> bool {
-    method == Method::POST
+    method == &Method::POST
         && (matches!(
             path,
             "/api/backup/export"
@@ -426,13 +426,13 @@ fn public_operational_write_route(method: &Method, path: &str) -> bool {
 }
 
 fn requires_master_session(method: &Method, path: &str) -> bool {
-    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+    if method == &Method::GET || method == &Method::HEAD || method == &Method::OPTIONS {
         return false;
     }
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
     }
-    if method == Method::POST && path == "/api/auth/setup" {
+    if method == &Method::POST && path == "/api/auth/setup" {
         return false;
     }
     !public_operational_write_route(method, path)

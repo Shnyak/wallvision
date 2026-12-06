@@ -1183,6 +1183,56 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertTrue(any(command[:6] == [helper.NFT, "add", "rule", "ip", "wallvision", "forward_guard"]
                                 and "ct" in command and "dnat" in command for command in commands))
 
+    def test_add_forwarding_uses_but_does_not_claim_a_preexisting_guard(self):
+        request = {
+            "op": "add_forwarding", "ingress_interface": "eth0",
+            "ingress_mac": "aa:bb:cc:dd:ee:01", "egress_interface": "eth1",
+            "egress_mac": "aa:bb:cc:dd:ee:02", "source_cidr": "192.168.1.0/24",
+            "protocol": "tcp", "external_port": 8554,
+            "destination_ip": "192.168.1.50", "destination_port": 554,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state_path = root / "forwarding.json"
+            def fake_run(command, **_kwargs):
+                if command[1:4] == ["-4", "route", "get"]:
+                    return "192.168.1.50 dev eth1 src 192.168.1.2"
+                if command[1:] == ["--version"]:
+                    return "nftables v1.0"
+                return ""
+            with patch.object(helper, "STATE_DIR", root), \
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", root / "camera-bridge-active.json"), \
+                 patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "device_snapshot", side_effect=[
+                     {"mac": request["ingress_mac"]}, {"mac": request["egress_mac"]},
+                 ]), \
+                 patch.object(helper, "local_port_conflict", return_value=False), \
+                 patch.object(helper, "run_exec", side_effect=fake_run), \
+                 patch.object(helper, "nft_chain_exists", return_value=True), \
+                 patch.object(helper, "start_forwarding_timer"), \
+                 patch.object(helper, "ensure_nft_chains") as ensure_chains, \
+                 patch.object(helper, "nft_rule_handle", return_value=None), \
+                 patch.object(helper, "add_nft_prerouting_rule"), \
+                 patch.object(helper, "add_nft_forward_rule") as add_forward_rule:
+                result = helper.add_forwarding(request)
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertTrue(result["rule"]["id"])
+            self.assertEqual(saved["ip_forward_original"], "1")
+            self.assertFalse(saved["ip_forward_changed"])
+            self.assertFalse(saved["guard_created"])
+            self.assertTrue(saved["guard_active"])
+            ensure_chains.assert_called_once_with(True)
+            self.assertTrue(add_forward_rule.call_args.args[1])
+            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", root / "camera-bridge-active.json"), \
+                 patch.object(helper, "remove_forwarding_guard") as remove_guard, \
+                 patch.object(helper, "set_ip_forward") as set_forward:
+                saved["rules"] = []
+                helper.cleanup_empty_forwarding_state(saved)
+            remove_guard.assert_not_called()
+            set_forward.assert_not_called()
+            self.assertFalse(state_path.exists())
+
     def test_missing_nftables_is_rejected_before_ipv4_forwarding_changes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

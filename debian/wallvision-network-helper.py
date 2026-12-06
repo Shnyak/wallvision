@@ -7,6 +7,7 @@ strictly typed, and authorized with SO_PEERCRED; no shell or secret argv.
 import contextlib
 import fcntl
 import hashlib
+import importlib.util
 import hmac
 import ipaddress
 import json
@@ -41,6 +42,12 @@ MAC_RE = re.compile(r"^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
 TXN_RE = re.compile(r"^[0-9a-f]{32}$")
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
+BRIDGE_MODULE_PATH = Path(__file__).with_name("camera_bridge.py")
+_BRIDGE_SPEC = importlib.util.spec_from_file_location("wallvision_camera_bridge", BRIDGE_MODULE_PATH)
+if _BRIDGE_SPEC is None or _BRIDGE_SPEC.loader is None:
+    raise RuntimeError("camera bridge planner is unavailable")
+camera_bridge = importlib.util.module_from_spec(_BRIDGE_SPEC)
+_BRIDGE_SPEC.loader.exec_module(camera_bridge)
 
 
 class BrokerError(Exception):
@@ -1147,8 +1154,81 @@ def dispatch_forwarding(request):
     raise BrokerError("unsupported forwarding operation")
 
 
+def validate_camera_bridge(request):
+    """Validate bridge intent against live adapter identity and route state.
+
+    This operation is deliberately read-only. It is the broker-side preflight
+    used before a later transactional activation operation is allowed.
+    """
+    validate_keys(request, ("op", "camera_interface", "camera_mac",
+                            "uplink_interface", "uplink_mac",
+                            "uplink_gateway", "uplink_dns"),
+                  ("camera_cidr", "camera_address", "pool_start", "pool_end",
+                   "lease", "occupied_networks", "rule_priority", "table"))
+    if request.get("op") != "validate_camera_bridge":
+        raise BrokerError("unsupported camera bridge operation")
+    intent = {key: value for key, value in request.items() if key != "op"}
+    try:
+        config = camera_bridge.validate_bridge_request(intent)
+    except camera_bridge.BridgeConfigError as error:
+        raise BrokerError(str(error)) from error
+
+    camera_device = device_snapshot(config["camera_interface"])
+    uplink_device = device_snapshot(config["uplink_interface"])
+    if camera_device["kind"] != "ethernet":
+        raise BrokerError("camera-facing adapter must be Ethernet")
+    if uplink_device["kind"] not in ("wifi", "ethernet"):
+        raise BrokerError("uplink adapter must be Wi-Fi or Ethernet")
+    if not camera_bridge.interfaces_are_distinct_and_bound(
+        config, camera_device, uplink_device
+    ):
+        raise BrokerError("selected adapter identity or MAC address changed")
+
+    routes_text = run_exec([IP, "-4", "-j", "route", "show", "table", "all"], timeout=8)
+    try:
+        routes = json.loads(routes_text or "[]")
+    except json.JSONDecodeError as error:
+        raise BrokerError("cannot safely inspect current IPv4 routes") from error
+    if not isinstance(routes, list) or len(routes) > 512:
+        raise BrokerError("current IPv4 route inventory is invalid or too large")
+    occupied = []
+    for route in routes:
+        if not isinstance(route, dict):
+            raise BrokerError("current IPv4 route inventory is invalid")
+        destination = route.get("dst")
+        if isinstance(destination, str) and destination not in ("default", "0.0.0.0/0"):
+            occupied.append(destination)
+    try:
+        config = camera_bridge.validate_bridge_request({
+            **{key: value for key, value in config.items()
+               if key not in ("occupied_networks",)},
+            "occupied_networks": occupied,
+        })
+    except camera_bridge.BridgeConfigError as error:
+        raise BrokerError(str(error)) from error
+
+    gateway_route = run_exec([IP, "-4", "route", "get", config["uplink_gateway"]], timeout=5)
+    gateway_fields = gateway_route.split()
+    if "dev" not in gateway_fields or gateway_fields[gateway_fields.index("dev") + 1] != config["uplink_interface"]:
+        raise BrokerError("selected uplink is not the active route to its gateway")
+
+    rules = run_exec([IP, "-4", "rule", "show"], timeout=5)
+    if re.search(r"^\\s*" + str(config["rule_priority"]) + r":", rules, re.MULTILINE):
+        raise BrokerError("camera bridge policy rule priority is already occupied")
+    table_routes = run_exec([IP, "-4", "route", "show", "table", str(config["table"])], timeout=5)
+    if table_routes.strip():
+        raise BrokerError("camera bridge policy routing table is already in use")
+
+    return {"validated": True, "configuration": config,
+            "camera_adapter": {"interface": config["camera_interface"], "mac": config["camera_mac"]},
+            "uplink_adapter": {"interface": config["uplink_interface"], "mac": config["uplink_mac"]},
+            "rollback_seconds": ROLLBACK_SECONDS}
+
+
 def dispatch_non_forwarding(request):
     operation = request.get("op")
+    if operation == "validate_camera_bridge":
+        return validate_camera_bridge(request)
     if operation == "apply_profile":
         return apply_profile(request)
     if operation == "confirm":

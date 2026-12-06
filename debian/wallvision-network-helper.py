@@ -242,7 +242,7 @@ def validate_profile_request(request):
         raise BrokerError("unsupported operation")
     interface = validate_interface(request["interface"])
     expected_mac = request["expected_mac"]
-    if not isinstance(expected_mac, str) or (expected_mac and not MAC_RE.fullmatch(expected_mac)):
+    if not isinstance(expected_mac, str) or not MAC_RE.fullmatch(expected_mac):
         raise BrokerError("invalid expected MAC address")
     kind = request["kind"]
     if kind not in ("ethernet", "wifi"):
@@ -403,7 +403,7 @@ def apply_profile(request):
     device = device_snapshot(profile["interface"])
     if device["kind"] != profile["kind"]:
         raise BrokerError("selected adapter type changed")
-    if profile["expected_mac"] and device["mac"] != profile["expected_mac"]:
+    if not device["mac"] or device["mac"] != profile["expected_mac"]:
         raise BrokerError("selected adapter MAC address changed")
 
     transaction_id = uuid.uuid4().hex
@@ -624,7 +624,7 @@ def validate_forwarding_request(request):
         raise BrokerError("ingress and egress adapters must be different")
     for field in ("ingress_mac", "egress_mac"):
         mac = request[field]
-        if not isinstance(mac, str) or (mac and not MAC_RE.fullmatch(mac)):
+        if not isinstance(mac, str) or not MAC_RE.fullmatch(mac):
             raise BrokerError("invalid forwarding adapter MAC")
     try:
         source_network = ipaddress.ip_network(request["source_cidr"], strict=False)
@@ -765,9 +765,9 @@ def add_forwarding(request):
     config = validate_forwarding_request(request)
     ingress = device_snapshot(config["ingress_interface"])
     egress = device_snapshot(config["egress_interface"])
-    if config["ingress_mac"] and ingress["mac"] != config["ingress_mac"]:
+    if not ingress["mac"] or ingress["mac"] != config["ingress_mac"]:
         raise BrokerError("ingress adapter MAC address changed")
-    if config["egress_mac"] and egress["mac"] != config["egress_mac"]:
+    if not egress["mac"] or egress["mac"] != config["egress_mac"]:
         raise BrokerError("egress adapter MAC address changed")
     route = run_exec([IP, "-4", "route", "get", config["destination_ip"]], timeout=5)
     route_fields = route.split()

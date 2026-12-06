@@ -12,7 +12,7 @@ Matter carries standard control and state, not video. RTSP URLs, camera streams,
 
 - One bridge/node identity for a WallVision installation.
 - Root endpoint `0` and Aggregator endpoint `1`.
-- One bridged-node endpoint for each configured panel, assigned persistently from `2..=254`. Exactly one panel may be active; selecting one endpoint routes to the existing Core panel-selection operation and updates the reported states consistently.
+- One bridged-node endpoint for each configured panel, assigned persistently from `2..=254`, with Bridged Basic Information and standard On/Off clusters. Exactly one panel may be active; selecting one endpoint routes to the existing Core panel-selection operation and updates the reported states consistently.
 - A separate display/screen endpoint `255`, routed through the existing screen-control operation where available.
 - Standard root-node Basic Information, Descriptor, access-control, commissioning and operational-credentials behavior supplied by the Matter stack.
 - Availability/diagnostics only through appropriate standard clusters; do not invent vendor-specific clusters for ordinary panel and screen controls.
@@ -73,12 +73,15 @@ No dependency is approved for the production build until the feature-gated ARM64
 
 ## Current implementation status
 
-The first Core-side implementation is `src/matter_bridge.rs`. It provides a typed adapter for:
+The Core-side implementation in `src/matter_bridge.rs` provides a typed adapter for:
 - listing configured panels as endpoint descriptors;
 - reading active-panel and display-power state;
 - selecting a panel through `PanelManager`;
-- controlling display power through the existing pause/resume path.
+- controlling display power through the existing pause/resume path;
+- producing snapshots with persistent endpoint identities through `snapshot_with_registry`.
 
-This adapter is intentionally not a Matter protocol server. It has no Matter dependency, commissioning, fabric store, mDNS advertiser or cluster handlers yet. Panel endpoint IDs are currently derived from sorted panel IDs and are therefore not production-stable across configuration changes. Before commissioning is enabled, persistent endpoint assignments and fabric storage must be implemented.
+Persistent endpoint assignments are implemented in `src/matter_endpoint_registry.rs`. The registry reserves endpoint 1 for the Aggregator, allocates panel endpoints in the range 2..=254, and reserves endpoint 255 for display power. Assignments survive restarts and panel reordering; removed IDs remain reserved and are not automatically reused. The registry is atomically written under a restrictive directory/file permission policy.
 
-The adapter is a narrow Core boundary: future Matter cluster handlers should call these typed methods only. They must not call arbitrary REST endpoints or shell commands.
+This is still Core groundwork, not a Matter protocol server. The branch does not yet include the `rs-matter` dependency, cluster handlers, commissioning, fabric persistence, mDNS advertising, Multi-Admin or Web Manager controls. Those remain the next implementation stages.
+
+The adapter is a narrow Core boundary: Matter cluster handlers must call these typed methods only. They must not call arbitrary REST endpoints or shell commands.

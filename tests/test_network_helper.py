@@ -537,6 +537,74 @@ class NetworkBrokerTests(unittest.TestCase):
             self.assertFalse(helper.transaction_path(transaction_id).exists())
             stop.assert_called_once_with(transaction_id)
 
+    def test_deactivate_confirmed_camera_bridge_restores_only_owned_resources(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": ["192.168.50.2/24"],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        devices = {
+            "eth0": {"mac": config["camera_mac"]},
+            "wlan1": {"mac": config["uplink_mac"]},
+        }
+        commands = []
+        def fake_run(command, **_kwargs):
+            commands.append(list(command))
+            if command[1:4] == ["-4", "rule", "show"]:
+                return "0: from all lookup local\\n12000: from 192.168.50.0/24 lookup 200\\n"
+            if command[1:5] == ["-4", "route", "show", "table"]:
+                return ("192.168.50.0/24 dev eth0 src 192.168.50.1\\n"
+                        "default via 192.0.2.1 dev wlan1\\n")
+            return ""
+        with tempfile.TemporaryDirectory() as temporary, \\
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+             patch.object(helper, "device_snapshot", side_effect=lambda name: devices[name]), \\
+             patch.object(helper, "run_exec", side_effect=fake_run), \\
+             patch.object(helper, "nft_chain_exists", return_value=True), \\
+             patch.object(helper, "nft_rule_handle", return_value="9"), \\
+             patch.object(helper, "read_forwarding_state", return_value={"rules": []}), \\
+             patch.object(helper, "remove_forwarding_guard") as remove_guard, \\
+             patch.object(helper, "set_ip_forward") as set_forward:
+            helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
+            result = helper.deactivate_camera_bridge()
+        self.assertTrue(result["camera_bridge_deactivated"])
+        self.assertFalse(helper.CAMERA_BRIDGE_ACTIVE_PATH.exists())
+        self.assertIn([helper.IP, "addr", "replace", "192.168.50.2/24", "dev", "eth0"], commands)
+        self.assertIn([helper.IP, "link", "set", "dev", "eth0", "down"], commands)
+        self.assertTrue(any(command[1:4] == ["-4", "rule", "del"] for command in commands))
+        self.assertTrue(any("camera_forward" in command and "flush" in command for command in commands))
+        remove_guard.assert_called_once_with()
+        set_forward.assert_called_once_with("0")
+
+    def test_deactivate_refuses_when_camera_bridge_adapter_mac_changed(self):
+        config = helper.camera_bridge.validate_bridge_request({
+            "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",
+            "uplink_interface": "wlan1", "uplink_mac": "02:00:00:00:00:02",
+            "uplink_gateway": "192.0.2.1", "uplink_dns": ["192.0.2.53"],
+        })
+        state = {
+            "status": "active", "config": config,
+            "original_link_up": False, "original_addresses": [],
+            "original_ip_forward": "0", "original_guard_present": False,
+            "camera_forward_created": True, "camera_postrouting_created": True,
+        }
+        with tempfile.TemporaryDirectory() as temporary, \\
+             patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", Path(temporary) / "camera-bridge-active.json"), \\
+             patch.object(helper, "device_snapshot", side_effect=[
+                 {"mac": "02:00:00:00:00:99"}, {"mac": config["uplink_mac"]},
+             ]), patch.object(helper, "run_exec") as run:
+            helper.atomic_json(helper.CAMERA_BRIDGE_ACTIVE_PATH, state)
+            with self.assertRaisesRegex(helper.BrokerError, "adapter identity changed"):
+                helper.deactivate_camera_bridge()
+        run.assert_not_called()
+        self.assertTrue(helper.CAMERA_BRIDGE_ACTIVE_PATH.exists())
+
     def test_boot_restore_reapplies_confirmed_camera_bridge_idempotently(self):
         config = helper.camera_bridge.validate_bridge_request({
             "camera_interface": "eth0", "camera_mac": "02:00:00:00:00:01",

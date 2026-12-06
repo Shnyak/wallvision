@@ -1169,6 +1169,70 @@ def restore_active_camera_bridge():
     return {"camera_bridge_restored": True, "camera_interface": config["camera_interface"]}
 
 
+def deactivate_camera_bridge(preserve_shared=False):
+    """Remove only the confirmed Camera Bridge resources and restore its snapshot."""
+    if not CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        return {"camera_bridge_deactivated": False}
+    state = load_active_camera_bridge()
+    config = state["config"]
+    camera = device_snapshot(config["camera_interface"])
+    uplink = device_snapshot(config["uplink_interface"])
+    if camera.get("mac", "").lower() != config["camera_mac"] or uplink.get("mac", "").lower() != config["uplink_mac"]:
+        raise BrokerError("confirmed camera bridge adapter identity changed; refusing deactivation")
+    rules = run_exec([IP, "-4", "rule", "show"], timeout=5)
+    rule_match = re.search(r"^\\s*" + str(config["rule_priority"]) + r":\\s*(.*?)$", rules, re.MULTILINE)
+    expected_rule = "from " + config["camera_cidr"] + " lookup " + str(config["table"])
+    if rule_match and rule_match.group(1).strip() != expected_rule:
+        raise BrokerError("camera bridge policy priority is now owned by another rule")
+    table_routes = run_exec([IP, "-4", "route", "show", "table", str(config["table"])], timeout=5)
+    allowed_routes = {
+        config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"],
+        "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"],
+    }
+    if table_routes.strip() and any(line.strip() not in allowed_routes for line in table_routes.splitlines()):
+        raise BrokerError("camera bridge routing table contains foreign routes; refusing deactivation")
+    # Delete only the dedicated chains created by this feature.
+    for command in camera_bridge.rollback_plan(config):
+        if command[1:4] == ["flush", "chain", "ip"] or command[1:4] == ["delete", "chain", "ip"]:
+            chain = command[4]
+            owned = state["camera_postrouting_created"] if chain == "camera_postrouting" else state["camera_forward_created"]
+            if not owned or not nft_chain_exists(chain):
+                continue
+        elif command[1:4] == ["-4", "rule", "del"] and not rule_match:
+            continue
+        elif command[1:4] == ["-4", "route", "del"]:
+            if not table_routes.strip():
+                continue
+            if command[5] == "default":
+                if not any(line.strip() == "default via " + config["uplink_gateway"] + " dev " + config["uplink_interface"] for line in table_routes.splitlines()):
+                    continue
+            elif not any(line.strip() == config["camera_cidr"] + " dev " + config["camera_interface"] + " src " + config["camera_address"] for line in table_routes.splitlines()):
+                continue
+        elif command[1:3] == ["addr", "del"]:
+            pass
+        run_exec(command, timeout=10, check=False)
+    delete_nft_rule("forward_guard", "wallvision:camera-bridge:guard-forward")
+    delete_nft_rule("forward_guard", "wallvision:camera-bridge:guard-return")
+    forwarding = read_forwarding_state()
+    has_forwarding_rules = bool(forwarding.get("rules"))
+    if not preserve_shared and not has_forwarding_rules and not state["original_guard_present"]:
+        remove_forwarding_guard()
+    camera_address = config["camera_address"] + "/" + str(
+        ipaddress.ip_network(config["camera_cidr"]).prefixlen
+    )
+    run_exec([IP, "addr", "del", camera_address, "dev", config["camera_interface"]],
+             timeout=8, check=False)
+    for address in state["original_addresses"]:
+        run_exec([IP, "addr", "replace", address, "dev", config["camera_interface"]],
+                 timeout=8, check=False)
+    run_exec([IP, "link", "set", "dev", config["camera_interface"],
+              "up" if state["original_link_up"] else "down"], timeout=8)
+    if not preserve_shared and not has_forwarding_rules and state["original_ip_forward"] == "0":
+        set_ip_forward("0")
+    CAMERA_BRIDGE_ACTIVE_PATH.unlink()
+    return {"camera_bridge_deactivated": True, "camera_interface": config["camera_interface"]}
+
+
 def restore_network_state():
     rolled_back = rollback_pending_network_transactions()
     forwarding = restore_forwarding()
@@ -1178,7 +1242,14 @@ def restore_network_state():
 
 def remove_all_network_state():
     rollback_pending_network_transactions()
-    return remove_all_forwarding()
+    active_state = load_active_camera_bridge() if CAMERA_BRIDGE_ACTIVE_PATH.exists() else None
+    bridge = deactivate_camera_bridge(preserve_shared=True)
+    forwarding = remove_all_forwarding()
+    if active_state and active_state["original_ip_forward"] == "0":
+        if not active_state["original_guard_present"]:
+            remove_forwarding_guard()
+        set_ip_forward("0")
+    return {**forwarding, **bridge}
 
 
 def remove_all_forwarding():
@@ -1210,7 +1281,7 @@ def dispatch(request):
     if operation in {
         "add_forwarding", "confirm_forwarding", "delete_forwarding",
         "list_forwarding", "apply_camera_bridge", "confirm_camera_bridge",
-        "rollback_camera_bridge",
+        "rollback_camera_bridge", "deactivate_camera_bridge",
     }:
         with forwarding_state_lock():
             return dispatch_forwarding(request) if operation in {
@@ -1527,6 +1598,9 @@ def dispatch_non_forwarding(request):
         return apply_camera_bridge(request)
     if operation == "confirm_camera_bridge":
         return confirm_camera_bridge(request)
+    if operation == "deactivate_camera_bridge":
+        validate_keys(request, ("op",))
+        return deactivate_camera_bridge()
     if operation == "rollback_camera_bridge":
         validate_keys(request, ("op", "transaction_id", "token"))
         _path, state = load_camera_bridge_transaction(request["transaction_id"])

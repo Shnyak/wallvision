@@ -42,7 +42,7 @@ MAC_RE = re.compile(r"^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
 TXN_RE = re.compile(r"^[0-9a-f]{32}$")
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
-BRIDGE_MODULE_PATH = Path(__file__).with_name("camera_bridge.py")
+BRIDGE_MODULE_PATH = Path(__file__).with_name("wallvision-camera-bridge.py")
 _BRIDGE_SPEC = importlib.util.spec_from_file_location("wallvision_camera_bridge", BRIDGE_MODULE_PATH)
 if _BRIDGE_SPEC is None or _BRIDGE_SPEC.loader is None:
     raise RuntimeError("camera bridge planner is unavailable")

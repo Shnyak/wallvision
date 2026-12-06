@@ -202,3 +202,20 @@ pub async fn close_commissioning_window(
         ))
     }
 }
+
+
+#[cfg(all(test, feature = "matter"))]
+mod tests {
+    use super::render_commissioning_qr;
+
+    #[test]
+    fn commissioning_qr_is_a_standalone_svg() {
+        let svg = render_commissioning_qr("MT:TEST-MATTER-ONBOARDING")
+            .expect("test payload should fit in a QR code");
+        assert!(svg.starts_with("<svg "));
+        assert!(svg.contains("viewBox="));
+        assert!(svg.contains("<path "));
+        assert!(svg.contains("fill=\"white\""));
+        assert!(svg.contains("fill=\"black\""));
+    }
+}

@@ -853,7 +853,13 @@ def remove_forwarding_guard():
 
 
 def cleanup_empty_forwarding_state(state):
-    remove_forwarding_guard()
+    # A confirmed Camera Bridge may still depend on forwarding and the shared
+    # default-drop guard after the final DNAT rule is removed. Keep the empty
+    # ownership record until the bridge is deactivated.
+    if CAMERA_BRIDGE_ACTIVE_PATH.exists():
+        return False
+    if state.get("guard_created", state.get("ip_forward_changed", False)):
+        remove_forwarding_guard()
     if state.get("ip_forward_changed") and state.get("ip_forward_original") in ("0", "1"):
         if current_ip_forward() == "1":
             set_ip_forward(state["ip_forward_original"])
@@ -861,6 +867,7 @@ def cleanup_empty_forwarding_state(state):
         FORWARDING_STATE_PATH.unlink()
     except FileNotFoundError:
         pass
+    return True
 
 
 def forwarding_comment(rule_id):
@@ -995,9 +1002,13 @@ def add_forwarding(request):
             raise BrokerError("an inbound rule already uses this interface, protocol and port")
     original = state["ip_forward_original"]
     changed = state["ip_forward_changed"]
+    guard_created = state.get("guard_created", False)
     if not state["rules"]:
         original = current_ip_forward()
         changed = original == "0"
+        # Record ownership before creating the shared guard chain. Never
+        # delete a guard that pre-dated WallVision's forwarding rules.
+        guard_created = changed and not nft_chain_exists("forward_guard")
     rule_id = uuid.uuid4().hex
     token = secrets.token_urlsafe(32)
     rule = {
@@ -1007,6 +1018,7 @@ def add_forwarding(request):
     original_rules = list(state["rules"])
     state["ip_forward_original"] = original
     state["ip_forward_changed"] = changed
+    state["guard_created"] = guard_created
     state["rules"] = original_rules + [rule]
     prerouting_added = False
     forward_added = False
@@ -1047,7 +1059,8 @@ def add_forwarding(request):
                 atomic_json(FORWARDING_STATE_PATH, state)
             else:
                 try:
-                    remove_forwarding_guard()
+                    if guard_created:
+                        remove_forwarding_guard()
                 except BrokerError:
                     cleanup_failed = True
                 if not cleanup_failed:
@@ -1330,6 +1343,13 @@ def deactivate_camera_bridge(preserve_shared=False):
     if not preserve_shared and not has_forwarding_rules and state["original_ip_forward"] == "0":
         set_ip_forward("0")
     CAMERA_BRIDGE_ACTIVE_PATH.unlink()
+    # If DNAT rules were removed while the bridge was active, their empty
+    # state was deliberately retained. Release that shared forwarding
+    # ownership only after the bridge no longer depends on it.
+    if FORWARDING_STATE_PATH.exists():
+        forwarding_state = read_forwarding_state()
+        if not forwarding_state.get("rules"):
+            cleanup_empty_forwarding_state(forwarding_state)
     return {"camera_bridge_deactivated": True, "camera_interface": config["camera_interface"]}
 
 

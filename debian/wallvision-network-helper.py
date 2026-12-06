@@ -889,6 +889,10 @@ def add_forwarding(request):
     route_fields = route.split()
     if "dev" not in route_fields or route_fields[route_fields.index("dev") + 1] != config["egress_interface"]:
         raise BrokerError("selected egress adapter is not the active route to the destination")
+    try:
+        run_exec([NFT, "--version"], timeout=5)
+    except BrokerError as error:
+        raise BrokerError("nftables is unavailable; install nftables before enabling port forwarding") from error
 
     state = read_forwarding_state()
     for existing in state["rules"]:

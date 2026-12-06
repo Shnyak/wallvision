@@ -92,6 +92,7 @@ async function main() {
     const page = await context.newPage();
     const pageErrors = [];
     const networkApplyRequests = [];
+    const cameraBridgeValidationRequests = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
     await page.route("**/api/network**", async (route) => {
@@ -109,6 +110,16 @@ async function main() {
               connection: "Office", mac: "aa:bb:cc:dd:ee:ff", driver: "test",
               ssid: "Office", wifi_signal: 90, wifi_security: "WPA3",
               addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
+            }, {
+              interface: "eth0", kind: "ethernet", state: "disconnected",
+              connection: null, mac: "02:00:00:00:50:01", driver: "test",
+              ssid: null, wifi_signal: null, wifi_security: null,
+              addresses: [], gateway: null, routes: []
+            }, {
+              interface: "wlan1", kind: "wifi", state: "disconnected",
+              connection: null, mac: "02:00:00:00:50:02", driver: "test",
+              ssid: null, wifi_signal: null, wifi_security: null,
+              addresses: [], gateway: null, routes: []
             }]
           })
         });
@@ -118,6 +129,14 @@ async function main() {
       }
       if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge/validate" && request.method() === "POST") {
+        cameraBridgeValidationRequests.push(request.postDataJSON());
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ valid: true, checks: ["interfaces", "mac_binding", "gateway", "subnet_overlap", "policy_rule", "routing_table"] })
+        });
       }
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
         networkApplyRequests.push(request.postDataJSON());
@@ -171,6 +190,29 @@ async function main() {
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
+
+    // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
+    // silently select wlan0 or mutate any NetworkManager profile.
+    await page.locator("#bridge-camera-interface").selectOption("eth0");
+    await page.locator("#bridge-uplink-interface").selectOption("wlan1");
+    assert.equal(await page.locator("#bridge-camera-mac").inputValue(), "02:00:00:00:50:01");
+    assert.equal(await page.locator("#bridge-uplink-mac").inputValue(), "02:00:00:00:50:02");
+    await page.locator("#bridge-uplink-gateway").fill("192.168.1.1");
+    await page.locator("#camera-bridge-form").locator("button[type='submit']").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#bridge-result")?.textContent.includes("завершилась успешно"),
+      "Camera Bridge preflight did not report success"
+    );
+    assert.equal(cameraBridgeValidationRequests.length, 1);
+    assert.equal(cameraBridgeValidationRequests[0].camera_interface, "eth0");
+    assert.equal(cameraBridgeValidationRequests[0].camera_mac, "02:00:00:00:50:01");
+    assert.equal(cameraBridgeValidationRequests[0].uplink_interface, "wlan1");
+    assert.equal(cameraBridgeValidationRequests[0].uplink_mac, "02:00:00:00:50:02");
+    assert.equal(cameraBridgeValidationRequests[0].camera_address, "192.168.50.1");
+    assert.equal(cameraBridgeValidationRequests[0].pool_start, "192.168.50.100");
+    assert.equal(cameraBridgeValidationRequests[0].pool_end, "192.168.50.150");
+    assert.equal(await page.locator("#network-transaction-id").inputValue(), "browser-network-transaction");
 
     // A clean boot exposes the wall and Manager without asking for the master password.
     await page.locator('[data-tab="cameras"]').click();

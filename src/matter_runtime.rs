@@ -26,10 +26,11 @@ use rs_matter::dm::clusters::app::on_off::{
 };
 use rs_matter::dm::clusters::decl::bridged_device_basic_information::{self, KeepActiveRequest};
 use rs_matter::dm::clusters::desc::{self, ClusterHandler as _};
+use rs_matter::dm::clusters::gen_diag::{NetifDiag, NetifInfo};
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_COMM, TEST_DEV_DET};
 use rs_matter::dm::devices::{DEV_TYPE_AGGREGATOR, DEV_TYPE_BRIDGED_NODE};
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
-use rs_matter::dm::networks::{eth::EthNetwork, SysNetifs};
+use rs_matter::dm::networks::{eth::EthNetwork, NetChangeNotif, SysNetifs};
 use rs_matter::dm::{
     Async, Cluster, DataModel, Dataver, DeviceType, DynamicNode, EmptyHandler, Endpoint, Handler,
     HandlerContext, InvokeContext, InvokeReply, LifecycleOp, MatchContext, Metadata, Node,
@@ -90,6 +91,9 @@ pub enum MatterRuntimeStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatterRuntimeConfig {
     pub storage_dir: PathBuf,
+    /// Network interface used for Matter transport and mDNS. None selects the
+    /// interface carrying the lowest-metric IPv4 default route.
+    pub network_interface: Option<String>,
     /// Development credentials are only suitable for Matter test controllers.
     /// A production DAC/PAI/PAA chain must replace them before a stable release.
     pub development_credentials: bool,
@@ -99,6 +103,7 @@ impl Default for MatterRuntimeConfig {
     fn default() -> Self {
         Self {
             storage_dir: PathBuf::from(DEFAULT_STORAGE_DIR),
+            network_interface: None,
             development_credentials: false,
         }
     }
@@ -444,6 +449,32 @@ impl Metadata for MatterMetadata {
     }
 }
 
+#[derive(Clone, Debug)]
+struct MatterUplinkNetifs {
+    interface: String,
+}
+
+impl NetifDiag for MatterUplinkNetifs {
+    fn netifs(&self, callback: &mut dyn FnMut(&NetifInfo) -> Result<(), Error>) -> Result<(), Error> {
+        let interfaces = SysNetifs.get()?;
+        let mut found = false;
+        for interface in interfaces.iter().filter(|interface| interface.name == self.interface) {
+            found = true;
+            callback(&interface.to_netif_info())?;
+        }
+        if !found {
+            return Err(ErrorCode::NoNetworkInterface.into());
+        }
+        Ok(())
+    }
+}
+
+impl NetChangeNotif for MatterUplinkNetifs {
+    fn wait_changed(&self) -> impl Future<Output = ()> + MaybeSend {
+        SysNetifs.wait_changed()
+    }
+}
+
 pub struct MatterRuntimeHandle {
     shutdown_tx: watch::Sender<bool>,
     status_rx: watch::Receiver<MatterRuntimeStatus>,
@@ -482,6 +513,15 @@ pub async fn start(
         );
     }
 
+    let interface = match config.network_interface.clone() {
+        Some(interface) if !interface.trim().is_empty() => interface,
+        _ => detect_default_route_interface()?,
+    };
+    let config = MatterRuntimeConfig {
+        network_interface: Some(interface),
+        ..config
+    };
+
     prepare_storage_dir(&config.storage_dir)?;
     let registry_path = config.storage_dir.join("endpoints.json");
     let mut registry = PanelEndpointRegistry::load(&registry_path)
@@ -492,9 +532,6 @@ pub async fn start(
         .await
         .context("building Matter endpoint snapshot")?;
 
-    if snapshot.panels.is_empty() {
-        bail!("Matter Bridge needs at least one configured panel");
-    }
     if snapshot.panels.len() > MAX_PANEL_ENDPOINTS {
         bail!("Matter Bridge supports at most {MAX_PANEL_ENDPOINTS} panels");
     }
@@ -673,8 +710,15 @@ fn run_stack(
         commands,
     );
 
+    let interface = config
+        .network_interface
+        .as_deref()
+        .context("Matter network interface was not resolved")?;
+    let netifs = MatterUplinkNetifs {
+        interface: interface.to_string(),
+    };
     let matter_future = stack.run_eth(
-        PreexistingEthernet::new(StdNetStack::new(), SysNetifs, &(), BuiltinMdns::new()),
+        PreexistingEthernet::new(StdNetStack::new(), netifs, &(), BuiltinMdns::new()),
         &crypto,
         data_model,
         kv,
@@ -804,6 +848,35 @@ fn build_data_model<'a>(
     )
 }
 
+fn detect_default_route_interface() -> anyhow::Result<String> {
+    let routes = std::fs::read_to_string("/proc/net/route")
+        .context("reading IPv4 routing table to select Matter uplink")?;
+    parse_default_route_interface(&routes)
+        .context("no IPv4 default route found; set matter.network_interface explicitly")
+}
+
+fn parse_default_route_interface(routes: &str) -> Option<String> {
+    let mut best: Option<(u32, String)> = None;
+    for line in routes.lines().skip(1) {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields.len() < 8 || fields[1] != "00000000" || fields[7] != "00000000" {
+            continue;
+        }
+        let flags = u16::from_str_radix(fields[3], 16).unwrap_or(0);
+        if flags & 0x1 == 0 || fields[0] == "lo" {
+            continue;
+        }
+        let metric = fields[6].parse::<u32>().unwrap_or(u32::MAX);
+        if best
+            .as_ref()
+            .map_or(true, |(best_metric, _)| metric < *best_metric)
+        {
+            best = Some((metric, fields[0].to_string()));
+        }
+    }
+    best.map(|(_, interface)| interface)
+}
+
 fn bounded_label(label: &str) -> String {
     let mut result = String::new();
     for character in label.chars() {
@@ -852,6 +925,12 @@ mod tests {
         assert_eq!(MAX_PANEL_ENDPOINTS, 253);
         assert_eq!(MAX_ENDPOINTS, 256);
         assert!(MAX_FABRICS >= 5);
+    }
+
+    #[test]
+    fn default_route_uses_the_lowest_metric_interface() {
+        let routes = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\nwlan0 00000000 0100A8C0 0003 0 0 600 00000000 0 0 0\neth0 00000000 0100A8C0 0003 0 0 100 00000000 0 0 0\nlo 00000000 00000000 0001 0 0 1 00000000 0 0 0";
+        assert_eq!(parse_default_route_interface(routes).as_deref(), Some("eth0"));
     }
 
     #[test]

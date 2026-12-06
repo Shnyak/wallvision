@@ -568,6 +568,46 @@ pub struct NetworkTransactionRequest {
     pub token: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CameraBridgePreflightRequest {
+    pub camera_interface: String,
+    pub camera_mac: String,
+    pub uplink_interface: String,
+    pub uplink_mac: String,
+    pub uplink_gateway: String,
+    #[serde(default)]
+    pub uplink_dns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_cidr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_end: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_priority: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<u32>,
+}
+
+/// Read-only Camera Bridge preflight. It verifies live MAC bindings, routes,
+/// address overlap and policy-routing resources without changing host state.
+pub async fn validate_camera_bridge(
+    Json(input): Json<CameraBridgePreflightRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let mut payload = serde_json::to_value(input)
+        .map_err(|error| ApiError::Internal(format!("invalid camera bridge request: {error}")))?;
+    payload
+        .as_object_mut()
+        .ok_or_else(|| ApiError::Internal("camera bridge request is not an object".into()))?
+        .insert("op".into(), Value::String("validate_camera_bridge".into()));
+    Ok(Json(broker_request(payload).await?))
+}
+
 /// Create and activate a candidate profile. The root broker retains the old
 /// connection and starts an independent rollback timer until explicit confirm.
 pub async fn apply_profile(

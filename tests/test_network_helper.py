@@ -1,4 +1,5 @@
 """Security and transaction tests for the privileged NetworkManager broker."""
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -34,6 +35,28 @@ class FakeConnection:
 
 
 class NetworkBrokerTests(unittest.TestCase):
+    def test_forwarding_state_lock_excludes_concurrent_timer_or_api_writer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(helper, "STATE_DIR", Path(temporary)):
+                contender = (Path(temporary) / "forwarding.lock").open("a", encoding="ascii")
+                try:
+                    with helper.forwarding_state_lock():
+                        with self.assertRaises(BlockingIOError):
+                            helper.fcntl.flock(contender, helper.fcntl.LOCK_EX | helper.fcntl.LOCK_NB)
+                    helper.fcntl.flock(contender, helper.fcntl.LOCK_EX | helper.fcntl.LOCK_NB)
+                    helper.fcntl.flock(contender, helper.fcntl.LOCK_UN)
+                finally:
+                    contender.close()
+
+    def test_forwarding_dispatch_runs_mutations_inside_shared_lock(self):
+        request = {"op": "confirm_forwarding", "rule_id": "a" * 32, "token": "token"}
+        with patch.object(helper, "forwarding_state_lock", return_value=contextlib.nullcontext()) as lock, \
+             patch.object(helper, "confirm_forwarding", return_value={"confirmed": True}) as confirm:
+            result = helper.dispatch(request)
+        self.assertTrue(result["confirmed"])
+        lock.assert_called_once_with()
+        confirm.assert_called_once_with(request)
+
     def test_interface_validation_rejects_shell_metacharacters(self):
         self.assertEqual(helper.validate_interface("wlx001122334455"), "wlx001122334455")
         for value in ("", "eth0;reboot", "../eth0", "a" * 16, "eth0\n"):

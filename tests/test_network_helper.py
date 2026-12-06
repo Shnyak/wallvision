@@ -501,6 +501,57 @@ class NetworkBrokerTests(unittest.TestCase):
                                 for call in run.call_args_list))
             self.assertFalse(any("flush" in call.args[0] for call in run.call_args_list))
 
+    def test_empty_forwarding_state_is_retained_while_camera_bridge_uses_shared_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state_path = root / "forwarding.json"
+            active_path = root / "camera-bridge-active.json"
+            sysctl = root / "ip_forward"
+            sysctl.write_text("1", encoding="ascii")
+            active_path.write_text('{"status":"active"}', encoding="utf-8")
+            state = {
+                "ip_forward_original": "0", "ip_forward_changed": True,
+                "guard_created": True, "rules": [],
+            }
+            helper.atomic_json(state_path, state)
+            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \\
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", active_path), \\
+                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \\
+                 patch.object(helper, "run_exec") as run:
+                self.assertFalse(helper.cleanup_empty_forwarding_state(state))
+                self.assertTrue(state_path.exists())
+                self.assertEqual(sysctl.read_text(encoding="ascii"), "1")
+                self.assertFalse(any(call.args[0][:6] == [
+                    helper.NFT, "delete", "chain", "ip", "wallvision", "forward_guard"
+                ] for call in run.call_args_list))
+                active_path.unlink()
+                self.assertTrue(helper.cleanup_empty_forwarding_state(state))
+            self.assertFalse(state_path.exists())
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "0\\n")
+            self.assertTrue(any(call.args[0][:6] == [
+                helper.NFT, "delete", "chain", "ip", "wallvision", "forward_guard"
+            ] for call in run.call_args_list))
+
+    def test_empty_forwarding_cleanup_preserves_a_preexisting_guard_chain(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state_path = root / "forwarding.json"
+            sysctl = root / "ip_forward"
+            sysctl.write_text("1", encoding="ascii")
+            state = {
+                "ip_forward_original": "0", "ip_forward_changed": True,
+                "guard_created": False, "rules": [],
+            }
+            helper.atomic_json(state_path, state)
+            with patch.object(helper, "FORWARDING_STATE_PATH", state_path), \\
+                 patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", root / "no-active-bridge.json"), \\
+                 patch.object(helper, "IP_FORWARD_PATH", sysctl), \\
+                 patch.object(helper, "remove_forwarding_guard") as remove_guard:
+                self.assertTrue(helper.cleanup_empty_forwarding_state(state))
+            remove_guard.assert_not_called()
+            self.assertEqual(sysctl.read_text(encoding="ascii"), "0\\n")
+            self.assertFalse(state_path.exists())
+
     def test_nat_rollback_timer_cli_dispatches_rule_id(self):
         rule_id = "7" * 32
         with tempfile.TemporaryDirectory() as temporary, \

@@ -417,8 +417,8 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        privileged_write_route, clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
-        origin_is_same_origin, public_auth_route, public_manager_asset,
+        clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
+        origin_is_same_origin, privileged_write_route, public_auth_route, public_manager_asset,
         same_origin_browser_request, valid_session, SESSIONS,
     };
     use axum::http::{HeaderMap, HeaderValue, Method};
@@ -476,7 +476,10 @@ mod tests {
     fn camera_and_matter_mutations_require_master_session() {
         assert!(privileged_write_route(&Method::POST, "/api/cameras"));
         assert!(privileged_write_route(&Method::PUT, "/api/cameras/front"));
-        assert!(privileged_write_route(&Method::DELETE, "/api/cameras/front"));
+        assert!(privileged_write_route(
+            &Method::DELETE,
+            "/api/cameras/front"
+        ));
         assert!(!privileged_write_route(&Method::GET, "/api/cameras"));
         assert!(!privileged_write_route(
             &Method::POST,
@@ -484,13 +487,34 @@ mod tests {
         ));
         assert!(!privileged_write_route(&Method::POST, "/api/panels"));
         assert!(privileged_write_route(&Method::PUT, "/api/matter/settings"));
-        assert!(privileged_write_route(&Method::POST, "/api/matter/admin/commissioning/open"));
-        assert!(privileged_write_route(&Method::POST, "/api/matter/admin/commissioning/revoke"));
-        assert!(privileged_write_route(&Method::DELETE, "/api/matter/admin/fabrics/2"));
-        assert!(privileged_write_route(&Method::POST, "/api/matter/admin/reset"));
-        assert!(privileged_write_route(&Method::POST, "/api/matter/commissioning/open"));
-        assert!(!privileged_write_route(&Method::GET, "/api/matter/admin/fabrics"));
-        assert!(!privileged_write_route(&Method::DELETE, "/api/matter/admin/fabrics/2/extra"));
+        assert!(privileged_write_route(
+            &Method::POST,
+            "/api/matter/admin/commissioning/open"
+        ));
+        assert!(privileged_write_route(
+            &Method::POST,
+            "/api/matter/admin/commissioning/revoke"
+        ));
+        assert!(privileged_write_route(
+            &Method::DELETE,
+            "/api/matter/admin/fabrics/2"
+        ));
+        assert!(privileged_write_route(
+            &Method::POST,
+            "/api/matter/admin/reset"
+        ));
+        assert!(privileged_write_route(
+            &Method::POST,
+            "/api/matter/commissioning/open"
+        ));
+        assert!(!privileged_write_route(
+            &Method::GET,
+            "/api/matter/admin/fabrics"
+        ));
+        assert!(!privileged_write_route(
+            &Method::DELETE,
+            "/api/matter/admin/fabrics/2/extra"
+        ));
         assert!(!privileged_write_route(&Method::PUT, "/api/settings"));
     }
 

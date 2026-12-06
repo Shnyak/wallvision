@@ -272,14 +272,20 @@ impl Bus {
         let poll_timeout = Timespec::try_from(Duration::from_millis(100))
             .expect("100ms is a valid rustix poll timeout");
         loop {
-            let mut fds = [PollFd::new(&self.adapter, PollFlags::IN | PollFlags::PRI)];
-            if let Err(e) = poll(&mut fds, Some(&poll_timeout)) {
-                eprintln!("{}: CEC: {e}; no longer watching", self.name);
-                self.set(true, "");
-                return;
-            }
+            let poll_result = {
+                let mut fds = [PollFd::new(&self.adapter, PollFlags::IN | PollFlags::PRI)];
+                poll(&mut fds, Some(&poll_timeout)).map(|_| fds[0].revents())
+            };
+            let ready = match poll_result {
+                Ok(ready) => ready,
+                Err(error) => {
+                    eprintln!("{}: CEC: {error}; no longer watching", self.name);
+                    self.set(true, "");
+                    return;
+                }
+            };
+            // The PollFd borrow of self.adapter has ended before mutating self.
             self.commands();
-            let ready = fds[0].revents();
             if ready.contains(PollFlags::PRI) {
                 self.event();
             }

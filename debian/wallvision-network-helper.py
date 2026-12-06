@@ -1418,6 +1418,23 @@ def dispatch_non_forwarding(request):
     operation = request.get("op")
     if operation == "validate_camera_bridge":
         return validate_camera_bridge(request)
+    if operation == "apply_camera_bridge":
+        return apply_camera_bridge(request)
+    if operation == "confirm_camera_bridge":
+        return confirm_camera_bridge(request)
+    if operation == "rollback_camera_bridge":
+        validate_keys(request, ("op", "transaction_id", "token"))
+        _path, state = load_camera_bridge_transaction(request["transaction_id"])
+        token = request["token"]
+        if not isinstance(token, str):
+            raise BrokerError("camera bridge confirmation failed")
+        try:
+            digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+        except UnicodeEncodeError as error:
+            raise BrokerError("camera bridge confirmation failed") from error
+        if not hmac.compare_digest(digest, state["token_sha256"]):
+            raise BrokerError("camera bridge confirmation failed")
+        return rollback_camera_bridge_transaction(request["transaction_id"])
     if operation == "apply_profile":
         return apply_profile(request)
     if operation == "confirm":

@@ -1938,7 +1938,8 @@ def main():
     if os.geteuid() != 0:
         raise SystemExit("network broker must run as root")
     if sys.argv[1:] and len(sys.argv) == 3 and sys.argv[1] == "--rollback":
-        rollback_transaction(sys.argv[2])
+        with forwarding_state_lock():
+            rollback_transaction(sys.argv[2])
         return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--rollback-camera-bridge":
         with forwarding_state_lock():

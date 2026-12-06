@@ -107,6 +107,11 @@ pub async fn discover_rtsp_devices(
 
     let mut hosts = HashSet::new();
     for cidr in cidrs {
+        if !cidr_is_local(cidr) {
+            return Err(ApiError::bad_request(
+                "RTSP discovery is restricted to RFC1918 and link-local IPv4 networks",
+            ));
+        }
         for host in enumerate_hosts(cidr, MAX_SCAN_HOSTS).map_err(ApiError::bad_request)? {
             if Some(host) != local_address {
                 hosts.insert(host);
@@ -145,6 +150,23 @@ pub async fn discover_rtsp_devices(
         devices, scanned_hosts, scanned_ports, scanned_targets,
         elapsed_ms: started.elapsed().as_millis() as u64,
     }))
+}
+
+fn cidr_is_local(cidr: Ipv4Cidr) -> bool {
+    let size = 1u64 << (32 - cidr.prefix);
+    let network = u64::from(cidr.network);
+    let first = if cidr.prefix <= 30 { network + 1 } else { network };
+    let last = if cidr.prefix <= 30 { network + size - 2 } else { network + size - 1 };
+    is_private_or_link_local(Ipv4Addr::from(first as u32))
+        && is_private_or_link_local(Ipv4Addr::from(last as u32))
+}
+
+fn is_private_or_link_local(address: Ipv4Addr) -> bool {
+    let [first, second, _, _] = address.octets();
+    first == 10
+        || (first == 172 && (16..=31).contains(&second))
+        || (first == 192 && second == 168)
+        || (first == 169 && second == 254)
 }
 
 fn enumerate_hosts(cidr: Ipv4Cidr, max_hosts: usize) -> Result<Vec<Ipv4Addr>, String> {
@@ -213,9 +235,19 @@ fn candidate_paths(vendor: Option<&str>) -> Vec<(&'static str, &'static str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_paths, detect_vendor, enumerate_hosts, parse_rtsp_response};
-    use crate::http_api::handlers::discovery::Ipv4Cidr;
+    use super::{candidate_paths, cidr_is_local, detect_vendor, enumerate_hosts, parse_rtsp_response};
+    use crate::http_api::handlers::discovery::{parse_cidr, Ipv4Cidr};
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn scan_ranges_are_limited_to_private_and_link_local_networks() {
+        assert!(cidr_is_local(parse_cidr("192.168.50.0/24").unwrap()));
+        assert!(cidr_is_local(parse_cidr("172.20.23.0/24").unwrap()));
+        assert!(cidr_is_local(parse_cidr("10.10.0.0/16").unwrap()));
+        assert!(cidr_is_local(parse_cidr("169.254.0.0/16").unwrap()));
+        assert!(!cidr_is_local(parse_cidr("8.8.8.0/24").unwrap()));
+        assert!(!cidr_is_local(parse_cidr("127.0.0.0/8").unwrap()));
+    }
 
     #[test]
     fn cidr_enumeration_excludes_network_and_broadcast_addresses() {

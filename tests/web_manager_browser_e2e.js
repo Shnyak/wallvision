@@ -218,6 +218,22 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await waitFor(page, () => document.querySelector("#logs-output")?.textContent !== "Загрузка журнала…",
+      "Web Manager log panel did not load");
+    await page.locator("#logs-refresh").click();
+    assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+
+    // In the headless E2E runtime no physical CEC adapter exists: the controls
+    // must report that honestly and re-enable instead of claiming success.
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator("#tv-show").click();
+    await waitFor(page, () => document.querySelector("#toast")?.textContent.includes("native HDMI-CEC renderer is not enabled"),
+      "Unavailable HDMI-CEC command was reported as successful");
+    assert.equal(await page.locator("#tv-show").isEnabled(), true);
+    await page.locator("#tv-return").click();
+    await waitFor(page, () => document.querySelector("#toast")?.textContent.includes("native HDMI-CEC renderer is not enabled"),
+      "Unavailable HDMI-CEC return was reported as successful");
+    await page.locator('[data-tab="overview"]').click();
 
     // WPA3-SAE must expose the password field and submit the secret to the
     // transactional NetworkManager API just like WPA2-PSK.

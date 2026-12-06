@@ -1100,7 +1100,11 @@ def add_forwarding(request):
             # Record ownership before creating the shared guard chain. Never
             # delete a guard that pre-dated WallVision's forwarding features.
             guard_created = changed and not guard_present
-            guard_active = changed or guard_present
+            # A pre-existing guard may belong to another firewall owner.
+            # Do not adopt it or add WallVision rules when IPv4 forwarding was
+            # already enabled; the bridge-specific shared-guard path above
+            # handles the guard only when WallVision owns that transaction.
+            guard_active = changed and not guard_present
     elif bridge_state:
         bridge_guard_active = (
             bridge_state["original_ip_forward"] == "0"

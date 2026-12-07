@@ -114,7 +114,7 @@ fn main() -> anyhow::Result<()> {
             } else {
                 info!("no panels configured yet; renderer stays idle until the first panel is created");
             }
-            if !start_screen_on {
+            if !start_screen_on && !initial_panel.is_empty() {
                 // Apply the persisted OFF state before exposing the API, so
                 // the screen does not remain lit while HA connects after boot.
                 if let Err(e) = renderer.set_display_power(false).await {

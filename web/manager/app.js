@@ -634,10 +634,10 @@
     var discoverySelect = $("discovery-interface");
     var previousDiscovery = discoverySelect.value || "all";
     var discoveryInterfaces = networkDevices.filter(function (device) {
-      return (device.addresses || []).some(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\/\\d+$/.test(address); });
+      return (device.addresses || []).some(function (address) { return /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(address); });
     });
     discoverySelect.innerHTML = '<option value="all">Все</option>' + discoveryInterfaces.map(function (device) {
-      var ips = (device.addresses || []).filter(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); }).join(", ");
+      var ips = (device.addresses || []).filter(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }).join(", ");
       return '<option value="' + escapeAttr(device.interface) + '">' +
         escapeHtml(device.interface + " · " + ips) + '</option>';
     }).join("");

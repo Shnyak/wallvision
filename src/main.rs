@@ -8,6 +8,7 @@
 //! port 8080 and wires HDMI-CEC events into the same control path.
 
 use std::net::SocketAddr;
+use std::process::{Child, Command};
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -127,6 +128,32 @@ fn main() -> anyhow::Result<()> {
         )
         .await
         .context("starting HTTP API")?;
+        // Optional SPI touchscreen client, supervised by the main WallVision service.
+        let mut monitor_ui: Option<Child> = if std::env::var("WALLVISION_MONITOR_UI")
+            .map(|value| value != "0" && value != "false")
+            .unwrap_or(true)
+            && std::path::Path::new("/dev/fb1").exists()
+            && std::path::Path::new("/dev/input/event0").exists()
+            && std::env::var("WALLVISION_RESTART_TOKEN")
+                .is_ok_and(|value| !value.trim().is_empty())
+        {
+            match Command::new("/usr/bin/python3")
+                .arg("/usr/lib/wallvision/monitor/touch_ui.py")
+                .spawn()
+            {
+                Ok(child) => {
+                    info!(pid = child.id(), "SPI touchscreen monitor UI started");
+                    Some(child)
+                }
+                Err(error) => {
+                    warn!(%error, "SPI touchscreen UI could not start; Web Manager remains available");
+                    None
+                }
+            }
+        } else {
+            info!("SPI touchscreen UI is disabled or its optional hardware/token is unavailable");
+            None
+        };
 
         #[cfg(feature = "matter")]
         let mut matter_admin_task = None;
@@ -211,6 +238,10 @@ fn main() -> anyhow::Result<()> {
         tokio::signal::ctrl_c()
             .await
             .context("waiting for ctrl-c")?;
+        if let Some(child) = monitor_ui.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         info!("shutting down: stopping Matter Bridge, renderer and decoders cleanly");
         #[cfg(feature = "matter")]
         if let Some(task) = matter_admin_task { task.abort(); }

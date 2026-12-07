@@ -126,6 +126,27 @@ fn request_with_origin(
     token: Option<&str>,
     origin: Option<&str>,
 ) -> Reply {
+    request_with_headers(method, path, body, token, origin, None)
+}
+
+fn request_with_cookie(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    cookie: &str,
+    origin: Option<&str>,
+) -> Reply {
+    request_with_headers(method, path, body, None, origin, Some(cookie))
+}
+
+fn request_with_headers(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    origin: Option<&str>,
+    cookie: Option<&str>,
+) -> Reply {
     let addr = server_addr();
     let mut stream = TcpStream::connect(&addr).expect("connect to headless server");
     stream
@@ -186,6 +207,7 @@ fn request_with_origin(
 struct Server {
     child: Child,
     cfg_path: PathBuf,
+    auth_path: PathBuf,
 }
 
 impl Drop for Server {
@@ -193,6 +215,7 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.cfg_path);
+        let _ = std::fs::remove_file(&self.auth_path);
     }
 }
 
@@ -205,6 +228,7 @@ fn bin_path() -> PathBuf {
 static PORT: OnceLock<u16> = OnceLock::new();
 /// Serialises panel/camera mutations that other tests could observe.
 static LOCK: Mutex<()> = Mutex::new(());
+static BROWSER_SESSION_COOKIE: OnceLock<String> = OnceLock::new();
 
 fn server_port() -> u16 {
     *PORT.get_or_init(|| {
@@ -244,12 +268,15 @@ fn start_server() {
         let cfg_path: PathBuf = dir.join(format!("wallvision-it-{}.yaml", std::process::id()));
         std::fs::write(&cfg_path, config_yaml()).unwrap();
 
+        let auth_path = cfg_path.with_extension("auth.json");
+        let _ = std::fs::remove_file(&auth_path);
         let log_path = cfg_path.with_extension("log");
         let log = std::fs::File::create(&log_path).unwrap();
         let child = Command::new(bin_path())
             .arg(&cfg_path)
             .env("WALLVISION_API_BIND", server_addr())
             .env("WALLVISION_RESTART_TOKEN", API_TOKEN)
+            .env("WALLVISION_AUTH_FILE", &auth_path)
             .env("RUST_LOG", "warn")
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log))
@@ -259,6 +286,7 @@ fn start_server() {
         let _server = Server {
             child,
             cfg_path: cfg_path.clone(),
+            auth_path: auth_path.clone(),
         };
         std::mem::forget(_server); // lives until process exit
 

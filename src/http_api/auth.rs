@@ -29,7 +29,7 @@ use crate::http_api::errors::ApiError;
 pub const TOKEN_ENV: &str = "WALLVISION_RESTART_TOKEN";
 const SESSION_COOKIE: &str = "wallvision_session";
 const PASSWORD_ITERATIONS: usize = 600_000;
-const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+const SESSION_TTL: Duration = Duration::from_secs(60 * 60);
 
 static SESSIONS: LazyLock<Mutex<HashMap<String, Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -156,13 +156,18 @@ fn session_from_headers(headers: &HeaderMap) -> Option<String> {
     })
 }
 
-fn valid_session(headers: &HeaderMap) -> bool {
-    let Some(token) = session_from_headers(headers) else {
-        return false;
-    };
+fn touch_session(headers: &HeaderMap) -> Option<String> {
+    let token = session_from_headers(headers)?;
+    let now = Instant::now();
     let mut sessions = SESSIONS.lock().expect("session mutex poisoned");
-    sessions.retain(|_, expiry| *expiry > Instant::now());
-    sessions.contains_key(&token)
+    sessions.retain(|_, expiry| *expiry > now);
+    let expiry = sessions.get_mut(&token)?;
+    *expiry = now + SESSION_TTL;
+    Some(token)
+}
+
+fn valid_session(headers: &HeaderMap) -> bool {
+    touch_session(headers).is_some()
 }
 
 fn configured_public_scheme() -> Option<String> {
@@ -280,9 +285,9 @@ pub async fn setup_master_password(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() < 12 || input.password.len() > 1024 {
+    if input.password.len() < 6 || input.password.len() > 1024 || !input.password.is_ascii() {
         return Err(ApiError::bad_request(
-            "master password must contain 12-1024 bytes",
+            "password must contain 6-1024 ASCII characters",
         ));
     }
     let _guard = SETUP_LOCK.lock().await;
@@ -321,7 +326,7 @@ pub async fn login(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() > 1024 {
+    if input.password.len() > 1024 || !input.password.is_ascii() {
         return Err(ApiError::Unauthorized);
     }
     {
@@ -421,16 +426,10 @@ fn public_operational_write_route(method: &Method, path: &str) -> bool {
 }
 
 fn requires_master_session(method: &Method, path: &str) -> bool {
-    if method == &Method::GET || method == &Method::HEAD || method == &Method::OPTIONS {
-        return false;
-    }
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
     }
-    if method == &Method::POST && path == "/api/auth/setup" {
-        return false;
-    }
-    !public_operational_write_route(method, path)
+    !(method == &Method::POST && path == "/api/auth/setup")
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
@@ -439,25 +438,40 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
     if method != Method::GET && !origin_is_same_origin(request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
+
+    let refreshed_session = touch_session(request.headers());
     if public_manager_asset(&method, &path) || public_auth_route(&method, &path) {
+        let mut response = next.run(request).await;
+        if let Some(token) = refreshed_session {
+            if let Ok(value) = cookie_header(&token, &HeaderMap::new()).parse() {
+                response.headers_mut().insert(SET_COOKIE, value);
+            }
+        }
+        return response;
+    }
+
+    if method == Method::POST && path == "/api/auth/setup" {
+        let first_run = matches!(read_password_record(), Ok(None));
+        if !first_run {
+            return ApiError::Unauthorized.into_response();
+        }
         return next.run(request).await;
     }
-    if method == Method::POST && path == "/api/auth/setup" {
-        return if bearer_authorized(request.headers()) {
-            next.run(request).await
-        } else {
-            ApiError::Unauthorized.into_response()
-        };
-    }
-    // Default-deny all state-changing routes. Only explicitly classified
-    // operational/discovery actions bypass the master-password session.
+
     if requires_master_session(&method, &path)
         && !bearer_authorized(request.headers())
-        && !valid_session(request.headers())
+        && refreshed_session.is_none()
     {
         return ApiError::Unauthorized.into_response();
     }
-    next.run(request).await
+
+    let mut response = next.run(request).await;
+    if let Some(token) = refreshed_session {
+        if let Ok(value) = cookie_header(&token, &HeaderMap::new()).parse() {
+            response.headers_mut().insert(SET_COOKIE, value);
+        }
+    }
+    response
 }
 
 #[cfg(test)]
@@ -711,7 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn only_login_and_status_auth_routes_are_public() {
+    fn login_status_and_logout_auth_routes_are_public() {
         assert!(public_auth_route(&Method::GET, "/api/auth/status"));
         assert!(public_auth_route(&Method::POST, "/api/auth/login"));
         assert!(!public_auth_route(&Method::POST, "/api/auth/setup"));

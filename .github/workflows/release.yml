@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   release_guard:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     outputs:
       publish: ${{ steps.guard.outputs.publish }}

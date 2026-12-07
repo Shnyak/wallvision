@@ -227,6 +227,9 @@ async function main() {
     );
     assert.equal(await page.locator("#manager").isVisible(), true);
     assert.equal(await page.locator("#login").isVisible(), false);
+    assert.equal(await page.locator("#manager-nav").isVisible(), true);
+    assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
+    assert.equal(await page.locator("#screen-toggle").isVisible(), true);
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),

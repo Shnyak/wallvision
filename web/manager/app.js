@@ -1203,7 +1203,9 @@
       var result = await response.json();
       if (!response.ok) {
         var englishError = result.error || result.message || ("HTTP " + response.status);
-        throw new Error(result.error_ru ? result.error_ru + "\nEnglish: " + englishError : englishError);
+        throw new Error(result.error_ru
+          ? result.error_ru + "\nEnglish: " + englishError
+          : "Не удалось выполнить вход в Web Manager. Подробности: " + englishError + "\nEnglish: " + englishError);
       }
       authConfigured = true;
       cameraSession = true;

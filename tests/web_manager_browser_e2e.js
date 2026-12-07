@@ -622,6 +622,13 @@ async function main() {
       "Login screen did not appear after logout");
     assert.equal(await page.locator("#reset-show").isVisible(), true);
     await page.locator("#reset-show").click();
+    await page.locator("#reset-confirmation").fill("reset");
+    await page.locator("#reset-submit").click();
+    await waitFor(page, () => document.querySelector("#login-error")?.textContent.includes("Сброс не выполнен"),
+      "Factory reset accepted an incorrect confirmation phrase");
+    const rejectedResetStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
+    assert.equal(rejectedResetStatus.configured, true, "incorrect confirmation removed the master password");
+    assert(fs.readFileSync(configPath, "utf8").includes("yard"), "incorrect confirmation changed application configuration");
     await page.locator("#reset-confirmation").fill("СБРОСИТЬ WALLVISION");
     await page.locator("#reset-submit").click();
     await waitFor(page, () => document.querySelector("#auth-title")?.textContent === "Создание пароля WallVision",

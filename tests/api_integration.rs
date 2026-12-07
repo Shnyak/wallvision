@@ -314,39 +314,64 @@ fn start_server() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t00_manager_reads_are_public_but_camera_mutations_require_authorization() {
+fn t00_web_manager_requires_login_for_all_api_data() {
     start_server();
-    // Normal wall/Manager viewing must work after reboot without a master password.
+    // Data APIs are private until the first-run browser password is created.
+    assert_eq!(request_without_token("GET", "/api/status", None).status, 401);
+    assert_eq!(request_without_token("GET", "/api/cameras", None).status, 401);
     assert_eq!(
-        request_without_token("GET", "/api/status", None).status,
+        request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
+        401
+    );
+
+    let same_origin = format!("http://{}", server_addr());
+    let setup_body = serde_json::json!({"password": "integration-password-2026"}).to_string();
+    let setup = request_with_origin(
+        "POST",
+        "/api/auth/setup",
+        Some(&setup_body),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(setup.status, 200, "first-run setup failed: {}", setup.body);
+    let cookie = setup
+        .headers
+        .get("set-cookie")
+        .expect("setup must create an HttpOnly session cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    BROWSER_SESSION_COOKIE
+        .set(cookie.clone())
+        .expect("browser session cookie should only be initialized once");
+
+    assert_eq!(
+        request_with_cookie("GET", "/api/status", None, &cookie, Some(&same_origin)).status,
         200
     );
     assert_eq!(
-        request_without_token("GET", "/api/cameras", None).status,
+        request_with_cookie("GET", "/api/cameras", None, &cookie, Some(&same_origin)).status,
         200
     );
     assert_ne!(
-        request_without_token("GET", "/api/cameras/yard/snapshot", None).status,
-        401
-    );
-    // A wrong Bearer token does not change the public read-only access model.
-    assert_eq!(
-        request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
-        200
-    );
-    // Same-origin browser requests do not bypass the master-session gate for camera writes.
-    let same_origin = format!("http://{}", server_addr());
-    assert_eq!(
-        request_with_origin(
-            "POST",
-            "/api/cameras",
-            Some(r#"{"name":"unauthorized","url":"rtsp://127.0.0.1:1/test"}"#),
+        request_with_cookie(
+            "GET",
+            "/api/cameras/yard/snapshot",
             None,
-            Some(&same_origin),
+            &cookie,
+            Some(&same_origin)
         )
         .status,
         401
     );
+
+    // Same-origin alone is not authentication; the browser session is required.
+    assert_eq!(
+        request_with_origin("GET", "/api/cameras", None, None, Some(&same_origin)).status,
+        401
+    );
+    // The dedicated service bearer token remains available to trusted automation.
     assert_eq!(request("GET", "/api/status", None).status, 200);
 }
 
@@ -683,18 +708,21 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         .is_some_and(|value| value.contains("wallvision-backup.wvb")));
     assert!(!export.raw_body.is_empty());
 
-    // A request without an API token or browser Origin is rejected.
+    // A request without a service token or authenticated browser session is rejected.
     let unauthenticated = request_without_token("POST", "/api/backup/export", Some(&export_body));
     assert_eq!(unauthenticated.status, 401);
 
-    // The Web Manager can export with its same-origin browser context and backup
-    // passphrase; this does not require the camera-configuration master session.
+    // The Web Manager can export with its authenticated same-origin browser session
+    // and independent backup passphrase.
     let same_origin = format!("http://{}", server_addr());
-    let browser_export = request_with_origin(
+    let session_cookie = BROWSER_SESSION_COOKIE
+        .get()
+        .expect("t00 should have established a browser session");
+    let browser_export = request_with_cookie(
         "POST",
         "/api/backup/export",
         Some(&export_body),
-        None,
+        session_cookie,
         Some(&same_origin),
     );
     assert_eq!(

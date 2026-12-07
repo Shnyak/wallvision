@@ -11,7 +11,8 @@ use wallvision::wall::Resolution;
 
 #[tokio::test]
 async fn empty_configuration_starts_http_manager() {
-    let config = Config::from_yaml("matter:\n  enabled: false\n").expect("empty first-run configuration is valid");
+    let config = Config::from_yaml("matter:\n  enabled: false\n")
+        .expect("empty first-run configuration is valid");
     assert!(config.feeds.is_empty());
     assert!(config.panels.is_empty());
 

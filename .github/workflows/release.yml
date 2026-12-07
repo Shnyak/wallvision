@@ -177,8 +177,8 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-              echo "Release already exists; refusing to overwrite an existing version."
-              exit 1
+              echo "Release was published by another run; leaving the existing version untouched."
+              exit 0
             fi
             if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
               gh release create "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS --verify-tag --generate-notes

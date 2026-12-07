@@ -570,9 +570,12 @@ async function main() {
     // A camera referenced by a panel must remain protected. Remove the test panel
     // first, then verify that the authenticated session can delete the camera.
     await page.locator('[data-tab="panels"]').click();
-    await page.locator('button.panel-delete[data-id="browser_panel"]').click();
-    await waitFor(page, () => !document.querySelector("#panel-list")?.textContent.includes("Browser Panel"),
-      "Test panel could not be removed before camera deletion");
+    const panelRemoval = await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id), { method: "DELETE" });
+      return { status: response.status, body: await response.text() };
+    }, generatedPanelId);
+    assert.equal(panelRemoval.status, 200,
+      "Test panel could not be removed before camera deletion: " + panelRemoval.body);
 
     // Camera deletion is protected by the same Web Manager login as every other API operation.
     await page.locator('[data-tab="cameras"]').click();

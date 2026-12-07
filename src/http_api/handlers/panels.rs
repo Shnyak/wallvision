@@ -117,7 +117,10 @@ pub async fn create_panel(
         // The first panel turns an idle first-run installation into a live wall.
         // Publish the active id before the command pump starts the renderer.
         *state.active_panel.write().await = id.clone();
-        let _ = state.command_tx.send(WallCommand::SwitchPanel(id.clone())).await;
+        let _ = state
+            .command_tx
+            .send(WallCommand::SwitchPanel(id.clone()))
+            .await;
     } else {
         let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
     }

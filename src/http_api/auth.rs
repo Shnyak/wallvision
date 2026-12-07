@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Web Manager authentication: one-time master-password setup, PBKDF2 password
-//! verification, expiring HttpOnly sessions, and bearer-token access.
+//! Web Manager password login, PBKDF2 verification, sliding HttpOnly sessions,
+//! and optional service-bearer access for trusted automation.
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
@@ -29,7 +29,7 @@ use crate::http_api::errors::ApiError;
 pub const TOKEN_ENV: &str = "WALLVISION_RESTART_TOKEN";
 const SESSION_COOKIE: &str = "wallvision_session";
 const PASSWORD_ITERATIONS: usize = 600_000;
-const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+const SESSION_TTL: Duration = Duration::from_secs(60 * 60);
 
 static SESSIONS: LazyLock<Mutex<HashMap<String, Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -156,13 +156,18 @@ fn session_from_headers(headers: &HeaderMap) -> Option<String> {
     })
 }
 
-fn valid_session(headers: &HeaderMap) -> bool {
-    let Some(token) = session_from_headers(headers) else {
-        return false;
-    };
+fn touch_session(headers: &HeaderMap) -> Option<String> {
+    let token = session_from_headers(headers)?;
+    let now = Instant::now();
     let mut sessions = SESSIONS.lock().expect("session mutex poisoned");
-    sessions.retain(|_, expiry| *expiry > Instant::now());
-    sessions.contains_key(&token)
+    sessions.retain(|_, expiry| *expiry > now);
+    let expiry = sessions.get_mut(&token)?;
+    *expiry = now + SESSION_TTL;
+    Some(token)
+}
+
+fn valid_session(headers: &HeaderMap) -> bool {
+    touch_session(headers).is_some()
 }
 
 fn configured_public_scheme() -> Option<String> {
@@ -259,7 +264,7 @@ fn public_manager_asset(method: &Method, path: &str) -> bool {
     method == Method::GET
         && matches!(
             path,
-            "/manager" | "/manager/" | "/manager/assets/app.js" | "/manager/assets/app.css"
+            "/" | "/manager" | "/manager/" | "/manager/assets/app.js" | "/manager/assets/app.css"
         )
 }
 
@@ -280,9 +285,15 @@ pub async fn setup_master_password(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() < 12 || input.password.len() > 1024 {
+    if input.password.len() < 6
+        || input.password.len() > 1024
+        || !input
+            .password
+            .bytes()
+            .all(|byte| (0x20..=0x7e).contains(&byte))
+    {
         return Err(ApiError::bad_request(
-            "master password must contain 12-1024 bytes",
+            "password must contain 6-1024 ASCII characters",
         ));
     }
     let _guard = SETUP_LOCK.lock().await;
@@ -321,7 +332,12 @@ pub async fn login(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() > 1024 {
+    if input.password.len() > 1024
+        || !input
+            .password
+            .bytes()
+            .all(|byte| (0x20..=0x7e).contains(&byte))
+    {
         return Err(ApiError::Unauthorized);
     }
     {
@@ -332,7 +348,7 @@ pub async fn login(
         if attempts.len() >= 10 {
             return Ok((
                 StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({"error":"too many login attempts"})),
+                Json(serde_json::json!({"error":"too many login attempts","error_ru":"Слишком много попыток входа. Подождите минуту и попробуйте снова."})),
             )
                 .into_response());
         }
@@ -387,50 +403,11 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
-fn single_path_segment_with_suffix(path: &str, prefix: &str, suffix: &str) -> bool {
-    path.strip_prefix(prefix)
-        .and_then(|tail| tail.strip_suffix(suffix))
-        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
-}
-
-/// Explicit allowlist for non-configuration operations that may be used on a
-/// trusted LAN without a master-password session. New write routes are denied
-/// by default until deliberately classified here.
-fn public_operational_write_route(method: &Method, path: &str) -> bool {
-    method == &Method::POST
-        && (matches!(
-            path,
-            "/api/backup/export"
-                | "/api/backup/restore"
-                | "/api/discovery/onvif"
-                | "/api/discovery/onvif/device-info"
-                | "/api/discovery/onvif/profiles"
-                | "/api/discovery/onvif/stream-uri"
-                | "/api/discovery/nvr/channels"
-                | "/api/discovery/rtsp"
-                | "/api/network/wifi/scan"
-                | "/api/network/camera-bridge/validate"
-                | "/api/pause"
-                | "/api/resume"
-                | "/api/tv/show"
-                | "/api/tv/return"
-                | "/api/grid"
-                | "/api/fullscreen"
-        ) || single_path_segment_with_suffix(path, "/api/cameras/", "/test")
-            || single_path_segment_with_suffix(path, "/api/panels/", "/activate"))
-}
-
 fn requires_master_session(method: &Method, path: &str) -> bool {
-    if method == &Method::GET || method == &Method::HEAD || method == &Method::OPTIONS {
-        return false;
-    }
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
     }
-    if method == &Method::POST && path == "/api/auth/setup" {
-        return false;
-    }
-    !public_operational_write_route(method, path)
+    !(method == &Method::POST && path == "/api/auth/setup")
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
@@ -439,25 +416,44 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
     if method != Method::GET && !origin_is_same_origin(request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
+
+    let refreshed_session = if method == Method::POST && path == "/api/auth/logout" {
+        None
+    } else {
+        touch_session(request.headers())
+    };
     if public_manager_asset(&method, &path) || public_auth_route(&method, &path) {
+        let mut response = next.run(request).await;
+        if let Some(token) = refreshed_session {
+            if let Ok(value) = cookie_header(&token, &HeaderMap::new()).parse() {
+                response.headers_mut().insert(SET_COOKIE, value);
+            }
+        }
+        return response;
+    }
+
+    if method == Method::POST && path == "/api/auth/setup" {
+        let first_run = matches!(read_password_record(), Ok(None));
+        if !first_run {
+            return ApiError::Unauthorized.into_response();
+        }
         return next.run(request).await;
     }
-    if method == Method::POST && path == "/api/auth/setup" {
-        return if bearer_authorized(request.headers()) {
-            next.run(request).await
-        } else {
-            ApiError::Unauthorized.into_response()
-        };
-    }
-    // Default-deny all state-changing routes. Only explicitly classified
-    // operational/discovery actions bypass the master-password session.
+
     if requires_master_session(&method, &path)
         && !bearer_authorized(request.headers())
-        && !valid_session(request.headers())
+        && refreshed_session.is_none()
     {
         return ApiError::Unauthorized.into_response();
     }
-    next.run(request).await
+
+    let mut response = next.run(request).await;
+    if let Some(token) = refreshed_session {
+        if let Ok(value) = cookie_header(&token, &HeaderMap::new()).parse() {
+            response.headers_mut().insert(SET_COOKIE, value);
+        }
+    }
+    response
 }
 
 #[cfg(test)]
@@ -465,7 +461,7 @@ mod tests {
     use super::{
         clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
         origin_is_same_origin, origin_matches, public_auth_route, public_manager_asset,
-        public_operational_write_route, requires_master_session, same_origin_browser_request,
+        requires_master_session, same_origin_browser_request,
         valid_session, SESSIONS,
     };
     use axum::http::{HeaderMap, HeaderValue, Method};
@@ -487,6 +483,7 @@ mod tests {
 
     #[test]
     fn only_static_manager_get_routes_are_public() {
+        assert!(public_manager_asset(&Method::GET, "/"));
         assert!(public_manager_asset(&Method::GET, "/manager"));
         assert!(public_manager_asset(&Method::GET, "/manager/assets/app.js"));
         assert!(!public_manager_asset(&Method::POST, "/manager"));
@@ -543,6 +540,10 @@ mod tests {
     fn configuration_and_system_mutations_require_master_session() {
         for (method, path) in [
             (Method::POST, "/api/cameras"),
+            (Method::GET, "/api/camera-credentials"),
+            (Method::POST, "/api/camera-credentials"),
+            (Method::PUT, "/api/camera-credentials/profile-1"),
+            (Method::DELETE, "/api/camera-credentials/profile-1"),
             (Method::PUT, "/api/cameras/front"),
             (Method::DELETE, "/api/cameras/front"),
             (Method::POST, "/api/panels"),
@@ -581,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn only_explicit_operational_writes_are_public() {
+    fn discovery_and_playback_routes_require_web_login() {
         for path in [
             "/api/backup/export",
             "/api/backup/restore",
@@ -603,12 +604,8 @@ mod tests {
             "/api/panels/garage/activate",
         ] {
             assert!(
-                public_operational_write_route(&Method::POST, path),
-                "expected explicit operational allowlist entry: POST {path}"
-            );
-            assert!(
-                !requires_master_session(&Method::POST, path),
-                "operational route should not require master session: POST {path}"
+                requires_master_session(&Method::POST, path),
+                "operational route must be protected by Web Manager login: POST {path}"
             );
         }
     }
@@ -631,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_and_read_only_routes_do_not_require_master_session() {
+    fn read_only_and_operational_routes_require_web_login() {
         for (method, path) in [
             (Method::GET, "/api/cameras"),
             (Method::GET, "/api/matter/admin/fabrics"),
@@ -647,8 +644,8 @@ mod tests {
             (Method::POST, "/api/panels/garage/activate"),
         ] {
             assert!(
-                !requires_master_session(&method, path),
-                "unexpected master-password requirement: {method} {path}"
+                requires_master_session(&method, path),
+                "Web Manager API route must require login: {method} {path}"
             );
         }
     }
@@ -666,7 +663,7 @@ mod tests {
         );
         assert!(same_origin_browser_request(&headers));
         assert!(requires_master_session(&Method::POST, "/api/restart"));
-        assert!(!requires_master_session(
+        assert!(requires_master_session(
             &Method::POST,
             "/api/backup/export"
         ));
@@ -711,7 +708,7 @@ mod tests {
     }
 
     #[test]
-    fn only_login_and_status_auth_routes_are_public() {
+    fn login_status_and_logout_auth_routes_are_public() {
         assert!(public_auth_route(&Method::GET, "/api/auth/status"));
         assert!(public_auth_route(&Method::POST, "/api/auth/login"));
         assert!(!public_auth_route(&Method::POST, "/api/auth/setup"));

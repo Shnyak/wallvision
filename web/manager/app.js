@@ -84,6 +84,9 @@
       ? "Введите пароль для входа в Web Manager."
       : "Придумайте пароль длиной не менее 6 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
     $("auth-submit").textContent = authConfigured ? "Войти" : "Создать пароль";
+    $("reset-show").hidden = !authConfigured;
+    $("reset-form").hidden = true;
+    $("reset-confirmation").value = "";
     $("login").hidden = false;
     $("manager").hidden = true;
     $("manager-nav").hidden = true;
@@ -112,6 +115,42 @@
       showError("login-error", new Error("Не удалось проверить авторизацию WallVision. Проверьте подключение к устройству.\nEnglish: " + (error.message || String(error))));
     }
   };
+  $("reset-show").addEventListener("click", function () {
+    $("reset-form").hidden = false;
+    $("reset-show").hidden = true;
+    $("reset-confirmation").focus();
+  });
+  $("reset-cancel").addEventListener("click", function () {
+    $("reset-form").reset();
+    $("reset-form").hidden = true;
+    $("reset-show").hidden = false;
+  });
+  $("reset-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    var button = $("reset-submit");
+    button.disabled = true;
+    $("login-error").textContent = "";
+    try {
+      var response = await fetch("/api/auth/reset", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation: $("reset-confirmation").value })
+      });
+      var result = await response.json();
+      if (!response.ok) throw new Error(result.error_ru || result.error || ("HTTP " + response.status));
+      cameraSession = false;
+      authConfigured = false;
+      if (idleLogoutTimer) window.clearTimeout(idleLogoutTimer);
+      idleLogoutTimer = null;
+      configureCameraAuthPrompt();
+      $("login-error").textContent = "Настройки WallVision сброшены. Создайте новый пароль.";
+    } catch (error) {
+      $("login-error").textContent = "Сброс не выполнен: " + (error.message || String(error));
+    } finally {
+      button.disabled = false;
+    }
+  });
   var armIdleLogout = function () {
     if (idleLogoutTimer) window.clearTimeout(idleLogoutTimer);
     if (!cameraSession) return;

@@ -2,7 +2,8 @@
 //! Encrypted reusable camera/NVR credential profiles.
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{header, HeaderValue, StatusCode},
+    response::IntoResponse,
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,28 @@ pub async fn create(
         username: profile.username.clone(),
         has_password: true,
     })))
+}
+
+pub async fn get(
+    headers: axum::http::HeaderMap,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<axum::response::Response, ApiError> {
+    authorize(&headers)?;
+    let config = state.config.read().await;
+    let profile = config.credential_profiles.get(&id)
+        .ok_or_else(|| ApiError::not_found("credential profile not found"))?;
+    let mut response = Json(serde_json::json!({
+        "id": id,
+        "name": profile.name,
+        "username": profile.username,
+        "password": profile.password
+    })).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, private"),
+    );
+    Ok(response)
 }
 
 pub async fn update(

@@ -1681,6 +1681,37 @@
       button.disabled = !document.querySelector(".discovery-device-select:checked");
     }
   });
+  var buildNvrRtspUrl = function (streamPath) {
+    var host = $("nvr-host").value.trim();
+    var port = Number($("nvr-rtsp-port").value || 554);
+    if (!host) throw new Error("Укажите IP-адрес NVR.");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error("RTSP-порт должен быть от 1 до 65535.");
+    }
+    var username = $("nvr-username").value.trim();
+    var password = $("nvr-password").value;
+    var userInfo = username
+      ? encodeURIComponent(username) + (password ? ":" + encodeURIComponent(password) : "") + "@"
+      : "";
+    return "rtsp://" + userInfo + host + ":" + port + streamPath;
+  };
+
+  var addNvrCamera = function (channel, stream, streamPath) {
+    var host = $("nvr-host").value.trim();
+    var safeHost = host.replace(/[^0-9A-Za-z_-]+/g, "_");
+    var url = buildNvrRtspUrl(streamPath);
+    document.querySelector('[data-tab="cameras"]').click();
+    if (!$("camera-form").hidden) $("camera-cancel").click();
+    $("camera-add-toggle").click();
+    $("camera-name").value = "nvr_" + safeHost + "_ch" + channel + "_" + stream;
+    $("camera-name").readOnly = false;
+    $("camera-url").value = url;
+    $("camera-fullscreen").value = "";
+    $("camera-submit").textContent = "Сохранить камеру";
+    $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
+    toast("RTSP URL подставлен. Проверьте его и сохраните камеру.");
+  };
+
   $("nvr-discover").addEventListener("click", async function () {
     var button = $("nvr-discover");
     button.disabled = true;

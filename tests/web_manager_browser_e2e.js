@@ -243,11 +243,6 @@ async function main() {
     assert.equal(await page.locator("#manager-nav").isVisible(), true);
     assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
     assert.equal(await page.locator("#screen-toggle").isVisible(), true);
-    const initialScreenState = await page.locator("#screen-toggle").getAttribute("aria-pressed");
-    await page.locator("#screen-toggle").click();
-    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") !== "" + initialScreenState + "", "Screen toggle did not reflect the paused state");
-    await page.locator("#screen-toggle").click();
-    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "" + initialScreenState + "", "Screen toggle did not return to the original state");
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
@@ -257,6 +252,12 @@ async function main() {
       "Web Manager log panel did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    const initialScreenState = await page.locator("#screen-toggle").getAttribute("aria-pressed");
+    await page.locator("#screen-toggle").click();
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") !== "" + initialScreenState + "", "Screen toggle did not reflect the paused state");
+    await page.locator("#screen-toggle").click();
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "" + initialScreenState + "", "Screen toggle did not return to the original state");
+
 
     // In the headless E2E runtime no physical CEC adapter exists: the controls
     // must report that honestly and re-enable instead of claiming success.

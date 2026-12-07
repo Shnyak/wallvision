@@ -304,10 +304,12 @@ async function main() {
     await page.locator('[data-tab="settings"]').click();
     assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
     await page.locator("#monitor-power-toggle").click();
-    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Включить дисплей");
+    await waitFor(page, () => document.querySelector("#monitor-power-toggle")?.textContent === "Включить дисплей",
+      "Physical display toggle did not show the off state");
     assert.equal(await page.locator("#monitor-power-toggle").getAttribute("aria-pressed"), "true");
     await page.locator("#monitor-power-toggle").click();
-    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
+    await waitFor(page, () => document.querySelector("#monitor-power-toggle")?.textContent === "Выключить дисплей",
+      "Physical display toggle did not return to the on state");
 
     // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
     // silently select wlan0 or mutate any NetworkManager profile.

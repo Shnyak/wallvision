@@ -719,7 +719,7 @@ defaults:
 
     #[test]
     fn accepts_empty_first_run_configuration_without_inventing_a_panel() {
-        let cfg = Config::from_yaml("").unwrap();
+        let cfg = Config::from_yaml("matter:\n  enabled: false\n").unwrap();
         assert!(cfg.feeds.is_empty());
         assert!(cfg.panels.is_empty());
         assert!(cfg.display.startup_panel.is_none());

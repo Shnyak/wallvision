@@ -2,7 +2,7 @@
   "use strict";
   var authConfigured = false;
   var cameraSession = false;
-  var screenIsOff = false;
+  var screenPaused = false;
   var pendingCameraAuthorization = null;
   var editingCamera = null;
   var editingPanel = null;
@@ -96,12 +96,12 @@
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
-    screenIsOff = !!s.screen_off;
+    screenPaused = !!s.paused;
     var screenToggle = $("screen-toggle");
-    screenToggle.textContent = screenIsOff ? "Включить экран" : "Выключить экран";
-    screenToggle.classList.toggle("screen-state-off", screenIsOff);
-    screenToggle.classList.toggle("screen-state-on", !screenIsOff);
-    screenToggle.setAttribute("aria-pressed", screenIsOff ? "true" : "false");
+    screenToggle.textContent = screenPaused ? "Включить экран" : "Выключить экран";
+    screenToggle.classList.toggle("screen-state-off", screenPaused);
+    screenToggle.classList.toggle("screen-state-on", !screenPaused);
+    screenToggle.setAttribute("aria-pressed", screenPaused ? "true" : "false");
     $("host-restart").hidden = !s.restart_available;
     var items = [
       ["Версия", s.software_version], ["Сборка", s.software_build_date || "—"],
@@ -1210,7 +1210,7 @@
   });
   $("screen-toggle").addEventListener("click", async function () {
     this.disabled = true;
-    var turnOn = screenIsOff;
+    var turnOn = screenPaused;
     try {
       await api(turnOn ? "/api/resume" : "/api/pause", { method: "POST" });
       await loadStatus();

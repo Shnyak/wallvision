@@ -401,44 +401,40 @@ async function main() {
     );
     assert.equal(await page.locator("#login").isVisible(), false);
 
-    // Panel editor rejects dangling slot and camera references before sending an API write.
+    // The panel editor is visual: technical ID is generated, layout is selected,
+    // and each cell is assigned directly from the existing camera list.
     await page.locator('[data-tab="panels"]').click();
     await page.locator("#panel-add-toggle").click();
-    await page.locator("#panel-id").fill("browser_panel");
-    await page.locator("#panel-name").fill("Browser Panel");
-    await page.locator("#panel-layout").fill("slot_1");
-    await page.locator("#panel-viewport-add").click();
-    await page.locator("#panel-form details summary").click();
-    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["missing_camera"]}]');
+    const generatedPanelId = await page.locator("#panel-id").inputValue();
+    assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
+    assert.equal(await page.locator("#panel-id").isEditable(), false);
+    await page.locator("#panel-name").fill("Панель первого этажа");
+    await page.locator("#panel-layout-presets .panel-preset").filter({ hasText: "1×2" }).click();
+    await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
+    await page.locator("#panel-visual-grid select").selectOption("yard");
+    await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
+    await page.locator("#panel-visual-grid select").selectOption("browser_cam");
     await page.locator("#panel-submit").click();
     await waitFor(
       page,
-      () => document.querySelector("#panel-error")?.textContent.includes("неизвестную камеру"),
-      "Panel editor accepted an unknown camera reference"
+      () => document.querySelector("#panel-editor-view").hidden
+        && document.querySelector("#panel-list")?.textContent.includes("Панель первого этажа"),
+      "Visual panel with selected cameras was not saved"
     );
-    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["yard"]},{"slot":"slot_1","feeds":["browser_cam"]}]');
-    await page.locator("#panel-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#panel-error")?.textContent.includes("указан несколько раз"),
-      "Panel editor accepted duplicate slot IDs"
-    );
-    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["yard"]}]');
-    await page.locator("#panel-layout").fill("missing_slot");
-    await page.locator("#panel-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#panel-error")?.textContent.includes("не создан слот"),
-      "Panel editor accepted an unknown grid slot"
-    );
-    await page.locator("#panel-layout").fill("slot_1");
-    await page.locator("#panel-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#panel-form").hidden
-        && document.querySelector("#panel-list")?.textContent.includes("Browser Panel"),
-      "Valid panel with camera and slot references was not saved"
-    );
+    const savedPanel = await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      return response.json();
+    }, generatedPanelId);
+    assert.equal(savedPanel.name, "Панель первого этажа");
+    assert.equal(savedPanel.viewports.length, 2);
+    assert.deepEqual(savedPanel.viewports.map((viewport) => viewport.feeds[0]).sort(), ["browser_cam", "yard"]);
+    await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
+    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden,
+      "Panel edit view did not open");
+    assert.equal(await page.locator("#panel-name").inputValue(), "Панель первого этажа");
+    assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "1×2");
+    await page.locator("#panel-cancel").click();
+    assert.equal(await page.locator("#panel-list-view").isVisible(), true);
 
     // Query-string credentials are masked in the editor and retained on an unchanged edit.
     // The panel editor is a separate tab, so return to Cameras before opening its edit control.

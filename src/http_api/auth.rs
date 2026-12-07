@@ -285,7 +285,7 @@ pub async fn setup_master_password(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() < 6 || input.password.len() > 1024 || !input.password.is_ascii() {
+    if input.password.len() < 6 || input.password.len() > 1024 || !input.password.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
         return Err(ApiError::bad_request(
             "password must contain 6-1024 ASCII characters",
         ));

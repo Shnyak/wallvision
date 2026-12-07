@@ -479,6 +479,23 @@ async function main() {
     assert.deepEqual(preservedPanel.viewports[0].feeds, ["yard", "browser_cam"],
       "Visual editor discarded secondary rotation feeds");
 
+    // Release browser_cam from the panel before testing camera deletion; the API
+    // correctly protects cameras that are still referenced by a panel.
+    await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      const panel = await response.json();
+      panel.viewports = panel.viewports.map((viewport) => ({
+        ...viewport,
+        feeds: viewport.feeds.filter((camera) => camera !== "browser_cam")
+      }));
+      const update = await fetch("/api/panels/" + encodeURIComponent(id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(panel)
+      });
+      if (!update.ok) throw new Error("Could not release camera from panel fixture");
+    }, generatedPanelId);
+
     // Query-string credentials are masked in the editor and retained on an unchanged edit.
     // The panel editor is a separate tab, so return to Cameras before opening its edit control.
     await page.locator('[data-tab="cameras"]').click();

@@ -21,21 +21,21 @@
       try {
         return await fetch(path, options);
       } catch (error) {
-        throw new Error("Не удалось связаться с WallVision. Проверьте подключение к устройству.\\nEnglish: " + (error.message || String(error)));
+        throw new Error("Не удалось связаться с WallVision. Проверьте подключение к устройству.\nEnglish: " + (error.message || String(error)));
       }
     };
     var response = await sendRequest();
     if (response.status === 401) {
       cameraSession = false;
       if (!(await ensureCameraAuthorization())) {
-        throw new Error("Для выполнения операции требуется вход в Web Manager.\\nEnglish: authentication is required.");
+        throw new Error("Для выполнения операции требуется вход в Web Manager.\nEnglish: authentication is required.");
       }
       // Retry the exact request once after login. A second 401 is a real
       // authorization failure and must not reopen an endless login loop.
       response = await sendRequest();
       if (response.status === 401) {
         cameraSession = false;
-        throw new Error("Сервер отклонил сессию. Войдите в Web Manager повторно.\\nEnglish: the server rejected the session.");
+        throw new Error("Сервер отклонил сессию. Войдите в Web Manager повторно.\nEnglish: the server rejected the session.");
       }
     }
     var type = response.headers.get("content-type") || "";
@@ -1193,7 +1193,7 @@
       var result = await response.json();
       if (!response.ok) {
         var englishError = result.error || result.message || ("HTTP " + response.status);
-        throw new Error(result.error_ru ? result.error_ru + "\\nEnglish: " + englishError : englishError);
+        throw new Error(result.error_ru ? result.error_ru + "\nEnglish: " + englishError : englishError);
       }
       authConfigured = true;
       cameraSession = true;
@@ -1412,7 +1412,10 @@
       if (!response.ok) {
         var error = {};
         try { error = await response.json(); } catch (_) {}
-        var englishError = error.error || error.message || ("HTTP " + response.status);\n        throw new Error(error.error_ru ? error.error_ru + "\\nEnglish: " + englishError : "Ошибка создания резервной копии. Подробности: " + englishError + "\\nEnglish: " + englishError);
+        var englishError = error.error || error.message || ("HTTP " + response.status);
+        throw new Error(error.error_ru
+          ? error.error_ru + "\nEnglish: " + englishError
+          : "Ошибка создания резервной копии. Подробности: " + englishError + "\nEnglish: " + englishError);
       }
       var blob = await response.blob();
       var objectUrl = URL.createObjectURL(blob);

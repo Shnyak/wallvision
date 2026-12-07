@@ -9,6 +9,7 @@ pub mod control;
 pub mod discovery;
 pub mod logs;
 pub mod matter;
+pub mod monitor;
 pub mod network;
 pub mod nvr_discovery;
 pub mod onvif_auth;

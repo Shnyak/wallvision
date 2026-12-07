@@ -1,15 +1,13 @@
-wallvision (0.4.0-1) unstable; urgency=medium
+wallvision (0.4.1-1) unstable; urgency=medium
 
-  * Add authenticated Web Manager first-run setup, password login, idle session
-    expiry, explicit logout and forgotten-password factory reset.
-  * Add encrypted reusable camera/NVR credential profiles and unified ONVIF
-    plus RTSP discovery with interface and subnet selection.
-  * Improve administration navigation, bilingual API errors and safe upgrade
-    handling for the device-local credential vault.
-  * Add browser end-to-end coverage for authentication, reset and RTSP
-    candidate handoff.
+  * Redesign the Web Manager panel editor with visual grid layouts, generated
+    panel identifiers, direct camera assignment and preserved multi-feed views.
+  * Fix camera snapshot previews, including image policy, in-card display and
+    full-size viewing.
+  * Fix credential vault ownership and isolate updater state from vault data.
+  * Improve login and factory-reset flows and add browser regression coverage.
 
- -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 07 Dec 2026 13:00:00 +0300
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 07 Dec 2026 17:00:00 +0300
 
 wallvision (0.3.9-1) unstable; urgency=medium
 

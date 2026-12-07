@@ -118,13 +118,12 @@
           <div class="actions wide"><button id="discover-all" type="button">Найти</button></div>
           <p id="discovery-status" class="muted wide">Поиск выполняется одновременно по ONVIF и RTSP. Диапазон по умолчанию определяется по выбранному адаптеру.</p>
         </div>
-        <div id="discovery-list" class="list"></div>
-         <div class="panel">
-           <h2>RTSP-устройства</h2>
-           <p id="rtsp-discovery-status" class="muted">Проверка выбранных IPv4 CIDR и стандартных RTSP-портов. Авторизация не перебирается.</p>
-           <div id="rtsp-discovery-list" class="list"></div>
-         </div>
-        <div class="panel nvr-panel">
+        <section class="panel">
+          <h2>Найденные устройства</h2>
+          <p id="rtsp-discovery-status" class="muted">Результаты ONVIF и RTSP будут объединены по IP-адресу. Авторизация не перебирается.</p>
+          <div id="discovery-list" class="list"></div>
+        </section>
+        <div class="panel nvr-panel" hidden>
           <div class="section-heading">
             <div>
               <h2>Потоки камеры / видеорегистратора</h2>

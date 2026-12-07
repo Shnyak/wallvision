@@ -250,6 +250,26 @@ impl PanelManager {
         Ok(())
     }
 
+    /// Clear panel runtime state and release the currently displayed panel's feed references.
+    pub async fn reset_to_empty(&self) {
+        let displayed = self.displayed.read().await.clone();
+        if self.manage_feeds {
+            if let Some(id) = displayed.as_deref() {
+                let leaving = self.feeds_of(id).await;
+                let _ = self.pool.apply_switch(&leaving, &HashSet::new()).await;
+            }
+            if let Some(camera) = crate::http_api::state::clear_fullscreen_state().await {
+                let _ = self.pool.stop_fullscreen(&camera).await;
+            }
+        } else {
+            let _ = crate::http_api::state::clear_fullscreen_state().await;
+        }
+        self.panels.write().await.clear();
+        *self.active.write().await = String::new();
+        *self.displayed.write().await = None;
+        self.slot_feed.write().await.clear();
+    }
+
     /// Feeds used by a panel.
     pub async fn feeds_of(&self, id: &str) -> HashSet<String> {
         let p = self.panels.read().await;

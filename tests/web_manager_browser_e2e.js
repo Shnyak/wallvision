@@ -484,16 +484,26 @@ async function main() {
     await page.evaluate(async (id) => {
       const response = await fetch("/api/panels/" + encodeURIComponent(id));
       const panel = await response.json();
-      panel.viewports = panel.viewports.map((viewport) => ({
-        ...viewport,
-        feeds: viewport.feeds.filter((camera) => camera !== "browser_cam")
-      }));
+      const releasedSlots = panel.viewports
+        .filter((viewport) => (viewport.feeds || []).includes("browser_cam"))
+        .filter((viewport) => (viewport.feeds || []).filter((camera) => camera !== "browser_cam").length === 0)
+        .map((viewport) => viewport.slot);
+      panel.viewports = panel.viewports
+        .map((viewport) => ({
+          ...viewport,
+          feeds: (viewport.feeds || []).filter((camera) => camera !== "browser_cam")
+        }))
+        .filter((viewport) => viewport.feeds.length > 0);
+      panel.layout = panel.layout.split("\\n").map((row) =>
+        row.split(/\\s+/).map((slot) => releasedSlots.includes(slot) ? "." : slot).join(" ")
+      ).join("\\n");
       const update = await fetch("/api/panels/" + encodeURIComponent(id), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(panel)
       });
-      if (!update.ok) throw new Error("Could not release camera from panel fixture");
+      if (!update.ok) throw new Error("Could not release camera from panel fixture: " +
+        update.status + " " + await update.text());
     }, generatedPanelId);
 
     // Query-string credentials are masked in the editor and retained on an unchanged edit.

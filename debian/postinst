@@ -22,6 +22,19 @@ configure)
 
     install -d -m 0755 -o "$WV_USER" -g "$WV_USER" /etc/wallvision
     install -d -m 0700 -o "$WV_USER" -g "$WV_USER" /var/lib/wallvision
+    # install -d does not repair ownership or mode when the directory already exists.
+    chown "$WV_USER:$WV_USER" /var/lib/wallvision
+    chmod 0700 /var/lib/wallvision
+    # Preserve an existing device key; repair only its owner and restrictive mode.
+    WV_CREDENTIAL_KEY=/var/lib/wallvision/credentials.key
+    if [ -e "$WV_CREDENTIAL_KEY" ] || [ -L "$WV_CREDENTIAL_KEY" ]; then
+        if [ -L "$WV_CREDENTIAL_KEY" ] || [ ! -f "$WV_CREDENTIAL_KEY" ]; then
+            echo "wallvision: refusing unsafe credential key path $WV_CREDENTIAL_KEY" >&2
+            exit 1
+        fi
+        chown "$WV_USER:$WV_USER" "$WV_CREDENTIAL_KEY"
+        chmod 0600 "$WV_CREDENTIAL_KEY"
+    fi
     # NetworkManager accepts persistent keyfiles only in its root-owned system-connections directory.
     install -d -m 0700 -o root -g root /etc/NetworkManager/system-connections
 

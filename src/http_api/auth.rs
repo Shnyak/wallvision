@@ -264,7 +264,7 @@ fn public_manager_asset(method: &Method, path: &str) -> bool {
     method == Method::GET
         && matches!(
             path,
-            "/manager" | "/manager/" | "/manager/assets/app.js" | "/manager/assets/app.css"
+            "/" | "/manager" | "/manager/" | "/manager/assets/app.js" | "/manager/assets/app.css"
         )
 }
 

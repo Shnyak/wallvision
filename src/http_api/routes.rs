@@ -9,7 +9,7 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::http_api::handlers::{
-    backup, cameras, control, discovery, logs, matter, monitor, network, nvr_discovery, panels,
+    backup, camera_credentials, cameras, control, discovery, logs, matter, monitor, network, nvr_discovery, panels,
     restart, rtsp_discovery, settings, status, update,
 };
 use crate::http_api::manager;
@@ -166,6 +166,15 @@ pub fn router(state: AppState) -> Router {
                 .delete(panels::delete_panel),
         )
         .route("/api/panels/:id/activate", post(panels::activate_panel))
+        // Reusable encrypted camera/NVR credential profiles.
+        .route(
+            "/api/camera-credentials",
+            get(camera_credentials::list).post(camera_credentials::create),
+        )
+        .route(
+            "/api/camera-credentials/:id",
+            get(camera_credentials::get).put(camera_credentials::update).delete(camera_credentials::delete),
+        )
         // Cameras
         .route(
             "/api/cameras",

@@ -121,6 +121,10 @@
         <section class="panel">
           <h2>Найденные устройства</h2>
           <p id="rtsp-discovery-status" class="muted">Результаты ONVIF и RTSP будут объединены по IP-адресу. Авторизация не перебирается.</p>
+          <div class="actions discovery-bulk-actions">
+            <label>Учётные данные для группового добавления<select id="discovery-credential-profile"><option value="">Без сохранённого набора</option></select></label>
+            <button id="discovery-add-selected" type="button" disabled>Добавить выбранные</button>
+          </div>
           <div id="discovery-list" class="list"></div>
         </section>
         <div id="nvr-panel" class="panel nvr-panel" hidden>

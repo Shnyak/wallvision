@@ -1,5 +1,4 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Video wall renderer: turns a panel layout + runtime state into the

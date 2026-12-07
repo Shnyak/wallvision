@@ -1,5 +1,4 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Embedded HTTP REST API (axum, port 8080 by default).
@@ -14,6 +13,7 @@
 pub mod auth;
 pub mod errors;
 pub mod handlers;
+pub mod manager;
 pub mod models;
 pub mod routes;
 pub mod state;
@@ -113,6 +113,25 @@ pub async fn run(
                             warn!("native renderer failed to turn display on: {e}");
                         }
                     }
+                }
+                WallCommand::CecShow(acknowledgement) => {
+                    let result = match &command_renderer {
+                        Some(renderer) => {
+                            renderer.show_tv().await.map_err(|error| error.to_string())
+                        }
+                        None => Err("native HDMI-CEC renderer is not enabled".into()),
+                    };
+                    let _ = acknowledgement.send(result);
+                }
+                WallCommand::CecReturn(acknowledgement) => {
+                    let result = match &command_renderer {
+                        Some(renderer) => renderer
+                            .return_tv()
+                            .await
+                            .map_err(|error| error.to_string()),
+                        None => Err("native HDMI-CEC renderer is not enabled".into()),
+                    };
+                    let _ = acknowledgement.send(result);
                 }
                 WallCommand::UpdateSettings(_) | WallCommand::ReloadConfig => {
                     // These changes alter the renderer's startup snapshot, not

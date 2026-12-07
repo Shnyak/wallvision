@@ -76,10 +76,10 @@ mod tests {
 
     #[test]
     fn capability_is_detected_from_proc_status() {
-        let with_cap = "Name:\tviewpie\nCapEff:\t0000000000400000\n";
-        let without_cap = "Name:\tviewpie\nCapEff:\t0000000000000000\n";
+        let with_cap = "Name:\twallvision\nCapEff:\t0000000000400000\n";
+        let without_cap = "Name:\twallvision\nCapEff:\t0000000000000000\n";
         assert!(has_cap_sys_boot_in_status(with_cap));
         assert!(!has_cap_sys_boot_in_status(without_cap));
-        assert!(!has_cap_sys_boot_in_status("Name:\tviewpie\n"));
+        assert!(!has_cap_sys_boot_in_status("Name:\twallvision\n"));
     }
 }

@@ -1,8 +1,8 @@
 # ============================================================================
-# viewpie example configuration (fork with HTTP API)
+# wallvision example configuration (fork with HTTP API)
 # ----------------------------------------------------------------------------
-# Copy to /etc/viewpie/viewpie.yaml and adjust. All settings can also be
-# changed at runtime via the REST API (port 8080) without restarting viewpie:
+# Copy to /etc/wallvision/wallvision.yaml and adjust. All settings can also be
+# changed at runtime via the REST API (port 8080) without restarting wallvision:
 #
 #   curl -X PUT localhost:8080/api/settings -d '{"spacing": 3}'
 #   curl -X POST localhost:8080/api/panels/outside/activate
@@ -81,3 +81,9 @@ panels:
 defaults:
   panel: outside                    # panel activated at startup
   rotation_interval: 20             # seconds between panel rotations (5-3600)
+
+# Optional Matter Bridge. Keep disabled until test credentials are deliberately enabled.
+matter:
+  enabled: false
+  development_credentials: false
+  # network_interface: wlan0  # empty/omitted selects the default-route interface

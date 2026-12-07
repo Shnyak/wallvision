@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+# NetworkManager dispatcher supplies the kernel interface name and action.
+# All input validation and state changes remain in the privileged broker.
+[ "$#" -eq 2 ] || exit 0
+case "$1" in
+    ""|*[!A-Za-z0-9_.:-]*) exit 0 ;;
+esac
+case "$2" in
+    up|dhcp4-change|reapply|down|pre-down) ;;
+    *) exit 0 ;;
+esac
+
+exec /usr/bin/python3 /usr/lib/wallvision/network-helper.py \
+    --refresh-camera-uplink "$1" "$2"

@@ -1,14 +1,32 @@
 #!/bin/sh
-# Build WallVision Debian packages for Raspberry Pi OS Bookworm without Docker.
-# A Debian Bookworm amd64 chroot provides the target ABI; the ARM binary is
-# cross-compiled inside it, without emulation and without modifying the host.
+# Build WallVision Debian packages for the target Raspberry Pi OS release.
+# Uses a Debian amd64 chroot and cross-compiles ARM packages without Docker.
 #
-#   scripts/build-deb.sh armhf
-#   scripts/build-deb.sh arm64
+#   scripts/build-deb.sh                         # Bookworm armhf + arm64
+#   scripts/build-deb.sh armhf                   # legacy shorthand: Bookworm armhf
+#   scripts/build-deb.sh bookworm arm64
+#   scripts/build-deb.sh trixie arm64
 set -eu
 
 cd "$(dirname "$0")/.."
-targets="${*:-armhf arm64}"
+if [ "$#" -eq 0 ]; then
+    DISTRO=bookworm
+    targets="armhf arm64"
+elif [ "$#" -eq 1 ]; then
+    DISTRO=bookworm
+    targets="$1"
+elif [ "$#" -eq 2 ]; then
+    DISTRO="$1"
+    targets="$2"
+else
+    echo "usage: $0 [armhf|arm64] | [bookworm|trixie armhf|arm64]" >&2
+    exit 2
+fi
+
+case "$DISTRO" in
+    bookworm|trixie) ;;
+    *) echo "unknown Debian release $DISTRO (expected bookworm or trixie)" >&2; exit 2 ;;
+esac
 mkdir -p dist
 
 if [ "$(dpkg --print-architecture)" != amd64 ]; then
@@ -35,22 +53,21 @@ for t in $targets; do
         *) echo "unknown architecture $t (expected armhf or arm64)" >&2; exit 2 ;;
     esac
 
-    ROOT=$(mktemp -d "/tmp/wallvision-bookworm-$t.XXXXXX")
-    echo "=== creating Debian Bookworm build root for $t ==="
+    ROOT=$(mktemp -d "/tmp/wallvision-${DISTRO}-${t}.XXXXXX")
+    echo "=== creating Debian $DISTRO build root for $t ==="
     sudo debootstrap --variant=minbase --arch=amd64 \
         --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-        bookworm "$ROOT" https://deb.debian.org/debian
+        "$DISTRO" "$ROOT" https://deb.debian.org/debian
     sudo rm -f "$ROOT/etc/resolv.conf"
     sudo cp /etc/resolv.conf "$ROOT/etc/resolv.conf"
     sudo mkdir -p "$ROOT/src" "$ROOT/out"
     sudo cp -a . "$ROOT/src/"
     sudo mount -t proc proc "$ROOT/proc"
 
-    echo "=== cross-building $t inside Debian Bookworm chroot (no Docker) ==="
+    echo "=== cross-building $t inside Debian $DISTRO chroot (no Docker) ==="
     sudo chroot "$ROOT" /usr/bin/env \
-        ARCH="$t" GNU="$GNU" RUST="$RUST" \
-        WALLVISION_BUILD_DATE="${WALLVISION_BUILD_DATE:-${VIEWPIE_BUILD_DATE:-unknown}}" \
-        VIEWPIE_BUILD_DATE="${VIEWPIE_BUILD_DATE:-${WALLVISION_BUILD_DATE:-unknown}}" \
+        ARCH="$t" GNU="$GNU" RUST="$RUST" DISTRO="$DISTRO" \
+        WALLVISION_BUILD_DATE="${WALLVISION_BUILD_DATE:-unknown}" \
         /bin/sh -euc '
             export DEBIAN_FRONTEND=noninteractive
             dpkg --add-architecture "$ARCH"
@@ -76,14 +93,15 @@ for t in $targets; do
             export PKG_CONFIG_SYSROOT_DIR=/
             export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=/ -I/usr/include/$GNU"
             export WALLVISION_RUST_TARGET="$RUST"
-            export VIEWPIE_RUST_TARGET="$RUST"
 
             cd /src
             dpkg-buildpackage -us -uc -b -d -a"$ARCH"
-            cp /wallvision_*_"$ARCH".deb /out/
+            package_version=$(dpkg-parsechangelog -S Version)
+            cp "/wallvision_${package_version}_${ARCH}.deb" \
+               "/out/wallvision_${package_version}_${DISTRO}_${ARCH}.deb"
         '
 
-    sudo cp "$ROOT"/out/wallvision_*_"$t".deb dist/
+    sudo cp "$ROOT"/out/*.deb dist/
     cleanup
     ROOT=""
 done

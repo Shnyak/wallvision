@@ -5,6 +5,13 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  workflow_dispatch:
+    inputs:
+      build_packages:
+        description: "Build Debian packages after all planned features are complete"
+        required: true
+        type: boolean
+        default: false
   push:
     branches: ["**"]
   pull_request:
@@ -19,43 +26,65 @@ jobs:
       # links nothing of: the drm crate speaks to the kernel by ioctl.
       - name: Install what the crate builds against
         run: |
-          # Select a mirror reachable from this runner. The default Azure
-          # mirror and archive.ubuntu.com were both unreachable in recent runs.
-          MIRROR=""
-          for candidate in \
-            https://mirrors.edge.kernel.org/ubuntu \
+          # Try mirrors through the full package download, not just InRelease.
+          # GitHub-hosted runners sometimes reach a mirror's metadata but time
+          # out fetching .deb files. Move to the next mirror on any failure.
+          for MIRROR in \
             https://ubuntu.osuosl.org/ubuntu \
-            https://mirror.math.princeton.edu/pub/ubuntu; do
-            if curl -fsSI --connect-timeout 5 --max-time 12 \
-              "$candidate/dists/noble/InRelease" >/dev/null; then
-              MIRROR="$candidate"
-              break
+            https://mirror.math.princeton.edu/pub/ubuntu \
+            https://mirrors.edge.kernel.org/ubuntu; do
+            echo "Trying Ubuntu mirror: $MIRROR"
+            echo "$MIRROR" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+            if sudo apt-get update \
+              -o Acquire::ForceIPv4=true \
+              -o Acquire::Retries=2 \
+              -o Acquire::http::Timeout=20 \
+              -o Acquire::https::Timeout=20; then
+              if sudo apt-get install -y --no-install-recommends \
+                -o Acquire::ForceIPv4=true \
+                -o Acquire::Retries=3 \
+                -o Acquire::http::Timeout=20 \
+                -o Acquire::https::Timeout=20 \
+                pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+                libclang-dev libssl-dev clang; then
+                exit 0
+              fi
             fi
+            echo "Mirror failed; trying the next one." >&2
           done
-          if [ -z "$MIRROR" ]; then
-            echo "No reachable Ubuntu package mirror found" >&2
-            exit 1
-          fi
-          echo "Using Ubuntu mirror: $MIRROR"
-          echo "$MIRROR" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
-          sudo apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libavcodec-dev libavformat-dev libavutil-dev \
-            libclang-dev clang
+          echo "Could not install build dependencies from any Ubuntu mirror" >&2
+          exit 1
       - name: Validate the package installer helper
         run: |
-          python3 -m py_compile debian/wallvision-update-helper.py
-          python3 -m unittest tests/test_update_helper.py
+          python3 -m py_compile debian/wallvision-update-helper.py debian/wallvision-network-helper.py debian/wallvision-camera-bridge.py
+          python3 -m unittest tests/test_update_helper.py tests/test_network_helper.py tests/test_debian_package.py
           sh -n debian/postinst
           sh -n debian/postrm
+          sh -n debian/prerm
+          sh -n debian/wallvision-network-dispatcher
           sh -n scripts/build-deb.sh
-          bash -n scripts/bootstrap-update.sh
+      - name: Validate embedded Web Manager JavaScript
+        run: node --check web/manager/app.js
+      - name: Resolve and compile the optional Matter stack
+        run: cargo check --locked --features matter
+      - name: Compile Matter-enabled unit tests
+        run: cargo test --locked --features matter --no-run
+      - name: Run Matter-enabled unit tests serially
+        run: cargo test --locked --features matter --lib -- --test-threads=1
       - name: Run unit tests serially (they share process-wide singleton state)
         run: cargo test --locked -- --test-threads=1
       - name: Run native-pipeline unit tests serially
         run: cargo test --locked --features native-pipeline --lib -- --test-threads=1
       - name: Compile the native FFmpeg/DRM renderer
         run: cargo check --locked --features native-pipeline --bin wallvision-native
+      - name: Build headless server for browser E2E
+        run: cargo build --locked --bin wallvision-headless
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.57.0
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run Web Manager browser E2E
+        run: node tests/web_manager_browser_e2e.js
       - run: cargo fmt --check
       # Not -D warnings: the generated libav bindings carry a pile of them
       # that no amount of care here would remove, and a lint that cannot be
@@ -63,6 +92,7 @@ jobs:
       - run: cargo clippy --locked --all-targets
 
   build:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_packages == true
     needs: test
     runs-on: ubuntu-24.04
     strategy:
@@ -70,10 +100,16 @@ jobs:
       # differs between them, and a 32-bit build has caught mistakes a 64-bit
       # one accepted.
       matrix:
-        arch: [armhf, arm64]
+        include:
+          - distro: bookworm
+            arch: armhf
+          - distro: bookworm
+            arch: arm64
+          - distro: trixie
+            arch: arm64
     steps:
       - uses: actions/checkout@v7
       - name: Cross-build the Debian package without Docker
-        run: ./scripts/build-deb.sh ${{ matrix.arch }}
+        run: ./scripts/build-deb.sh ${{ matrix.distro }} ${{ matrix.arch }}
       # Debian packages are the deployable artifacts. CI deliberately does
       # not build container images; the supported install path is the package.

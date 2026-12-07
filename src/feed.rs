@@ -1,5 +1,4 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! RTSP feed management with **reference-counted decoders**.
@@ -24,17 +23,25 @@ use crate::config::FeedConfig;
 /// frames released, KMS plane removed by the wall renderer).
 ///
 /// On ARM targets this wraps the FFmpeg/GStreamer hardware decoder of the
-/// original viewpie; in headless/test mode it simulates a decoder so the
+/// upstream implementation; in headless/test mode it simulates a decoder so the
 /// full lifecycle can be exercised without hardware.
 #[derive(Clone, Debug)]
 pub struct DecoderHandle {
     inner: Arc<DecoderInner>,
 }
 
-#[derive(Debug)]
 struct DecoderInner {
     url: String,
     stopped: Mutex<bool>,
+}
+
+impl std::fmt::Debug for DecoderInner {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DecoderInner")
+            .field("url", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
 }
 
 impl DecoderHandle {
@@ -50,7 +57,7 @@ impl DecoderHandle {
 
     /// Gracefully stop the decoder. Idempotent.
     ///
-    /// Steps (mirroring the original viewpie teardown):
+    /// Steps (mirroring the upstream implementation teardown):
     /// 1. wait for the last decoded frame,
     /// 2. close the RTSP session (TEARDOWN),
     /// 3. free dmabuf buffers,
@@ -60,7 +67,7 @@ impl DecoderHandle {
         if *stopped {
             return;
         }
-        info!(url = %self.inner.url, "stopping decoder (graceful)");
+        info!("stopping decoder (graceful)");
         // In the hardware build the FFmpeg flush + TEARDOWN happens here.
         *stopped = true;
     }
@@ -364,7 +371,6 @@ impl Clone for FeedState {
 async fn start_decoder(name: &str, url: &str) -> DecoderHandle {
     warn!(
         feed = name,
-        url,
         "RTSP decoder is not implemented in this fork; creating lifecycle-only placeholder (no video frames will be decoded)"
     );
     DecoderHandle {
@@ -396,6 +402,15 @@ mod tests {
             fullscreen_url: Some(format!("rtsp://cam/{url_sfx}_main")),
             decoder: crate::config::DecoderPreference::Auto,
         }
+    }
+
+    #[tokio::test]
+    async fn decoder_debug_redacts_rtsp_credentials() {
+        let handle = start_decoder("front", "rtsp://operator:secret@camera/live").await;
+        let debug = format!("{handle:?}");
+        assert!(!debug.contains("operator"));
+        assert!(!debug.contains("secret"));
+        assert!(debug.contains("[REDACTED]"));
     }
 
     #[tokio::test]

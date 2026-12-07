@@ -9,6 +9,7 @@ import fcntl
 import hashlib
 import json
 import os
+import platform
 import re
 import selectors
 import signal
@@ -164,28 +165,39 @@ def get_installed_package_version(name):
     ).strip()
 
 def installed_package_name():
-    """Prefer WallVision, while recognizing installations not yet migrated."""
-    for name in ("wallvision", "viewpie"):
-        if is_package_installed(name):
-            return name
-    return None
+    """Return the sole supported package identity."""
+    return "wallvision" if is_package_installed("wallvision") else None
 
 
-def release_package_assets(release, version, architecture):
-    """Return matching assets for either side of the package-name transition."""
-    prefixes = ("wallvision_" + version + "-", "viewpie_" + version + "-")
-    suffix = "_" + architecture + ".deb"
-    return [
-        asset for asset in release.get("assets", [])
+def release_package_assets(release, version, architecture, codename="bookworm"):
+    """Prefer a distro-matched package; only Bookworm may use legacy asset names."""
+    prefixes = ("wallvision_" + version + "-",)
+    assets = release.get("assets", [])
+    suffix = "_" + codename + "_" + architecture + ".deb"
+    matched = [
+        asset for asset in assets
         if str(asset.get("name", "")).startswith(prefixes)
         and str(asset.get("name", "")).endswith(suffix)
+    ]
+    if matched or codename != "bookworm":
+        return matched
+
+    # Releases published before distro-specific package naming contain only
+    # *_armhf.deb / *_arm64.deb assets, built against Bookworm libraries.
+    legacy_suffix = "_" + architecture + ".deb"
+    return [
+        asset for asset in assets
+        if str(asset.get("name", "")).startswith(prefixes)
+        and str(asset.get("name", "")).endswith(legacy_suffix)
+        and "_trixie_" not in str(asset.get("name", ""))
+        and "_bookworm_" not in str(asset.get("name", ""))
     ]
 
 
 def package_install_command(package, ffmpeg_version):
-    """Upgrade Viewpie while pinning FFmpeg to its currently installed build."""
+    """Upgrade WallVision while pinning FFmpeg to its currently installed build."""
     if ffmpeg_version == "not installed":
-        raise RuntimeError("FFmpeg must be installed before updating Viewpie")
+        raise RuntimeError("FFmpeg must be installed before updating WallVision")
     return [
         "apt-get", "install", "-y", "--no-install-recommends",
         "-o", "Dpkg::Options::=--force-confdef",
@@ -237,7 +249,7 @@ def install_latest_release(preserve_log=False):
 
         _write_status(
             status="running", phase="starting", message="Запуск установщика",
-            worker_unit=(os.environ.get("WALLVISION_UPDATE_UNIT") or os.environ.get("VIEWPIE_UPDATE_UNIT")),
+            worker_unit=os.environ.get("WALLVISION_UPDATE_UNIT"),
             started_at=__import__("datetime").datetime.now(
                 __import__("datetime").timezone.utc
             ).isoformat(),
@@ -257,11 +269,14 @@ def install_latest_release(preserve_log=False):
         arch = subprocess.check_output(
             ["dpkg", "--print-architecture"], text=True, timeout=10
         ).strip()
-        _write_status(version=version, architecture=arch)
-        event("prepare", f"Выбран релиз {version}, архитектура {arch}")
+        codename = str(platform.freedesktop_os_release().get("VERSION_CODENAME", "")).strip().lower()
+        if codename not in ("bookworm", "trixie"):
+            raise RuntimeError("Unsupported Debian release: " + (codename or "unknown"))
+        _write_status(version=version, architecture=arch, os_codename=codename)
+        event("prepare", f"Выбран релиз {version}, ОС {codename}, архитектура {arch}")
         installed_package = installed_package_name()
         if installed_package is None:
-            raise RuntimeError("Neither the legacy Viewpie nor WallVision package is installed")
+            raise RuntimeError("WallVision package is not installed")
         event("prepare", "$ dpkg-query -W -f=${Version} " + installed_package)
         current_package_version = get_installed_package_version(installed_package)
         installed_release_version = current_package_version.rsplit("-", 1)[0]
@@ -274,9 +289,9 @@ def install_latest_release(preserve_log=False):
         if arch not in ("armhf", "arm64"):
             raise RuntimeError("Unsupported Debian architecture: " + arch)
 
-        candidates = release_package_assets(release, version, arch)
+        candidates = release_package_assets(release, version, arch, codename)
         if len(candidates) != 1:
-            raise RuntimeError("The latest release has no unique package for " + arch)
+            raise RuntimeError("The latest release has no unique package for " + codename + "/" + arch)
 
         asset = candidates[0]
         digest = str(asset.get("digest") or "")
@@ -320,7 +335,7 @@ def install_latest_release(preserve_log=False):
             package_name = read_deb_field(package, "Package")
             package_version = read_deb_field(package, "Version")
             package_arch = read_deb_field(package, "Architecture")
-            expected_package_name = "wallvision" if str(asset.get("name", "")).startswith("wallvision_") else "viewpie"
+            expected_package_name = "wallvision"
             if (
                 package_name != expected_package_name
                 or package_version.rsplit("-", 1)[0] != version
@@ -417,7 +432,7 @@ def main():
             log("Previous updater state is stale; its systemd worker is not active")
 
         # Run the actual dpkg transaction in a transient systemd unit. Debian's
-        # package hooks may restart Viewpie and the socket listener, but must
+        # package hooks may restart WallVision and the socket listener, but must
         # not kill the worker that is performing the upgrade.
         unit = "wallvision-update-worker-" + uuid.uuid4().hex
         STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
@@ -432,7 +447,6 @@ def main():
                     "--collect",
                     "--unit=" + unit,
                     "--setenv=WALLVISION_UPDATE_UNIT=" + unit,
-                    "--setenv=VIEWPIE_UPDATE_UNIT=" + unit,
                     "/usr/bin/python3",
                     __file__,
                     "--apply",

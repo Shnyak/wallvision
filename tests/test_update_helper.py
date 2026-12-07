@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
-    "viewpie_update_helper", ROOT / "debian" / "wallvision-update-helper.py"
+    "wallvision_update_helper", ROOT / "debian" / "wallvision-update-helper.py"
 )
 helper = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(helper)
@@ -57,11 +57,11 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertEqual(captured["DEBIAN_FRONTEND"], "noninteractive")
         self.assertEqual(captured["APT_LISTCHANGES_FRONTEND"], "none")
 
-    def test_local_package_install_pins_ffmpeg_but_allows_viewpie_upgrade(self):
+    def test_local_package_install_pins_ffmpeg_for_wallvision(self):
         command = helper.package_install_command(
-            Path("/tmp/viewpie-new.deb"), "7:5.1.8-0+deb12u1+rpt1"
+            Path("/tmp/wallvision-new.deb"), "7:5.1.8-0+deb12u1+rpt1"
         )
-        self.assertIn("/tmp/viewpie-new.deb", command)
+        self.assertIn("/tmp/wallvision-new.deb", command)
         self.assertEqual(command[-1], "ffmpeg=7:5.1.8-0+deb12u1+rpt1")
         self.assertNotIn("--no-upgrade", command)
 
@@ -84,28 +84,30 @@ class UpdateHelperTests(unittest.TestCase):
             self.assertEqual(helper.missing_runtime_packages(), ["fonts-dejavu-core"])
 
 
-    def test_installed_package_prefers_wallvision_and_falls_back_to_viewpie(self):
+    def test_installed_package_accepts_only_wallvision(self):
         with patch.object(helper, "is_package_installed", side_effect=lambda name: name == "wallvision"):
             self.assertEqual(helper.installed_package_name(), "wallvision")
-        with patch.object(helper, "is_package_installed", side_effect=lambda name: name == "viewpie"):
-            self.assertEqual(helper.installed_package_name(), "viewpie")
         with patch.object(helper, "is_package_installed", return_value=False):
             self.assertIsNone(helper.installed_package_name())
 
-    def test_release_asset_selection_accepts_both_package_names(self):
+    def test_release_asset_selection_accepts_only_wallvision_package(self):
         release = {"assets": [
-            {"name": "viewpie_0.3.6-1_armhf.deb"},
             {"name": "wallvision_0.3.7-1_armhf.deb"},
             {"name": "wallvision_0.3.7-1_arm64.deb"},
-            {"name": "wallvision_0.3.7-1_amd64.deb"},
+            {"name": "wallvision_0.3.7-1_bookworm_armhf.deb"},
+            {"name": "wallvision_0.3.7-1_trixie_arm64.deb"},
         ]}
         self.assertEqual(
-            [x["name"] for x in helper.release_package_assets(release, "0.3.6", "armhf")],
-            ["viewpie_0.3.6-1_armhf.deb"],
+            [x["name"] for x in helper.release_package_assets(release, "0.3.7", "armhf", "bookworm")],
+            ["wallvision_0.3.7-1_bookworm_armhf.deb"],
         )
         self.assertEqual(
-            [x["name"] for x in helper.release_package_assets(release, "0.3.7", "armhf")],
-            ["wallvision_0.3.7-1_armhf.deb"],
+            [x["name"] for x in helper.release_package_assets(release, "0.3.7", "arm64", "trixie")],
+            ["wallvision_0.3.7-1_trixie_arm64.deb"],
+        )
+        self.assertEqual(
+            helper.release_package_assets({"assets": [{"name": "oldpkg_0.3.7-1_armhf.deb"}]}, "0.3.7", "armhf", "bookworm"),
+            [],
         )
 
 

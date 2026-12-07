@@ -1,10 +1,9 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! YAML configuration for viewpie (fork with panels & dynamic settings).
+//! YAML configuration for WallVision camera panels and display settings.
 //!
-//! The configuration format is a superset of the original `viewpie` format:
+//! The configuration format defines WallVision feeds, panels and display settings:
 //!
 //! ```yaml
 //! display:
@@ -44,6 +43,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::secret_store;
+
 /// Errors produced while loading or validating configuration.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -69,7 +70,7 @@ pub enum DecoderPreference {
 }
 
 /// A single RTSP feed (camera) definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedConfig {
     /// Sub-stream URL used in grid view (low resolution).
     pub url: String,
@@ -81,7 +82,19 @@ pub struct FeedConfig {
     pub decoder: DecoderPreference,
 }
 
-/// Screen state policy applied after Viewpie startup and physical display reconnect.
+impl std::fmt::Debug for FeedConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fullscreen_url = self.fullscreen_url.as_ref().map(|_| "[REDACTED]");
+        formatter
+            .debug_struct("FeedConfig")
+            .field("url", &"[REDACTED]")
+            .field("fullscreen_url", &fullscreen_url)
+            .field("decoder", &self.decoder)
+            .finish()
+    }
+}
+
+/// Screen state policy applied after WallVision startup and physical display reconnect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ScreenBootMode {
@@ -340,6 +353,48 @@ pub struct DefaultsConfig {
     pub rotation_interval: Option<u64>,
 }
 
+/// Matter Bridge settings. The development credential option is for test
+/// commissioners only; production attestation is not yet configured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MatterSettings {
+    /// Start the Matter Bridge when WallVision starts.
+    pub enabled: bool,
+    /// Explicitly allow the built-in rs-matter test DAC/commissioning credentials.
+    pub development_credentials: bool,
+    /// Interface used for Matter transport and mDNS; None follows the default route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_interface: Option<String>,
+}
+
+impl Default for MatterSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            development_credentials: false,
+            network_interface: None,
+        }
+    }
+}
+
+impl MatterSettings {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(interface) = self.network_interface.as_deref() {
+            if interface.is_empty()
+                || interface.len() > 15
+                || !interface
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+            {
+                return Err(ConfigError::Validation(
+                    "matter.network_interface must be a Linux interface name (1-15 ASCII letters, digits, _, - or .)".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Top-level configuration document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Config {
@@ -351,6 +406,8 @@ pub struct Config {
     pub panels: HashMap<String, PanelConfig>,
     #[serde(default)]
     pub defaults: DefaultsConfig,
+    #[serde(default)]
+    pub matter: MatterSettings,
 }
 
 impl Config {
@@ -371,13 +428,68 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Load configuration from a file path.
+    /// Load configuration from a file path, decrypting the device-bound credential vault.
+    /// Legacy plaintext URLs are migrated atomically on the first successful load.
     pub fn load(path: &str) -> Result<Self, ConfigError> {
         let src = std::fs::read_to_string(path).map_err(|e| ConfigError::Io {
             path: path.to_string(),
             source: e,
         })?;
-        Self::from_yaml(&src)
+        let mut raw: Config = serde_yaml::from_str(&src)?;
+        let mut migrated = false;
+        if !raw.feeds.is_empty() {
+            let key = secret_store::load_or_create_key(path)
+                .map_err(|_| ConfigError::Validation("credential vault is unavailable".into()))?;
+            for feed in raw.feeds.values_mut() {
+                let (url, was_plaintext) =
+                    secret_store::decrypt_url(&feed.url, &key).map_err(|_| {
+                        ConfigError::Validation("credential vault authentication failed".into())
+                    })?;
+                feed.url = url;
+                migrated |= was_plaintext;
+                if let Some(fullscreen) = feed.fullscreen_url.as_mut() {
+                    let (url, was_plaintext) = secret_store::decrypt_url(fullscreen, &key)
+                        .map_err(|_| {
+                            ConfigError::Validation("credential vault authentication failed".into())
+                        })?;
+                    *fullscreen = url;
+                    migrated |= was_plaintext;
+                }
+            }
+        }
+        let normalized = Self::from_yaml(&serde_yaml::to_string(&raw)?)?;
+        if migrated {
+            normalized.save_atomic(path)?;
+        }
+        Ok(normalized)
+    }
+
+    /// Create a portable backup. Camera URLs are decrypted only in memory and
+    /// the complete YAML payload is protected by a separate backup passphrase.
+    pub(crate) fn create_encrypted_backup(
+        path: &str,
+        passphrase: &str,
+    ) -> Result<Vec<u8>, ConfigError> {
+        let config = Self::load(path)?;
+        let yaml = serde_yaml::to_string(&config)?;
+        secret_store::encrypt_backup(yaml.as_bytes(), passphrase)
+            .map_err(|_| ConfigError::Validation("backup encryption failed".into()))
+    }
+
+    /// Restore a portable backup. Authentication and full config validation happen
+    /// before the destination is touched; save_atomic then re-encrypts camera URLs
+    /// using the destination device's own vault key.
+    pub(crate) fn restore_encrypted_backup(
+        path: &str,
+        backup: &[u8],
+        passphrase: &str,
+    ) -> Result<(), ConfigError> {
+        let plaintext = secret_store::decrypt_backup(backup, passphrase)
+            .map_err(|_| ConfigError::Validation("backup authentication failed".into()))?;
+        let yaml = String::from_utf8(plaintext)
+            .map_err(|_| ConfigError::Validation("backup payload is invalid".into()))?;
+        let config = Self::from_yaml(&yaml)?;
+        config.save_atomic(path)
     }
 
     /// Persist this validated configuration without exposing a partially written YAML file.
@@ -386,7 +498,22 @@ impl Config {
     /// on the same filesystem. It is private because feed URLs may contain credentials.
     pub fn save_atomic(&self, path: &str) -> Result<(), ConfigError> {
         self.validate()?;
-        let yaml = serde_yaml::to_string(self)?;
+        let mut persisted = self.clone();
+        if !persisted.feeds.is_empty() {
+            let key = secret_store::load_or_create_key(path)
+                .map_err(|_| ConfigError::Validation("credential vault is unavailable".into()))?;
+            for feed in persisted.feeds.values_mut() {
+                feed.url = secret_store::encrypt_url(&feed.url, &key).map_err(|_| {
+                    ConfigError::Validation("credential vault encryption failed".into())
+                })?;
+                if let Some(fullscreen) = feed.fullscreen_url.as_mut() {
+                    *fullscreen = secret_store::encrypt_url(fullscreen, &key).map_err(|_| {
+                        ConfigError::Validation("credential vault encryption failed".into())
+                    })?;
+                }
+            }
+        }
+        let yaml = serde_yaml::to_string(&persisted)?;
         let destination = Path::new(path);
         let parent = destination
             .parent()
@@ -490,6 +617,7 @@ impl Config {
                 )));
             }
         }
+        self.matter.validate()?;
         Ok(())
     }
 
@@ -572,6 +700,19 @@ defaults:
   panel: outside
   rotation_interval: 20
 "#;
+
+    #[test]
+    fn feed_config_debug_redacts_rtsp_credentials() {
+        let feed = FeedConfig {
+            url: "rtsp://operator:secret@camera/live".into(),
+            fullscreen_url: Some("rtsp://operator:secret@camera/main".into()),
+            decoder: DecoderPreference::Auto,
+        };
+        let debug = format!("{feed:?}");
+        assert!(!debug.contains("operator"));
+        assert!(!debug.contains("secret"));
+        assert!(debug.contains("[REDACTED]"));
+    }
 
     #[test]
     fn parses_sample_config() {
@@ -776,7 +917,7 @@ panels:
     fn atomic_save_round_trips_and_keeps_credentials_private() {
         let cfg = Config::from_yaml(SAMPLE).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("viewpie.yaml");
+        let path = dir.path().join("wallvision.yaml");
         cfg.save_atomic(path.to_str().unwrap()).unwrap();
 
         let loaded = Config::load(path.to_str().unwrap()).unwrap();
@@ -791,9 +932,126 @@ panels:
     }
 
     #[test]
+    fn credential_vault_encrypts_yaml_and_round_trips_runtime_urls() {
+        let secret = "operator:top-secret";
+        let yaml = SAMPLE.replace(
+            "rtsp://10.0.0.5/yard_sub",
+            &format!("rtsp://{secret}@10.0.0.5/yard_sub"),
+        );
+        let cfg = Config::from_yaml(&yaml).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallvision.yaml");
+        cfg.save_atomic(path.to_str().unwrap()).unwrap();
+
+        let stored = std::fs::read_to_string(&path).unwrap();
+        assert!(!stored.contains(secret));
+        assert!(stored.contains("wv1:"));
+        let loaded = Config::load(path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            loaded.feeds["yard"].url,
+            format!("rtsp://{secret}@10.0.0.5/yard_sub")
+        );
+    }
+
+    #[test]
+    fn encrypted_backup_restores_credentials_with_destination_vault_key() {
+        let secret = "operator:backup-secret";
+        let yaml = SAMPLE.replace(
+            "rtsp://10.0.0.5/yard_sub",
+            &format!("rtsp://{secret}@10.0.0.5/yard_sub"),
+        );
+        let source = tempfile::tempdir().unwrap();
+        let source_path = source.path().join("wallvision.yaml");
+        let source_config = Config::from_yaml(&yaml).unwrap();
+        source_config
+            .save_atomic(source_path.to_str().unwrap())
+            .unwrap();
+
+        let source_key = secret_store::load_or_create_key(source_path.to_str().unwrap()).unwrap();
+        let backup = Config::create_encrypted_backup(
+            source_path.to_str().unwrap(),
+            "a-long-backup-passphrase",
+        )
+        .unwrap();
+        assert!(!String::from_utf8_lossy(&backup).contains(secret));
+
+        let destination = tempfile::tempdir().unwrap();
+        let destination_path = destination.path().join("wallvision.yaml");
+        Config::restore_encrypted_backup(
+            destination_path.to_str().unwrap(),
+            &backup,
+            "a-long-backup-passphrase",
+        )
+        .unwrap();
+
+        let destination_key =
+            secret_store::load_or_create_key(destination_path.to_str().unwrap()).unwrap();
+        assert_ne!(source_key, destination_key);
+        let restored = Config::load(destination_path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            restored.feeds["yard"].url,
+            format!("rtsp://{secret}@10.0.0.5/yard_sub")
+        );
+        let stored = std::fs::read_to_string(destination_path).unwrap();
+        assert!(!stored.contains(secret));
+        assert!(stored.contains("wv1:"));
+    }
+
+    #[test]
+    fn encrypted_backup_restore_rejects_wrong_passphrase_without_touching_destination() {
+        let source = tempfile::tempdir().unwrap();
+        let source_path = source.path().join("wallvision.yaml");
+        Config::from_yaml(SAMPLE)
+            .unwrap()
+            .save_atomic(source_path.to_str().unwrap())
+            .unwrap();
+        let backup = Config::create_encrypted_backup(
+            source_path.to_str().unwrap(),
+            "a-long-backup-passphrase",
+        )
+        .unwrap();
+
+        let destination = tempfile::tempdir().unwrap();
+        let destination_path = destination.path().join("wallvision.yaml");
+        std::fs::write(&destination_path, "keep existing config").unwrap();
+        assert!(Config::restore_encrypted_backup(
+            destination_path.to_str().unwrap(),
+            &backup,
+            "another-long-passphrase",
+        )
+        .is_err());
+        assert_eq!(
+            std::fs::read_to_string(destination_path).unwrap(),
+            "keep existing config"
+        );
+    }
+
+    #[test]
+    fn legacy_plaintext_credentials_are_migrated_on_first_load() {
+        let secret = "legacy-user:legacy-password";
+        let yaml = SAMPLE.replace(
+            "rtsp://10.0.0.5/yard_sub",
+            &format!("rtsp://{secret}@10.0.0.5/yard_sub"),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallvision.yaml");
+        std::fs::write(&path, &yaml).unwrap();
+
+        let loaded = Config::load(path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            loaded.feeds["yard"].url,
+            format!("rtsp://{secret}@10.0.0.5/yard_sub")
+        );
+        let migrated = std::fs::read_to_string(&path).unwrap();
+        assert!(!migrated.contains(secret));
+        assert!(migrated.contains("wv1:"));
+        assert_eq!(Config::load(path.to_str().unwrap()).unwrap(), loaded);
+    }
+
+    #[test]
     fn atomic_save_rejects_invalid_config_without_replacing_existing_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("viewpie.yaml");
+        let path = dir.path().join("wallvision.yaml");
         std::fs::write(&path, "keep this file").unwrap();
 
         let mut cfg = Config::from_yaml(SAMPLE).unwrap();
@@ -805,7 +1063,7 @@ panels:
     #[test]
     fn atomic_save_does_not_leave_temporary_file_on_failure() {
         let dir = tempfile::tempdir().unwrap();
-        let missing_parent = dir.path().join("missing").join("viewpie.yaml");
+        let missing_parent = dir.path().join("missing").join("wallvision.yaml");
         let cfg = Config::from_yaml(SAMPLE).unwrap();
         assert!(cfg.save_atomic(missing_parent.to_str().unwrap()).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -871,6 +1129,23 @@ defaults:
         assert!(!ScreenBootMode::AlwaysOff.resolve(true));
         assert!(ScreenBootMode::Restore.resolve(true));
         assert!(!ScreenBootMode::Restore.resolve(false));
+    }
+
+    #[test]
+    fn matter_settings_default_to_disabled_and_validate_interface_names() {
+        let cfg = Config::from_yaml(SAMPLE).unwrap();
+        assert_eq!(cfg.matter, MatterSettings::default());
+
+        let valid = SAMPLE.replace("display:", "matter:\n  enabled: true\n  development_credentials: true\n  network_interface: wlan0\ndisplay:");
+        let cfg = Config::from_yaml(&valid).unwrap();
+        assert!(cfg.matter.enabled);
+        assert_eq!(cfg.matter.network_interface.as_deref(), Some("wlan0"));
+
+        let invalid = valid.replace(
+            "network_interface: wlan0",
+            "network_interface: interface-name-too-long",
+        );
+        assert!(Config::from_yaml(&invalid).is_err());
     }
 
     #[test]

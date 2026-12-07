@@ -20,6 +20,7 @@ Build-Depends: debhelper-compat (= 13),
                libavformat-dev,
                libavutil-dev,
                libclang-dev,
+               libssl-dev,
                clang
 
 Package: wallvision
@@ -27,9 +28,6 @@ Package: wallvision
 # on, and restricting it means dh silently does nothing when the build host is
 # not on the list.
 Architecture: any
-Breaks: viewpie (<< ${binary:Version})
-Replaces: viewpie (<< ${binary:Version})
-Provides: viewpie (= ${binary:Version})
 # Derived from what the binary links rather than listed by hand: the set is
 # large, because libavcodec pulls in every codec it can decode, and a hand
 # written list goes stale the first time something new is linked.
@@ -38,7 +36,10 @@ Depends: ${shlibs:Depends},
          adduser,
          fonts-dejavu-core,
          ffmpeg,
-         python3
+         python3,
+         iproute2,
+         dnsmasq-base
+Recommends: network-manager, nftables
 Description: WallVision camera wall for Raspberry Pi, on one atomic KMS commit
  WallVision decodes RTSP camera feeds with ffmpeg and scans them out on KMS
  overlay planes, one plane per viewport, with no X11, Wayland, desktop

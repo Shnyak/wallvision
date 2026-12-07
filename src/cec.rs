@@ -1,8 +1,7 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! HDMI-CEC integration — **full compatibility with the original viewpie
+//! HDMI-CEC integration — **full compatibility with the upstream implementation
 //! behaviour is preserved**: when a CEC-capable TV is attached, power and
 //! input events keep driving the wall exactly as before. On systems
 //! without CEC hardware (the motivating problem of this fork) the same
@@ -29,7 +28,7 @@ pub trait CecAdapter: Send + Sync {
     fn set_listener(&self, tx: tokio::sync::mpsc::Sender<CecEvent>);
 }
 
-/// Physical CEC events relevant to viewpie.
+/// Physical CEC events relevant to WallVision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CecEvent {
     TvPoweredOn,
@@ -50,7 +49,7 @@ impl CecAdapter for NoCec {
 }
 
 /// Hardware adapter backed by the CEC device node (only compiled on ARM
-/// Linux where the original viewpie dependencies are available). The
+/// Linux where the upstream implementation dependencies are available). The
 /// original project drives this through libcec; here we detect the
 /// `/dev/cec0` node and hand event delivery to the libcec bridge of the
 /// upstream code base. Without the device we report unavailability and
@@ -92,7 +91,7 @@ impl CecAdapter for LibCecAdapter {
         self.opened
     }
     fn set_listener(&self, _tx: tokio::sync::mpsc::Sender<CecEvent>) {
-        // The libcec callback bridge (original viewpie main loop) forwards
+        // The libcec callback bridge (upstream implementation main loop) forwards
         // raw CEC opcodes into the typed CecEvent stream.
     }
 }

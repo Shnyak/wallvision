@@ -1,0 +1,566 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { chromium } = require("playwright");
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function freePort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => {
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", resolve);
+  });
+  const port = listener.address().port;
+  await new Promise((resolve) => listener.close(resolve));
+  return port;
+}
+
+async function waitForApi(url, child, stderr) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error("headless server exited before becoming ready:\n" + stderr());
+    }
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch (_) {
+      // The listener has not bound yet.
+    }
+    await sleep(100);
+  }
+  throw new Error("headless server did not become ready:\n" + stderr());
+}
+
+async function waitFor(page, predicate, description, timeout = 12000) {
+  try {
+    await page.waitForFunction(predicate, null, { timeout });
+  } catch (error) {
+    throw new Error(description + ": " + error.message);
+  }
+}
+
+async function main() {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wallvision-browser-e2e-"));
+  const configPath = path.join(tempDir, "wallvision.yaml");
+  const authPath = path.join(tempDir, "auth.json");
+  const backupPath = path.join(tempDir, "wallvision-backup.wvb");
+  const port = await freePort();
+  const baseUrl = "http://127.0.0.1:" + port;
+  const serviceToken = "browser-e2e-service-token";
+  const masterPassword = "browser-e2e-master-password-2026";
+  const backupPassphrase = "browser-e2e-backup-passphrase-2026";
+
+  fs.copyFileSync(path.join(__dirname, "fixtures", "web_manager_browser.yaml"), configPath);
+
+  let serverStderr = "";
+  const server = spawn(
+    path.resolve("target/debug/wallvision-headless"),
+    [configPath],
+    {
+      env: {
+        ...process.env,
+        WALLVISION_API_BIND: "127.0.0.1:" + port,
+        WALLVISION_RESTART_TOKEN: serviceToken,
+        WALLVISION_AUTH_FILE: authPath,
+        RUST_LOG: "warn"
+      },
+      stdio: ["ignore", "ignore", "pipe"]
+    }
+  );
+  server.stderr.on("data", (chunk) => {
+    serverStderr = (serverStderr + chunk.toString()).slice(-12000);
+  });
+
+  let browser;
+  try {
+    await waitForApi(baseUrl + "/api/auth/status", server, () => serverStderr);
+    browser = await chromium.launch({
+      headless: true,
+      args: ["--no-sandbox", "--disable-dev-shm-usage"]
+    });
+    const context = await browser.newContext({
+      acceptDownloads: true,
+      viewport: { width: 1280, height: 900 }
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    const browserLifecycle = [];
+    browser.on("disconnected", () => browserLifecycle.push("browser disconnected"));
+    page.on("close", () => browserLifecycle.push("page closed"));
+    page.on("crash", () => browserLifecycle.push("page crashed"));
+    page.on("pageerror", (error) => browserLifecycle.push("page error: " + error.message));
+    const networkApplyRequests = [];
+    const rtspDiscoveryRequests = [];
+    const cameraBridgeValidationRequests = [];
+    const cameraBridgeApplyRequests = [];
+    const cameraBridgeConfirmRequests = [];
+    const cameraBridgeDeactivateRequests = [];
+    let cameraBridgeActive = false;
+    let networkApplyUnauthorizedOnce = true;
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.route("**/api/network**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === "/api/network" && request.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            available: true,
+            message: null,
+            devices: [{
+              interface: "wlan0", kind: "wifi", state: "connected",
+              connection: "Office", mac: "aa:bb:cc:dd:ee:ff", driver: "test",
+              ssid: "Office", wifi_signal: 90, wifi_security: "WPA3",
+              addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
+            }, {
+              interface: "eth0", kind: "ethernet", state: "disconnected",
+              connection: null, mac: "02:00:00:00:50:01", driver: "test",
+              ssid: null, wifi_signal: null, wifi_security: null,
+              addresses: [], gateway: null, routes: []
+            }, {
+              interface: "wlan1", kind: "wifi", state: "disconnected",
+              connection: null, mac: "02:00:00:00:50:02", driver: "test",
+              ssid: null, wifi_signal: null, wifi_security: null,
+              addresses: [], gateway: null, routes: []
+            }]
+          })
+        });
+      }
+      if (url.pathname === "/api/network/profiles" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [] }) });
+      }
+      if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          active: cameraBridgeActive,
+          camera_interface: cameraBridgeActive ? "eth0" : null,
+          uplink_interface: cameraBridgeActive ? "wlan1" : null,
+          camera_cidr: cameraBridgeActive ? "192.168.50.0/24" : null,
+          camera_address: cameraBridgeActive ? "192.168.50.1" : null
+        }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge/validate" && request.method() === "POST") {
+        cameraBridgeValidationRequests.push(request.postDataJSON());
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ valid: true, checks: ["interfaces", "mac_binding", "gateway", "subnet_overlap", "policy_rule", "routing_table"] })
+        });
+      }
+      if (url.pathname === "/api/network/camera-bridge/apply" && request.method() === "POST") {
+        cameraBridgeApplyRequests.push(request.postDataJSON());
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          transaction_id: "browser-camera-bridge-transaction",
+          token: "browser-camera-bridge-token",
+          rollback_seconds: 90, camera_interface: "eth0", uplink_interface: "wlan1",
+          pending_confirmation: true
+        }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge/confirm" && request.method() === "POST") {
+        cameraBridgeConfirmRequests.push(request.postDataJSON());
+        cameraBridgeActive = true;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ confirmed: true, camera_interface: "eth0" }) });
+      }
+      if (url.pathname === "/api/network/camera-bridge" && request.method() === "DELETE") {
+        cameraBridgeDeactivateRequests.push(true);
+        cameraBridgeActive = false;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ camera_bridge_deactivated: true }) });
+      }
+      if (url.pathname === "/api/network/apply" && request.method() === "POST") {
+        if (networkApplyUnauthorizedOnce) {
+          networkApplyUnauthorizedOnce = false;
+          return route.fulfill({
+            status: 401,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "unauthorized" })
+          });
+        }
+        networkApplyRequests.push(request.postDataJSON());
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            transaction_id: "browser-network-transaction",
+            token: "browser-network-confirmation-token",
+            rollback_seconds: 90,
+            interface: "wlan0"
+          })
+        });
+      }
+      return route.continue();
+    });
+
+    await page.route("**/api/discovery/rtsp", async (route) => {
+      if (route.request().method() === "POST") {
+        rtspDiscoveryRequests.push(route.request().postDataJSON());
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            scanned_hosts: 254, scanned_ports: 3, scanned_targets: 762, elapsed_ms: 320,
+            devices: [{
+              host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
+              vendor: "Hikvision", requires_auth: true,
+              candidates: [{ label: "Основной поток", path: "/Streaming/Channels/101",
+                uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" }]
+            }]
+          })
+        });
+      }
+      return route.continue();
+    });
+    await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
+    await waitFor(
+      page,
+      () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Manager did not connect"
+    );
+    assert.equal(await page.locator("#manager").isVisible(), true);
+    assert.equal(await page.locator("#login").isVisible(), false);
+    await waitFor(
+      page,
+      () => document.querySelector("#camera-list")?.textContent.includes("yard"),
+      "Initial camera list did not load"
+    );
+    await waitFor(page, () => document.querySelector("#logs-output")?.textContent !== "Загрузка журнала…",
+      "Web Manager log panel did not load");
+    await page.locator("#logs-refresh").click();
+    assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+
+    // In the headless E2E runtime no physical CEC adapter exists: the controls
+    // must report that honestly and re-enable instead of claiming success.
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator("#tv-show").click();
+    await waitFor(page, () => document.querySelector("#toast")?.textContent.includes("native HDMI-CEC renderer is not enabled"),
+      "Unavailable HDMI-CEC command was reported as successful");
+    assert.equal(await page.locator("#tv-show").isEnabled(), true);
+    await page.locator("#tv-return").click();
+    await waitFor(page, () => document.querySelector("#toast")?.textContent.includes("native HDMI-CEC renderer is not enabled"),
+      "Unavailable HDMI-CEC return was reported as successful");
+    await page.locator('[data-tab="overview"]').click();
+
+    // WPA3-SAE must expose the password field and submit the secret to the
+    // transactional NetworkManager API just like WPA2-PSK.
+    await page.locator('[data-tab="network"]').click();
+    await waitFor(
+      page,
+      () => document.querySelector("#network-devices")?.textContent.includes("wlan0"),
+      "Network adapter inventory did not load"
+    );
+    await page.locator('[data-network-interface="wlan0"]').click();
+    await page.locator("#network-config-security").selectOption("wpa-psk");
+    await page.locator("#network-config-security").selectOption("sae");
+    assert.equal(await page.locator("#network-password-wrap").isVisible(), true);
+    await page.locator("#network-config-password").fill("browser-wpa3-secret");
+    await page.locator("#network-config-submit").click();
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Protected network change did not request the master password");
+    assert.equal(await page.locator("#token").isVisible(), true);
+    await page.locator("#token").fill(serviceToken);
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
+      "WPA3 network profile was not retried after master-password setup"
+    );
+    assert.equal(networkApplyRequests.length, 1);
+    assert.equal(networkApplyRequests[0].security, "sae");
+    assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
+
+    // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
+    // silently select wlan0 or mutate any NetworkManager profile.
+    await page.locator("#bridge-camera-interface").selectOption("eth0");
+    await page.locator("#bridge-uplink-interface").selectOption("wlan1");
+    assert.equal(await page.locator("#bridge-camera-mac").inputValue(), "02:00:00:00:50:01");
+    assert.equal(await page.locator("#bridge-uplink-mac").inputValue(), "02:00:00:00:50:02");
+    await page.locator("#bridge-uplink-gateway").fill("192.168.1.1");
+    await page.locator("#camera-bridge-form").locator("button[type='submit']").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#bridge-result")?.textContent.includes("Проверка пройдена"),
+      "Camera Bridge preflight did not report success"
+    );
+    assert.equal(cameraBridgeValidationRequests.length, 1);
+    assert.equal(cameraBridgeValidationRequests[0].camera_interface, "eth0");
+    assert.equal(cameraBridgeValidationRequests[0].camera_mac, "02:00:00:00:50:01");
+    assert.equal(cameraBridgeValidationRequests[0].uplink_interface, "wlan1");
+    assert.equal(cameraBridgeValidationRequests[0].uplink_mac, "02:00:00:00:50:02");
+    assert.equal(cameraBridgeValidationRequests[0].camera_address, "192.168.50.1");
+    assert.equal(cameraBridgeValidationRequests[0].pool_start, "192.168.50.100");
+    assert.equal(cameraBridgeValidationRequests[0].pool_end, "192.168.50.150");
+    assert.equal(await page.locator("#bridge-apply").isEnabled(), true);
+    await page.locator("#bridge-apply").click();
+    await waitFor(page, () => document.querySelector("#bridge-transaction")?.hidden === false,
+      "Camera Bridge activation did not expose confirmation details");
+    assert.equal(cameraBridgeApplyRequests.length, 1);
+    assert.equal(cameraBridgeApplyRequests[0].camera_interface, "eth0");
+    assert.equal(await page.locator("#bridge-transaction-id").inputValue(), "browser-camera-bridge-transaction");
+    await page.locator("#bridge-confirm").click();
+    await waitFor(page, () => document.querySelector("#bridge-transaction")?.hidden === true,
+      "Camera Bridge confirmation did not complete");
+    assert.equal(cameraBridgeConfirmRequests.length, 1);
+    assert.equal(cameraBridgeConfirmRequests[0].transaction_id, "browser-camera-bridge-transaction");
+    assert.equal(cameraBridgeConfirmRequests[0].token, "browser-camera-bridge-token");
+    assert.equal(await page.locator("#bridge-deactivate").isVisible(), true);
+    assert.equal(await page.locator("#network-transaction-id").inputValue(), "browser-network-transaction");
+
+    // Confirmed bridge state must survive a Manager reload and remain deactivatable.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Manager did not reconnect after reload");
+    await page.locator('[data-tab="network"]').click();
+    await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === false,
+      "Confirmed Camera Bridge state was not restored in Manager");
+    await page.locator("#bridge-deactivate").click();
+    await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === true,
+      "Camera Bridge deactivation did not complete");
+    assert.equal(cameraBridgeDeactivateRequests.length, 1);
+
+    // A clean boot exposes the wall and Manager without asking for the master password.
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator("#camera-add-toggle").click();
+    await page.locator("#camera-name").fill("browser_cam");
+    await page.locator("#camera-url").fill(
+      "rtsp://127.0.0.1:8554/e2e?username=viewer&password=browser-secret&channel=1"
+    );
+    await page.locator("#camera-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#camera-list")?.textContent.includes("browser_cam")
+        && document.querySelector("#camera-form").hidden,
+      "Camera creation did not reuse the established master-password session"
+    );
+    assert.equal(await page.locator("#login").isVisible(), false);
+
+    // Panel editor rejects dangling slot and camera references before sending an API write.
+    await page.locator('[data-tab="panels"]').click();
+    await page.locator("#panel-add-toggle").click();
+    await page.locator("#panel-id").fill("browser_panel");
+    await page.locator("#panel-name").fill("Browser Panel");
+    await page.locator("#panel-layout").fill("slot_1");
+    await page.locator("#panel-viewport-add").click();
+    await page.locator("#panel-form details summary").click();
+    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["missing_camera"]}]');
+    await page.locator("#panel-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#panel-error")?.textContent.includes("неизвестную камеру"),
+      "Panel editor accepted an unknown camera reference"
+    );
+    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["yard"]},{"slot":"slot_1","feeds":["browser_cam"]}]');
+    await page.locator("#panel-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#panel-error")?.textContent.includes("указан несколько раз"),
+      "Panel editor accepted duplicate slot IDs"
+    );
+    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["yard"]}]');
+    await page.locator("#panel-layout").fill("missing_slot");
+    await page.locator("#panel-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#panel-error")?.textContent.includes("не создан слот"),
+      "Panel editor accepted an unknown grid slot"
+    );
+    await page.locator("#panel-layout").fill("slot_1");
+    await page.locator("#panel-submit").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#panel-form").hidden
+        && document.querySelector("#panel-list")?.textContent.includes("Browser Panel"),
+      "Valid panel with camera and slot references was not saved"
+    );
+
+    // Query-string credentials are masked in the editor and retained on an unchanged edit.
+    // The panel editor is a separate tab, so return to Cameras before opening its edit control.
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator('button.camera-edit[data-name="browser_cam"]').click();
+    await waitFor(
+      page,
+      () => !document.querySelector("#camera-form").hidden
+        && document.querySelector("#camera-url").value.includes("rtsp://"),
+      "Camera edit form did not load"
+    );
+    let maskedUrl = await page.locator("#camera-url").inputValue();
+    assert(maskedUrl.includes("username=••••••"), "query username was not masked: " + maskedUrl);
+    assert(maskedUrl.includes("password=••••••"), "query password was not masked: " + maskedUrl);
+    assert(!maskedUrl.includes("browser-secret"));
+    await page.locator("#camera-url").fill(maskedUrl.replace("channel=1", "channel=2"));
+    await page.locator("#camera-submit").click();
+    await waitFor(page, () => document.querySelector("#camera-form").hidden, "Camera edit did not complete");
+    await page.locator('button.camera-edit[data-name="browser_cam"]').click();
+    await waitFor(
+      page,
+      () => !document.querySelector("#camera-form").hidden
+        && document.querySelector("#camera-url").value.includes("rtsp://"),
+      "Edited camera form did not reload"
+    );
+    maskedUrl = await page.locator("#camera-url").inputValue();
+    assert(maskedUrl.includes("channel=2"));
+    assert(maskedUrl.includes("password=••••••"));
+    await page.locator("#camera-cancel").click();
+
+    // The session survives a browser reload; logout then makes camera writes ask again.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitFor(
+      page,
+      () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Manager did not reconnect after reload"
+    );
+    assert.equal(await page.locator("#login").isVisible(), false);
+    await page.locator("#logout").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#toast")?.textContent.includes("Разрешение на изменение камер заблокировано"),
+      "Logout did not finish"
+    );
+
+    // Backup export is intentionally independent of the camera master session.
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator("#backup-export-passphrase").fill(backupPassphrase);
+    const downloadPromise = page.waitForEvent("download");
+    await page.locator("#backup-export-form button[type='submit']").click();
+    const download = await downloadPromise;
+    await download.saveAs(backupPath);
+    const archive = fs.readFileSync(backupPath);
+    assert(archive.subarray(0, 8).equals(Buffer.from("WVBACK1\0")));
+    assert.equal(await page.locator("#backup-export-passphrase").inputValue(), "");
+
+    // Deleting a camera is a protected write, even from the same browser origin.
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator('button.camera-delete[data-name="browser_cam"]').click();
+    await waitFor(page, () => !document.querySelector("#login").hidden, "Camera deletion did not request master password");
+    assert.equal(await page.locator("#token").isVisible(), false);
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
+    await waitFor(
+      page,
+      () => !document.querySelector("#camera-list")?.textContent.includes("browser_cam"),
+      "Camera deletion did not complete"
+    );
+
+    // Restore also works without a camera session and writes encrypted credentials back to disk.
+    await page.locator("#logout").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#toast")?.textContent.includes("Разрешение на изменение камер заблокировано"),
+      "Second logout did not finish"
+    );
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator("#backup-file").setInputFiles(backupPath);
+    await page.locator("#backup-restore-passphrase").fill(backupPassphrase);
+    await page.locator("#backup-restore-form button[type='submit']").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#backup-message")?.textContent.includes("Конфигурация восстановлена"),
+      "Backup restore did not complete",
+      20000
+    );
+    assert.equal(await page.locator("#login").isVisible(), false);
+    assert.equal(await page.locator("#backup-restore-passphrase").inputValue(), "");
+    const restoredConfig = fs.readFileSync(configPath, "utf8");
+    assert(restoredConfig.includes("browser_cam"));
+    assert(restoredConfig.includes("wv1:"));
+    assert(!restoredConfig.includes("browser-secret"));
+
+    // The NVR discovery endpoint rejects public targets before making any network request.
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#nvr-host").fill("8.8.8.8");
+    await page.locator("#nvr-discover").click();
+    await waitFor(
+      page,
+      () => document.querySelector("#nvr-status")?.textContent.includes("private or link-local"),
+      "Public NVR target was not rejected"
+    );
+
+    // Manual Hikvision and Dahua RTSP templates encode credentials before camera creation.
+    await page.locator(".nvr-panel details summary").click();
+    await page.locator("#nvr-host").fill("192.168.50.10");
+    await page.locator("#nvr-rtsp-port").fill("554");
+    await page.locator("#nvr-username").fill("admin");
+    await page.locator("#nvr-password").fill("p@ss:word");
+    await page.locator("#nvr-manual-vendor").selectOption("dahua");
+    await page.locator("#nvr-manual-channel").fill("2");
+    await page.locator("#nvr-manual-stream").selectOption("sub");
+    await page.locator("#nvr-manual-add").click();
+    await page.locator('[data-tab="cameras"]').click();
+    await waitFor(
+      page,
+      () => !document.querySelector("#camera-form").hidden
+        && document.querySelector("#camera-url").value.startsWith("rtsp://"),
+      "Dahua manual RTSP URL was not inserted"
+    );
+    assert.equal(
+      await page.locator("#camera-url").inputValue(),
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=1"
+    );
+    await page.locator("#camera-cancel").click();
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#nvr-manual-vendor").selectOption("hikvision");
+    await page.locator("#nvr-manual-channel").fill("1");
+    await page.locator("#nvr-manual-stream").selectOption("main");
+    await page.locator("#nvr-manual-add").click();
+    await page.locator('[data-tab="cameras"]').click();
+    await waitFor(
+      page,
+      () => !document.querySelector("#camera-form").hidden
+        && document.querySelector("#camera-url").value.startsWith("rtsp://"),
+      "Hikvision manual RTSP URL was not inserted"
+    );
+    assert.equal(
+      await page.locator("#camera-url").inputValue(),
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101"
+    );
+
+    // RTSP scan results transfer a suggested path into the camera editor
+    // without guessing credentials or embedding a password in the URI.
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#discover-rtsp").click();
+    await waitFor(page, () => document.querySelector("#rtsp-discovery-list")?.textContent.includes("192.168.1.30"),
+      "RTSP discovery result did not render");
+    assert.equal(rtspDiscoveryRequests.length, 1);
+    assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
+    await page.locator(".rtsp-candidate").first().click();
+    await waitFor(page, () => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
+      "RTSP candidate was not transferred to the camera editor");
+    const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
+    assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
+    assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
+    await page.locator("#camera-cancel").click();
+
+    // Mobile viewport smoke check: the navigation and Manager remain available.
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.locator("#manager").isVisible(), true);
+    assert.equal(await page.locator('[data-tab="cameras"]').isVisible(), true);
+    assert.deepEqual(pageErrors, [], "browser reported uncaught JavaScript errors");
+
+    console.log("Web Manager browser E2E passed");
+  } finally {
+    if (browser) await browser.close();
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill("SIGTERM");
+      await Promise.race([
+        new Promise((resolve) => server.once("exit", resolve)),
+        sleep(3000)
+      ]);
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

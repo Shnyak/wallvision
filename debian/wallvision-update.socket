@@ -3,13 +3,11 @@ Description=WallVision update request socket
 
 [Socket]
 ListenStream=/run/wallvision-update.sock
-ListenStream=/run/viewpie-update.sock
 SocketUser=root
-SocketGroup=viewpie
+SocketGroup=wallvision
 SocketMode=0660
 RemoveOnStop=yes
 Service=wallvision-update.service
 
 [Install]
 WantedBy=sockets.target
-Alias=viewpie-update.socket

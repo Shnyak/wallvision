@@ -54,7 +54,16 @@ jobs:
           sudo apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
           sudo apt-get install -y --no-install-recommends \
             pkg-config libavcodec-dev libavformat-dev libavutil-dev \
-            libclang-dev clang
+            libclang-dev libssl-dev clang
+      - name: Validate package helpers and manager assets
+        run: |
+          python3 -m py_compile debian/wallvision-update-helper.py debian/wallvision-network-helper.py
+          python3 -m unittest tests/test_update_helper.py tests/test_network_helper.py tests/test_debian_package.py
+          sh -n debian/postinst
+          sh -n debian/postrm
+          sh -n debian/prerm
+          sh -n scripts/build-deb.sh
+          node --check web/manager/app.js
       # Panel-manager tests share process-wide singleton state. Keep the
       # release gate consistent with ci.yml so parallel test execution cannot
       # make the result nondeterministic.
@@ -62,6 +71,8 @@ jobs:
         run: cargo test --locked -- --test-threads=1
       - name: Run native-pipeline unit tests serially
         run: cargo test --locked --features native-pipeline --lib -- --test-threads=1
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets
 
   deb:
     needs: test
@@ -69,7 +80,13 @@ jobs:
     if: needs.test.result == 'success'
     strategy:
       matrix:
-        arch: [armhf, arm64]
+        include:
+          - distro: bookworm
+            arch: armhf
+          - distro: bookworm
+            arch: arm64
+          - distro: trixie
+            arch: arm64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -105,10 +122,10 @@ jobs:
           echo "WALLVISION_BUILD_DATE=$build_date" >> "$GITHUB_ENV"
           echo "WALLVISION_BUILD_DATE=$build_date" >> "$GITHUB_ENV"
       - name: Cross-build the package without Docker
-        run: ./scripts/build-deb.sh ${{ matrix.arch }}
+        run: ./scripts/build-deb.sh ${{ matrix.distro }} ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
-          name: deb-${{ matrix.arch }}
+          name: deb-${{ matrix.distro }}-${{ matrix.arch }}
           path: dist/*.deb
 
   publish:

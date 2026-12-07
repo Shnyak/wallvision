@@ -1,10 +1,9 @@
 # WallVision — camera wall for Raspberry Pi
 
-> **⚠️ Это форк оригинального проекта**
->
-> **Оригинал:** [snoack/viewpie](https://github.com/snoack/viewpie)
-> **Автор оригинала:** Sebastian Noack
-> **Лицензия оригинала:** GPL-3.0-or-later
+> **План работ и актуальный статус:** [TODO.md](TODO.md) — единый список задач и журнал завершения с датой/временем UTC, commit/PR и результатами проверок.
+
+> WallVision развивается как самостоятельный проект с собственной системной и пакетной идентичностью.
+> Авторские уведомления исходного кода Sebastian Noack сохранены; лицензия проекта — GPL-3.0-or-later.
 
 ## Авторство модификаций
 
@@ -34,10 +33,10 @@
 Для отладки рендерер можно запускать отдельно:
 
 ```bash
-cargo run --release --features native-pipeline --bin wallvision-native -- /etc/wallvision/viewpie.yaml
+cargo run --release --features native-pipeline --bin wallvision-native -- /etc/wallvision/wallvision.yaml
 ```
 
-По умолчанию используется `defaults.panel`; для выбора другой панели задайте `WALLVISION_PANEL=<id>` (старое имя `VIEWPIE_PANEL` также поддерживается). Переменная `WALLVISION_NATIVE_RENDERER` (the legacy `VIEWPIE_NATIVE_RENDERER` is also accepted) позволяет указать путь к бинарнику, если он установлен не рядом с `wallvision`.
+По умолчанию используется `defaults.panel`; для выбора другой панели задайте `WALLVISION_PANEL=<id>` (используется единое пространство имён `WALLVISION_*`). Переменная `WALLVISION_NATIVE_RENDERER` позволяет указать путь к бинарнику, если он установлен не рядом с `wallvision`.
 
 ## HTTP API
 
@@ -53,7 +52,7 @@ cargo run --release --features native-pipeline --bin wallvision-native -- /etc/w
 | POST | `/api/resume` | Возобновить активную панель (сетка или fullscreen) |
 | POST | `/api/grid` | Выйти из fullscreen в сетку |
 | POST | `/api/fullscreen` | `{"camera":"pool","duration_seconds":60}` — переход на main-поток |
-| POST | `/api/reload` | Перечитать `/etc/wallvision/viewpie.yaml` без рестарта |
+| POST | `/api/reload` | Перечитать `/etc/wallvision/wallvision.yaml` без рестарта |
 
 ### Настройки отображения
 
@@ -93,33 +92,33 @@ cargo run --release --features native-pipeline --bin wallvision-native -- /etc/w
 Пример интеграции с Home Assistant:
 
 ```yaml
-# secrets.yaml: viewpie_authorization: "Bearer <token from /etc/wallvision/restart.env>"
+# secrets.yaml: wallvision_authorization: "Bearer <token from /etc/wallvision/restart.env>"
 rest_command:
-  viewpie_pause:
+  wallvision_pause:
     url: http://10.0.0.20:8080/api/pause
     method: POST
     headers:
-      Authorization: !secret viewpie_authorization
-  viewpie_show_outside:
+      Authorization: !secret wallvision_authorization
+  wallvision_show_outside:
     url: http://10.0.0.20:8080/api/panels/outside/activate
     method: POST
     headers:
-      Authorization: !secret viewpie_authorization
-  viewpie_fullscreen_gate:
+      Authorization: !secret wallvision_authorization
+  wallvision_fullscreen_gate:
     url: http://10.0.0.20:8080/api/fullscreen
     method: POST
     headers:
-      Authorization: !secret viewpie_authorization
+      Authorization: !secret wallvision_authorization
       content-type: application/json
     body: '{"camera": "gate", "duration_seconds": 60}'
 ```
 
 ## Конфигурация
 
-Формат YAML (см. [examples/viewpie.example.yaml](examples/viewpie.example.yaml)):
+Формат YAML (см. [examples/wallvision.example.yaml](examples/wallvision.example.yaml)):
 секции `display`, `feeds` (с опциональным `fullscreen_url`), `panels`
 (`layout` + `viewports`) и `defaults`. Стандартный путь:
-`/etc/wallvision/viewpie.yaml`.
+`/etc/wallvision/wallvision.yaml`.
 
 ## Сборка и установка
 
@@ -131,8 +130,6 @@ sudo apt install libavformat-dev libavcodec-dev libswscale-dev \
 cargo build --release --features hw
 sudo install -m 0755 target/release/wallvision /usr/bin/wallvision
 sudo install -m 0755 target/release/wallvision-native /usr/bin/wallvision-native
-sudo ln -sfn wallvision /usr/bin/viewpie
-sudo ln -sfn wallvision-native /usr/bin/viewpie-native
 ```
 
 Без аппаратного вывода (только API, для разработки):
@@ -140,11 +137,7 @@ sudo ln -sfn wallvision-native /usr/bin/viewpie-native
 
 ### .deb пакет (armhf)
 
-Начиная с 0.3.7 Debian-пакет называется `wallvision`. Обновление заменяет старый
-пакет `viewpie`, переносит конфигурацию и состояние в `/etc/wallvision` и
-`/var/lib/wallvision`, сохраняя прежние пути как совместимые символьные ссылки.
-Сервис называется `wallvision`; прежние `viewpie` и `viewpie.service` остаются
-совместимыми псевдонимами.
+Пакет, системный пользователь, группа, службы, исполняемые файлы и конфигурационные пути используют только имя `wallvision`. Установка рассчитана на чистую систему; переходные псевдонимы и миграция старой установки не входят в пакет.
 
 ```bash
 ./scripts/build-deb.sh armhf   # cross-build в Debian Bookworm chroot, без Docker
@@ -162,9 +155,34 @@ cargo fmt --all -- --check
 
 ## Происхождение и лицензия
 
-WallVision — самостоятельное развитие форка [snoack/viewpie](https://github.com/snoack/viewpie). Авторство оригинального кода Sebastian Noack сохраняется; изменения проекта WallVision ведутся отдельно.
+WallVision — самостоятельный продукт с чистой системной идентичностью. В проекте сохраняются исходные авторские уведомления и лицензия GPL-3.0-or-later; новые компоненты и дальнейшая разработка ведутся под именем WallVision.
 
 
 
 GPL-3.0-or-later (унаследована от оригинала). Оригинальный код —
 Copyright (c) Sebastian Noack.
+
+
+## Web Manager
+
+The embedded browser UI is available at `http://<wallvision-ip>:8080/manager`. It is served by the existing WallVision process; it does not need a desktop environment, a separate web server, Node.js or a database.
+
+The Manager is served by the existing WallVision process. Its browser login uses a master password stored as a PBKDF2-HMAC-SHA256 verifier (600,000 iterations) in a private file, and issues a 12-hour HttpOnly, SameSite=Strict session cookie. Login attempts are rate-limited. The first master password is initialized once using the installation Bearer token as a bootstrap credential; the token is not stored in browser storage or static assets. The existing Bearer token remains supported for Home Assistant and command-line clients.
+
+On the Raspberry Pi the bootstrap token can be read locally by an administrator with:
+
+```bash
+sudo sed -n -e 's/^WALLVISION_RESTART_TOKEN=//p' /etc/wallvision/restart.env
+```
+
+The Manager now supports camera add/edit/delete/test, masks RTSP user-info in API responses and preserves existing credentials when a masked URL is saved unchanged. Panel add/edit/delete/activate and a text-grid preview are available; the slot-to-camera mapping is edited as JSON. Screen boot policy, hardware decoder limit and debug overlay are also exposed.
+
+Only the static Manager shell and login/status endpoints are public. API actions require a valid session or the installation Bearer token. The API uses ordinary HTTP on the default port 8080; keep it on a trusted LAN or put it behind a properly configured TLS reverse proxy. The camera URLs in the existing YAML configuration are still stored as plaintext in a mode-0600 file; encrypted credential-vault migration is not yet complete.
+
+The camera discovery page sends bounded ONVIF WS-Discovery through a selected adapter. If no primary subnet is entered, the adapter subnet is derived automatically; additional CIDRs filter returned addresses. This is multicast discovery, not an arbitrary unicast port scan or NVR channel enumeration.
+
+The staged NetworkManager work adds independent Ethernet/Wi-Fi configuration, open/WPA2/WPA3-SAE profiles, DHCP/static IPv4/IPv6, DNS, gateways, route metrics/static routes and saved-profile priorities. Mutations use a root-owned broker with SO_PEERCRED authorization and a 90-second confirm-or-rollback transaction. Pending profile changes are also rolled back on boot after a power loss. Wi-Fi secrets are stored only in root-owned NetworkManager keyfiles.
+
+Optional camera port forwarding is explicit and off by default. It uses a dedicated nftables table, requires a source CIDR and selected ingress/egress interfaces, and tracks/restores the IPv4 forwarding sysctl. It is inbound DNAT, not inter-interface routing and not WallVision's own RTSP playback. New rules require a separate confirmation within 90 seconds or they are automatically removed. Install nftables only if this optional feature is needed.
+
+These network changes are staged but have not yet passed CI or hardware acceptance. No Raspberry Pi or live network has been modified. The Matter panel still reports development status; no Matter server is claimed to be running.

@@ -18,6 +18,20 @@
 
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 
+// The Linux CEC UAPI structs are plain integer/byte arrays. Zero is their
+// required initial state before filling the fields passed to an ioctl.
+impl Default for cec_msg {
+    fn default() -> Self {
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+impl Default for cec_log_addrs {
+    fn default() -> Self {
+        unsafe { std::mem::zeroed() }
+    }
+}
+
 use std::os::raw::c_int;
 
 /// Turn a libav error code into something readable.

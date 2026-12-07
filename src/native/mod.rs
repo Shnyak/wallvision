@@ -1,4 +1,4 @@
-//! viewpie: a camera wall built on ffmpeg and one atomic KMS commit.
+//! wallvision: a camera wall built on ffmpeg and one atomic KMS commit.
 //!
 //! Every viewport on a display goes up in a single atomic commit, so each
 //! advances on that display's own vsync rather than sharing a page-flip
@@ -355,12 +355,12 @@ struct Shown {
 }
 
 const USAGE: &str = "\
-usage: viewpie --config <file>
-       viewpie --check-libav
+usage: wallvision --config <file>
+       wallvision --check-libav
 
 Drives a wall of camera feeds from one atomic KMS commit. The wall is
 described entirely by the configuration file; the package installs a commented
-example of one at /etc/viewpie/viewpie.yaml.
+example of one at /etc/wallvision/wallvision.yaml.
 
 --check-libav says whether the installed libav can reach the Pi's hardware
 decoders, and exits 1 if it cannot.";
@@ -406,13 +406,13 @@ fn main() {
     let config = match config {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("viewpie: {e}");
+            eprintln!("wallvision: {e}");
             std::process::exit(2);
         }
     };
 
     if let Err(e) = run(&config) {
-        eprintln!("viewpie: {e}");
+        eprintln!("wallvision: {e}");
         std::process::exit(1);
     }
 }
@@ -447,7 +447,7 @@ fn check_libav() -> ! {
 /// work: restarting cannot fix an argument, so the unit stops and leaves the
 /// message legible rather than burying it under a restart every five seconds.
 fn fail(why: &str) -> ! {
-    eprintln!("viewpie: {why}\n\n{USAGE}");
+    eprintln!("wallvision: {why}\n\n{USAGE}");
     std::process::exit(2);
 }
 
@@ -670,7 +670,7 @@ impl Wall {
                     self.displayed_fullscreen = Some(camera.clone());
                     if self.reported_fullscreen.as_deref() != Some(camera.as_str()) {
                         println!(
-                            "VIEWPIE_RENDERER_STATE {}",
+                            "WALLVISION_RENDERER_STATE {}",
                             serde_json::json!({
                                 "status": "committed",
                                 "mode": "fullscreen",
@@ -847,6 +847,12 @@ fn run(config: &Config) -> Result<(), String> {
                 }
                 "ON" => {
                     let _ = input_tx.send(RendererCommand::DisplayPower(true));
+                }
+                "CEC_SHOW" => {
+                    let _ = input_tx.send(RendererCommand::CecShow);
+                }
+                "CEC_RETURN" => {
+                    let _ = input_tx.send(RendererCommand::CecReturn);
                 }
                 "STOP" => {
                     input_shutdown.store(true, Ordering::Release);
@@ -1087,15 +1093,25 @@ fn run(config: &Config) -> Result<(), String> {
         feed_threads,
     );
     // The renderer has detached every plane and joined every decoder before
-    // releasing the CEC ownership held by the API process.
+    // releasing the CEC adapter owned by the renderer process.
     drop(walls);
     drop(sources);
     cec::release();
     result
 }
 
+fn report_cec_result(command: &str, result: Result<(), String>) {
+    let payload = match result {
+        Ok(()) => serde_json::json!({"command": command, "ok": true}),
+        Err(error) => serde_json::json!({"command": command, "ok": false, "error": error}),
+    };
+    println!("WALLVISION_CEC_RESULT {payload}");
+}
+
 enum RendererCommand {
     DisplayPower(bool),
+    CecShow,
+    CecReturn,
     SelectPanel(String),
     SelectFullscreen(String),
     Stop,
@@ -1208,6 +1224,16 @@ fn build(
     if said {
         println!("a display arrived");
     }
+    let tv = match cec::watch_output(card.card_number(), &out.name) {
+        Ok(tv) => {
+            println!("{}: HDMI-CEC source control available", out.name);
+            Some(tv)
+        }
+        Err(error) => {
+            eprintln!("{}: HDMI-CEC unavailable: {error}", out.name);
+            None
+        }
+    };
     // A configured resolution is looked up among the modes the display
     // offers; without one it keeps whatever it is already in.
     //
@@ -1336,7 +1362,7 @@ fn build(
         watched: true,
         turns: 0,
         watch: None,
-        tv: None,
+        tv,
         cameras,
         size: (mode_w, mode_h),
         mode: Mode::Grid,
@@ -1569,7 +1595,6 @@ fn run_walls(
     };
     let mut commit_gripe = Throttle::new();
     let initial_display_on = std::env::var("WALLVISION_SCREEN_ON")
-        .or_else(|_| std::env::var("VIEWPIE_SCREEN_ON"))
         .map(|value| value != "0")
         .unwrap_or(true);
     let mut display_requested_on = initial_display_on;
@@ -1585,6 +1610,22 @@ fn run_walls(
         while let Ok(command) = commands.try_recv() {
             match command {
                 RendererCommand::DisplayPower(on) => display_requested_on = on,
+                RendererCommand::CecShow => {
+                    let result = walls
+                        .first()
+                        .and_then(|wall| wall.tv.as_ref())
+                        .ok_or_else(|| "HDMI-CEC is unavailable for this display".to_string())
+                        .and_then(|tv| tv.show());
+                    report_cec_result("show", result);
+                }
+                RendererCommand::CecReturn => {
+                    let result = walls
+                        .first()
+                        .and_then(|wall| wall.tv.as_ref())
+                        .ok_or_else(|| "HDMI-CEC is unavailable for this display".to_string())
+                        .and_then(|tv| tv.return_to_previous());
+                    report_cec_result("return", result);
+                }
                 RendererCommand::SelectPanel(panel) => {
                     if let Some(wall) = walls.first_mut() {
                         wall.reported_fullscreen = None;
@@ -2046,7 +2087,7 @@ fn run_walls(
                                 // The requested camera is already scanning out;
                                 // a fresh frame submission is unnecessary.
                                 println!(
-                                    "VIEWPIE_RENDERER_STATE {}",
+                                    "WALLVISION_RENDERER_STATE {}",
                                     serde_json::json!({
                                         "status": "committed",
                                         "mode": "fullscreen",
@@ -2079,7 +2120,7 @@ fn run_walls(
                                 let marker = format!("!error:{camera}");
                                 if wall.reported_fullscreen.as_deref() != Some(marker.as_str()) {
                                     println!(
-                                        "VIEWPIE_RENDERER_ERROR {}",
+                                        "WALLVISION_RENDERER_ERROR {}",
                                         serde_json::json!({
                                             "status": "error",
                                             "mode": "fullscreen",
@@ -2970,7 +3011,7 @@ fn emit_decoder_status(source: &Source) {
         "errors": source.stats.errors.load(Ordering::Relaxed).max(info.errors),
     });
     let mut stdout = std::io::stdout().lock();
-    let _ = writeln!(stdout, "VIEWPIE_DECODER_STATUS {status}");
+    let _ = writeln!(stdout, "WALLVISION_DECODER_STATUS {status}");
     let _ = stdout.flush();
 }
 
@@ -3025,7 +3066,7 @@ fn feed_session(
     // A list rather than a map: it holds as many entries as the decoder has
     // capture buffers, twenty by libav's default, and is searched once per
     // frame per feed. Hashing a u32 cost more than the scan does -- it was
-    // the largest share of viewpie's own time in a profile of a nine-camera
+    // the largest share of wallvision's own time in a profile of a nine-camera
     // wall, above the commit itself.
     let mut fbs: Vec<(Handle, Arc<Fb>)> = Vec::new();
 

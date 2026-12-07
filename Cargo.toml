@@ -2,7 +2,7 @@
 name = "wallvision"
 version = "0.3.7"
 edition = "2021"
-description = "WallVision camera wall, based on snoack/viewpie, with HTTP REST API, panels and dynamic configuration"
+description = "WallVision camera wall with HTTP REST API, panels and dynamic configuration"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Shnyak/wallvision"
 default-run = "wallvision"
@@ -40,12 +40,25 @@ uuid = { version = "1", features = ["v4"] }
 yaml-rust2 = { version = "0.13", optional = true }
 rustix = { version = "1", features = ["event"], optional = true }
 libc = "0.2"
+openssl = "0.10"
 fontdue = { version = "0.9.4", default-features = false, features = ["std"], optional = true }
+rs-matter = { version = "=0.5.1", optional = true, features = ["groups"] }
+qrcodegen-no-heap = { version = "=1.8.1", optional = true }
+# Separate controller stack used only for enhanced commissioning and device-side fabric management.
+matter-controller = { version = "=0.19.0", optional = true }
+rand = { version = "0.10", optional = true }
+static_cell = { version = "2", optional = true }
+futures-lite = { version = "2", optional = true }
+env_logger = { version = "0.11", optional = true }
+# rs-matter uses embassy-time with the integrated queue by default. WallVision
+# runs it on Tokio/futures-lite, so select the executor-independent queue.
+embassy-time = { version = "=0.5.1", optional = true, features = ["generic-queue-8"] }
 
 [features]
 default = []
 hw = ["dep:drm", "native-pipeline"]
 native-pipeline = ["dep:drm", "dep:yaml-rust2", "dep:rustix", "dep:fontdue"]
+matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger", "dep:embassy-time", "dep:qrcodegen-no-heap", "dep:matter-controller"]
 
 [dependencies.drm]
 version = "0.15"

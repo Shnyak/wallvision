@@ -1,10 +1,10 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
+// Original project: https://github.com/snoack/wallvision
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! KMS/DRM abstraction layer.
 //!
-//! On ARM targets the original viewpie drives the framebuffer directly via
+//! On ARM targets the original wallvision drives the framebuffer directly via
 //! `drmModeAtomicCommit` with zero-copy dmabuf planes. This fork keeps that
 //! behaviour but exposes it through a small trait ([`DisplayBackend`]) so
 //! the wall renderer can also run against an in-memory backend used by
@@ -97,9 +97,7 @@ pub fn probe_dpms(sysfs_root: &Path) -> bool {
 
 /// Convenience wrapper using the real sysfs root.
 pub async fn check_screen_via_kms() -> bool {
-    let root = std::env::var("WALLVISION_SYSFS_ROOT")
-        .or_else(|_| std::env::var("VIEWPIE_SYSFS_ROOT"))
-        .unwrap_or_else(|_| "/sys/class".into());
+    let root = std::env::var("WALLVISION_SYSFS_ROOT").unwrap_or_else(|_| "/sys/class".into());
     tokio::task::spawn_blocking(move || probe_dpms(Path::new(&root)))
         .await
         .unwrap_or(true)
@@ -135,7 +133,7 @@ fn probe_display_connected(sysfs_root: &Path) -> Option<bool> {
 
 /// Read physical connector presence without taking ownership of the DRM card.
 pub async fn check_display_connected_via_kms() -> Option<bool> {
-    let root = std::env::var("VIEWPIE_SYSFS_ROOT").unwrap_or_else(|_| "/sys/class".into());
+    let root = std::env::var("WALLVISION_SYSFS_ROOT").unwrap_or_else(|_| "/sys/class".into());
     tokio::task::spawn_blocking(move || probe_display_connected(Path::new(&root)))
         .await
         .unwrap_or(None)
@@ -209,7 +207,7 @@ impl DisplayBackend for HeadlessBackend {
 /// Real KMS backend driving the video wall through DRM atomic commits.
 ///
 /// The heavy lifting (dmabuf import, plane setup, flip event loop) lives
-/// in the original viewpie decoder/wall code; this type owns the DRM FD
+/// in the original wallvision decoder/wall code; this type owns the DRM FD
 /// and performs one `drmModeAtomicCommit` per layout change, giving the
 /// tear-free, graceful panel switches required by the spec.
 #[cfg(all(

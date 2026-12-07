@@ -1,0 +1,23 @@
+display:
+  spacing: 1
+  background: "#000000"
+  pause_off_screen: false
+  fullscreen_timeout: 600
+
+feeds:
+  yard:
+    url: rtsp://127.0.0.1:8554/yard_sub
+    fullscreen_url: rtsp://127.0.0.1:8554/yard_main
+
+panels:
+  outside:
+    name: "Outside"
+    layout: |
+      yard
+    viewports:
+      - slot: yard
+        feeds: [yard]
+
+defaults:
+  panel: outside
+  rotation_interval: 20

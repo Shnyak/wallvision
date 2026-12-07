@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>WallVision Manager</title>
+  <link rel="stylesheet" href="/manager/assets/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">W</span><div><strong>WallVision</strong><small>Web Manager</small></div></div>
+    <div id="connection" class="connection">Не подключено</div>
+  </header>
+  <main class="shell">
+    <section id="login" class="panel login-panel" hidden>
+      <h1 id="auth-title">Вход в WallVision</h1>
+      <p id="auth-description" class="muted">Введите мастер-пароль для управления видеостеной.</p>
+      <form id="login-form">
+        <label id="bootstrap-label" for="token" hidden>Одноразовый токен первичной настройки</label>
+        <input id="token" type="password" autocomplete="off" hidden>
+        <label for="master-password">Мастер-пароль</label>
+        <input id="master-password" type="password" autocomplete="current-password" minlength="12" required>
+        <button id="auth-submit" type="submit">Войти</button>
+      </form>
+      <div class="actions"><button id="auth-cancel" class="secondary" type="button">Отмена</button></div>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+
+    <section id="manager" hidden>
+      <nav class="tabs" aria-label="Разделы">
+        <button class="tab active" data-tab="overview">Обзор</button>
+        <button class="tab" data-tab="cameras">Камеры</button>
+        <button class="tab" data-tab="discovery">Поиск камер</button>
+        <button class="tab" data-tab="panels">Панели</button>
+        <button class="tab" data-tab="network">Сеть</button>
+        <button class="tab" data-tab="settings">Экран</button>
+        <button class="tab" data-tab="integrations">Интеграции</button>
+      </nav>
+
+      <section id="tab-overview" class="tab-page">
+        <div class="section-heading"><div><h1>Состояние системы</h1><p class="muted">Текущее состояние WallVision</p></div><button id="refresh" class="secondary">Обновить</button></div>
+        <div id="status-grid" class="stat-grid"></div>
+        <section class="panel decoder-diagnostics">
+          <h2>Состояние потоков и декодеров</h2>
+          <div class="table-wrap">
+            <table class="diagnostic-table">
+              <thead><tr><th>Камера</th><th>Декодер</th><th>Режим</th><th>Состояние</th><th>Причина fallback</th></tr></thead>
+              <tbody id="decoder-status-rows"></tbody>
+            </table>
+          </div>
+          <p id="decoder-status-empty" class="muted">Данные о декодерах ещё не получены.</p>
+        </section>
+        <section class="panel system-tools">
+          <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
+          <div class="actions">
+            <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>
+            <button id="logs-refresh" class="secondary" type="button">Обновить журнал</button>
+          </div>
+          <pre id="logs-output" class="update-log">Загрузка журнала…</pre>
+        </section>
+        <section class="panel system-tools">
+          <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и перезапуск системы</p></div></div>
+          <div class="actions">
+            <button id="update-check" class="secondary" type="button">Проверить обновления</button>
+            <button id="update-install" type="button" disabled>Установить обновление</button>
+            <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
+          </div>
+          <p id="update-message" class="muted">Проверка обновлений выполняется вручную.</p>
+          <pre id="update-log" class="update-log" hidden></pre>
+        </section>
+      </section>
+
+      <section id="tab-cameras" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Камеры</h1><p class="muted">Управление RTSP-источниками</p></div><button id="camera-add-toggle">Добавить камеру</button></div>
+        <form id="camera-form" class="panel form-grid" hidden>
+          <label>Идентификатор<input id="camera-name" required pattern="[A-Za-z0-9_-]+" maxlength="48"></label>
+          <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
+          <label>Логин RTSP<input id="camera-username" autocomplete="off"></label>
+          <label>Пароль RTSP<input id="camera-password" type="password" autocomplete="new-password"></label>
+          <p class="muted wide">Логин и пароль будут добавлены к RTSP URL при сохранении. При изменении камеры для замены учётных данных заполните оба поля; пустые поля сохраняют текущий пароль.</p>
+          <label class="wide">URL основного потока для fullscreen (необязательно)<input id="camera-fullscreen" type="text" placeholder="rtsp://..."></label>
+          <label>Декодер<select id="camera-decoder"><option value="auto">Автоматически</option><option value="hardware">Аппаратный</option><option value="software">Программный</option></select></label>
+          <div class="actions wide"><button id="camera-submit" type="submit">Сохранить камеру</button><button type="button" id="camera-cancel" class="secondary">Отмена</button></div>
+          <p id="camera-error" class="error wide"></p>
+        </form>
+        <div id="camera-list" class="list"></div>
+      </section>
+
+      <section id="tab-discovery" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">ONVIF WS-Discovery и ограниченный RTSP TCP scan по выбранным CIDR. Поиск выполняется только по запросу.</p></div><div class="actions"><button id="discover-onvif">Найти ONVIF</button><button id="discover-rtsp" class="secondary">Найти RTSP</button></div></div>
+        <div class="panel form-grid">
+          <label>Сетевой адаптер<select id="discovery-interface"><option value="">По таблице маршрутизации</option></select></label>
+          <label>Основная подсеть (необязательно)<input id="discovery-subnet" placeholder="192.168.1.0/24"></label>
+          <label class="wide">Дополнительные CIDR (по одному или через запятую)<textarea id="discovery-additional-cidrs" rows="2" placeholder="192.168.2.0/24, 10.10.0.0/16"></textarea></label>
+          <label>Логин ONVIF (необязательно)<input id="discovery-username" autocomplete="off"></label>
+          <label>Пароль ONVIF (необязательно)<input id="discovery-password" type="password" autocomplete="new-password"></label>
+          <p id="discovery-status" class="muted wide">Поиск отправляется через выбранный адаптер. Основная и дополнительные CIDR задают объединённый фильтр ответов.</p>
+        </div>
+        <div id="discovery-list" class="list"></div>
+         <div class="panel">
+           <h2>RTSP-устройства</h2>
+           <p id="rtsp-discovery-status" class="muted">Проверка выбранных IPv4 CIDR и стандартных RTSP-портов. Авторизация не перебирается.</p>
+           <div id="rtsp-discovery-list" class="list"></div>
+         </div>
+        <div class="panel nvr-panel">
+          <div class="section-heading">
+            <div>
+              <h2>Потоки камеры / видеорегистратора</h2>
+              <p class="muted">Автоопределение Hikvision ISAPI и Dahua CGI по HTTP. Подходит для отдельной IP-камеры и NVR. Логин и пароль используются для доступа к NVR и по умолчанию подставляются в RTSP URL; проверьте URL перед сохранением.</p>
+            </div>
+            <button id="nvr-discover" type="button">Найти потоки</button>
+          </div>
+          <div class="form-grid">
+            <label>IP-адрес устройства<input id="nvr-host" inputmode="decimal" maxlength="15" placeholder="192.168.1.100"></label>
+            <label>HTTP-порт<input id="nvr-http-port" type="number" min="1" max="65535" value="80"></label>
+            <label>RTSP-порт<input id="nvr-rtsp-port" type="number" min="1" max="65535" value="554"></label>
+            <label>Производитель<select id="nvr-vendor"><option value="auto">Автоопределение</option><option value="hikvision">Hikvision</option><option value="dahua">Dahua</option></select></label>
+            <label>Логин<input id="nvr-username" autocomplete="off"></label>
+            <label>Пароль<input id="nvr-password" type="password" autocomplete="new-password"></label>
+            <p id="nvr-status" class="muted wide" aria-live="polite">Введите адрес регистратора и учётные данные. Для неподдерживаемых моделей доступен ручной шаблон канала.</p>
+          </div>
+          <div id="nvr-channel-list" class="list"></div>
+          <details class="wide">
+            <summary>Ручной выбор канала и RTSP-шаблон</summary>
+            <div class="form-grid">
+              <label>Производитель<select id="nvr-manual-vendor"><option value="hikvision">Hikvision</option><option value="dahua">Dahua</option></select></label>
+              <label>Номер канала<input id="nvr-manual-channel" type="number" min="1" max="64" value="1"></label>
+              <label>Поток<select id="nvr-manual-stream"><option value="main">Основной</option><option value="sub">Дополнительный</option></select></label>
+              <button id="nvr-manual-add" type="button">Подставить RTSP URL в форму камеры</button>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section id="tab-panels" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Панели</h1><p class="muted">Редактирование сетки, слотов и состава камер</p></div><button id="panel-add-toggle">Добавить панель</button></div>
+        <form id="panel-form" class="panel form-grid" hidden>
+          <label>ID панели<input id="panel-id" required pattern="[A-Za-z0-9_-]+" maxlength="48"></label>
+          <label>Название<input id="panel-name" required maxlength="80"></label>
+          <label class="wide">Сетка (слоты через пробел, точка — пустая ячейка)<textarea id="panel-layout" rows="5" spellcheck="false" placeholder="yard yard gate pool&#10;yard yard street ."></textarea></label>
+          <div class="wide grid-editor-wrap">
+            <div class="grid-editor-heading"><strong>Визуальный редактор сетки</strong><span class="muted">Выберите слот для каждой ячейки</span></div>
+            <div class="actions">
+              <button type="button" id="panel-grid-add-row" class="secondary">Добавить строку</button>
+              <button type="button" id="panel-grid-add-column" class="secondary">Добавить столбец</button>
+              <button type="button" id="panel-grid-remove-row" class="secondary">Убрать нижнюю строку</button>
+              <button type="button" id="panel-grid-remove-column" class="secondary">Убрать правый столбец</button>
+            </div>
+            <div id="panel-grid-editor" class="panel-grid-editor"></div>
+            <p class="muted">Список слотов берётся из JSON ниже. Сначала добавьте slot и feeds, затем назначайте его ячейкам.</p>
+          </div>
+          <div class="wide viewport-editor-wrap">
+            <div class="grid-editor-heading"><strong>Слоты и камеры</strong><span class="muted">Создайте слот и отметьте камеры, которые в нём показывать</span></div>
+            <div class="actions"><button type="button" id="panel-viewport-add" class="secondary">Добавить слот</button></div>
+            <div id="panel-viewport-editor" class="viewport-editor"></div>
+            <details class="wide">
+              <summary>Расширенный JSON (для ручной настройки)</summary>
+              <label>Слоты и камеры<textarea id="panel-viewports" rows="7" spellcheck="false" placeholder='[{"slot":"yard","feeds":["yard"]},{"slot":"gate","feeds":["gate"]}]'></textarea></label>
+            </details>
+          <div class="wide"><div class="muted">Предпросмотр сетки</div><div id="panel-preview" class="panel-preview"></div></div>
+          <div class="actions wide"><button id="panel-submit" type="submit">Сохранить панель</button><button type="button" id="panel-cancel" class="secondary">Отмена</button></div>
+          <p id="panel-error" class="error wide"></p>
+        </form>
+        <div id="panel-list" class="list"></div>
+      </section>
+
+      <section id="tab-settings" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Экран</h1><p class="muted">Питание дисплея и параметры отображения</p></div></div>
+        <div class="panel">
+          <div class="actions"><button id="screen-on">Включить экран</button><button id="screen-off" class="secondary">Выключить экран</button></div>
+          <div class="actions"><button id="tv-show">Переключить ТВ на WallVision</button><button id="tv-return" class="secondary">Освободить HDMI-вход</button></div>
+          <p class="muted">Для возврата должен быть ранее обнаружен активный внешний источник. WallVision отправляет HDMI-CEC Inactive Source; конкретный вход (например, ТВ-приставку) выбирает сам телевизор.</p>
+          <form id="settings-form" class="form-grid settings-grid">
+            <label>Интервал ротации, сек<input id="rotation" type="number" min="0" max="86400"></label>
+            <label>Таймаут fullscreen, сек<input id="fullscreen-timeout" type="number" min="0" max="86400"></label>
+            <label>Расстояние между плитками<input id="spacing" type="number" min="0" max="20"></label>
+            <label>Лимит аппаратных декодеров<input id="hardware-decoder-limit" type="number" min="0" max="16"></label>
+            <label>Поведение экрана при запуске<select id="screen-boot-mode"><option value="always_on">Всегда включён</option><option value="always_off">Всегда выключен</option><option value="restore">Последнее состояние</option></select></label>
+            <label class="check"><input id="pause-off-screen" type="checkbox"> Останавливать декодеры при выключенном экране</label>
+            <label class="check"><input id="debug-overlay" type="checkbox"> Показывать отладочную информацию на экране</label>
+            <div class="actions wide"><button type="submit">Сохранить настройки</button></div>
+          </form>
+          <p id="settings-message" class="muted"></p>
+        </div>
+        <section class="panel">
+          <h2>Резервная копия конфигурации</h2>
+          <p class="muted">Архив содержит настройки панелей и учётные данные камер в зашифрованном виде. Используйте отдельную парольную фразу не короче 12 символов и храните её отдельно от файла. При восстановлении WallVision повторно зашифрует RTSP-пароли ключом текущего устройства. После восстановления потребуется перезагрузка.</p>
+          <form id="backup-export-form" class="form-grid">
+            <label class="wide">Парольная фраза резервной копии<input id="backup-export-passphrase" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required></label>
+            <div class="actions wide"><button type="submit">Скачать зашифрованную копию</button></div>
+          </form>
+          <hr>
+          <form id="backup-restore-form" class="form-grid">
+            <label class="wide">Файл резервной копии (.wvb)<input id="backup-file" type="file" accept=".wvb,application/octet-stream" required></label>
+            <label class="wide">Парольная фраза из резервной копии<input id="backup-restore-passphrase" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required></label>
+            <div class="actions wide"><button type="submit" class="danger">Восстановить конфигурацию</button></div>
+          </form>
+          <p id="backup-message" class="muted" role="status"></p>
+        </section>
+      </section>
+
+      <section id="tab-network" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Сеть</h1><p class="muted">Управление встроенными и USB Ethernet/Wi-Fi адаптерами через NetworkManager</p></div><div class="actions"><button id="network-refresh" class="secondary">Обновить</button></div></div>
+        <p id="network-message" class="muted">Загрузка состояния сети…</p>
+        <div id="network-devices" class="list"></div>
+        <div class="section-heading"><div><h2>Сохранённые подключения</h2><p class="muted">Приоритет автоподключения для сетей, добавленных через WallVision.</p></div></div>
+        <div id="network-saved-profiles" class="list"><p class="muted">Загрузка профилей…</p></div>
+        <section class="panel" id="network-forwarding">
+          <h2>Переадресация портов (NAT / DNAT)</h2>
+          <p class="muted">Это входящее перенаправление порта на камеру. Оно не включает маршрутизацию между интерфейсами и не меняет RTSP-воспроизведение WallVision. Правила выключены по умолчанию. Создавайте их только осознанно: укажите разрешённую исходную CIDR-сеть; 0.0.0.0/0 разрешает подключения с любого IPv4-адреса. Входящий порт может сделать камеру доступной извне, если это разрешает остальной firewall.</p>
+          <form id="network-forwarding-form" class="form-grid">
+            <label>Входящий интерфейс<select id="nat-ingress" required></select></label>
+            <label>Интерфейс камеры<select id="nat-egress" required></select></label>
+            <label>Разрешённая исходная сеть<input id="nat-source-cidr" required placeholder="192.168.1.0/24 или 0.0.0.0/0"></label>
+            <label>Протокол<select id="nat-protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+            <label>Входящий порт<input id="nat-external-port" type="number" min="1" max="65535" required placeholder="8554"></label>
+            <label>IPv4 камеры<input id="nat-destination-ip" required placeholder="192.168.1.50"></label>
+            <label>Порт камеры<input id="nat-destination-port" type="number" min="1" max="65535" required placeholder="554"></label>
+            <div class="actions wide"><button id="network-forwarding-submit" type="submit">Включить правило</button></div>
+            <p id="network-forwarding-error" class="error wide"></p>
+          </form>
+          <div id="network-forwarding-confirmation" class="notice" hidden>
+            <h3>Подтвердите новое правило</h3>
+            <p>Проверьте доступность камеры через новый входящий порт и подтвердите правило в течение 90 секунд. Без подтверждения оно будет удалено автоматически.</p>
+            <form id="network-forwarding-confirm-form" class="form-grid">
+              <label>Идентификатор правила<input id="nat-confirm-rule-id" required readonly></label>
+              <label>Одноразовый код<input id="nat-confirm-token" required autocomplete="off"></label>
+              <div class="actions wide"><button type="submit">Подтвердить правило</button></div>
+              <p id="network-forwarding-confirm-error" class="error wide"></p>
+            </form>
+          </div>
+          <h3>Правила WallVision</h3>
+          <div id="network-forwarding-list" class="list"><p class="muted">Правил нет.</p></div>
+        </section>
+
+        <section class="panel" id="camera-bridge">
+          <h2>Камера как отдельная сеть (Camera Bridge)</h2>
+          <p class="muted">Камера подключается к Ethernet-порту Raspberry Pi, выбранный uplink обеспечивает выход в основную сеть. Перед активацией выполняется проверка конфигурации; изменения применяются временно с автоматическим откатом через 90 секунд, если их не подтвердить.</p>
+          <form id="camera-bridge-form" class="form-grid">
+            <label>Интерфейс камеры (Ethernet)<select id="bridge-camera-interface" required><option value="">Выберите Ethernet</option></select></label>
+            <label>MAC камеры-интерфейса<input id="bridge-camera-mac" readonly required></label>
+            <label>Восходящий интерфейс<select id="bridge-uplink-interface" required><option value="">Выберите uplink</option></select></label>
+            <label>MAC восходящего интерфейса<input id="bridge-uplink-mac" readonly required></label>
+            <label>Шлюз uplink<input id="bridge-uplink-gateway" required placeholder="Например, 192.168.1.1"></label>
+            <label>DNS uplink<input id="bridge-uplink-dns" placeholder="1.1.1.1, 8.8.8.8"></label>
+            <label>Подсеть камеры<input id="bridge-camera-cidr" value="192.168.50.0/24" required></label>
+            <label>Адрес Raspberry Pi<input id="bridge-camera-address" value="192.168.50.1" required></label>
+            <label>DHCP: начало пула<input id="bridge-pool-start" value="192.168.50.100" required></label>
+            <label>DHCP: конец пула<input id="bridge-pool-end" value="192.168.50.150" required></label>
+            <label>Срок DHCP-аренды<input id="bridge-lease" value="7d" required></label>
+            <label>Приоритет policy rule<input id="bridge-rule-priority" type="number" min="1" max="32765" value="10000" required></label>
+            <label>Таблица маршрутизации<input id="bridge-table" type="number" min="1" max="4294967295" value="200" required></label>
+            <div class="actions wide"><button id="bridge-validate" type="submit">Проверить конфигурацию</button><button id="bridge-apply" type="button" disabled>Временно включить мост</button></div>
+            <p id="bridge-result" class="muted wide" role="status">Проверка доступна только для чтения. Она не включает DHCP, NAT и маршрутизацию.</p>
+            <pre id="bridge-details" class="update-log wide" hidden></pre>
+            <section id="bridge-transaction" class="wide panel" hidden>
+              <h3>Подтверждение Camera Bridge</h3>
+              <p class="muted">Мост включён временно. Проверьте доступность камеры и основной сети, затем подтвердите конфигурацию до окончания таймера отката.</p>
+              <label>ID транзакции<input id="bridge-transaction-id" readonly></label>
+              <label>Одноразовый код<input id="bridge-transaction-token" readonly></label>
+              <div class="actions"><button id="bridge-confirm" type="button">Подтвердить и сохранить</button><button id="bridge-rollback" type="button" class="secondary">Откатить</button></div>
+            </section>
+            <div class="actions wide"><button id="bridge-deactivate" type="button" class="secondary" hidden>Отключить подтверждённый Camera Bridge</button></div>
+          </form>
+        </section>
+
+        <form id="network-config-form" class="panel form-grid" hidden>
+          <div class="wide"><h2>Параметры подключения</h2><p class="muted">Изменения применяются как временная транзакция. Если новое соединение не подтвердить, прежний профиль будет восстановлен автоматически.</p></div>
+          <label>Адаптер<input id="network-config-interface" readonly required></label>
+          <label>Тип<input id="network-config-kind" readonly required></label>
+          <input id="network-config-mac" type="hidden">
+          <label id="network-ssid-wrap">SSID Wi-Fi<input id="network-config-ssid" maxlength="32" autocomplete="off"></label>
+          <label id="network-security-wrap">Защита Wi-Fi<select id="network-config-security"><option value="open">Открытая сеть</option><option value="wpa-psk">WPA/WPA2 Personal</option><option value="sae">WPA3 SAE</option></select></label>
+          <label id="network-password-wrap">Пароль Wi-Fi<input id="network-config-password" type="password" autocomplete="new-password"></label>
+          <label>IPv4 режим<select id="network-ipv4-method"><option value="auto">DHCP</option><option value="manual">Статический</option><option value="disabled">Отключить IPv4</option></select></label>
+          <label>IPv4 адреса (CIDR)<textarea id="network-ipv4-addresses" rows="2" placeholder="192.168.1.50/24"></textarea></label>
+          <label>IPv4 шлюз<input id="network-ipv4-gateway" placeholder="192.168.1.1"></label>
+          <label>IPv4 DNS<input id="network-ipv4-dns" placeholder="1.1.1.1, 8.8.8.8"></label>
+          <label>Метрика IPv4 маршрута<input id="network-ipv4-metric" type="number" min="0" max="65535" value="100"></label>
+          <label class="wide">Статические IPv4 маршруты<textarea id="network-ipv4-routes" rows="2" placeholder="10.20.0.0/16 via 192.168.1.1 metric 200"></textarea></label>
+          <label>IPv6 режим<select id="network-ipv6-method"><option value="auto">Автоматически</option><option value="manual">Статический</option><option value="ignore">Отключить IPv6</option></select></label>
+          <label>IPv6 адреса (CIDR)<textarea id="network-ipv6-addresses" rows="2" placeholder="2001:db8::50/64"></textarea></label>
+          <label>IPv6 шлюз<input id="network-ipv6-gateway" placeholder="2001:db8::1"></label>
+          <label>IPv6 DNS<input id="network-ipv6-dns" placeholder="2606:4700:4700::1111"></label>
+          <label>Метрика IPv6 маршрута<input id="network-ipv6-metric" type="number" min="0" max="65535" value="100"></label>
+          <label class="wide">Статические IPv6 маршруты<textarea id="network-ipv6-routes" rows="2" placeholder="2001:db8:20::/64 via 2001:db8::1 metric 200"></textarea></label>
+          <label>Приоритет автоподключения<input id="network-autoconnect-priority" type="number" min="-999" max="999" value="100"></label>
+          <div class="actions wide"><button id="network-config-submit" type="submit">Применить временно</button><button id="network-config-cancel" type="button" class="secondary">Отмена</button></div>
+          <p id="network-config-error" class="error wide"></p>
+        </form>
+
+        <div class="section-heading"><div><h2>Сканирование Wi-Fi</h2><p class="muted">Выберите конкретный адаптер, включая USB Wi-Fi.</p></div><div class="actions"><select id="wifi-interface" aria-label="Wi-Fi адаптер"></select><button id="wifi-scan">Найти Wi-Fi</button></div></div>
+        <div id="wifi-networks" class="list"><p class="muted">Выберите адаптер и нажмите «Найти Wi-Fi».</p></div>
+
+        <section id="network-transaction" class="panel">
+          <h2>Подтверждение сетевого изменения</h2>
+          <p class="muted">После применения скопируйте идентификатор и одноразовый код. Если IP-адрес изменится, откройте Web Manager по новому адресу, войдите и вставьте оба значения. Без подтверждения прежняя конфигурация восстановится автоматически.</p>
+          <div class="form-grid">
+            <label>Идентификатор транзакции<input id="network-transaction-id" autocomplete="off" spellcheck="false"></label>
+            <label>Одноразовый код<input id="network-transaction-token" autocomplete="off" spellcheck="false"></label>
+            <div class="actions wide"><button id="network-transaction-copy" type="button" class="secondary">Скопировать ID и код</button><button id="network-confirm" type="button">Подтвердить новое соединение</button><button id="network-rollback" type="button" class="secondary">Откатить изменение</button></div>
+            <p id="network-transaction-message" class="muted wide">Активных транзакций нет.</p>
+          </div>
+        </section>
+      </section>
+
+      <section id="tab-integrations" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Интеграции</h1><p class="muted">Подключение внешних систем</p></div></div>
+        <article class="panel integration-card">
+          <div class="integration-heading">
+            <div><h2>Matter Bridge</h2><p class="muted">Публикация панелей и дисплея WallVision как управляемых Matter-устройств.</p></div>
+            <span id="matter-status" class="status-pill pending">Проверка…</span>
+          </div>
+          <div class="form-grid">
+            <label class="checkbox-row wide"><input id="matter-enabled" type="checkbox"> Включить Matter Bridge</label>
+            <label class="checkbox-row wide"><input id="matter-development-credentials" type="checkbox"> Разрешить тестовые сертификаты (только для лабораторной проверки)</label>
+            <label class="wide">Сетевой интерфейс Matter
+              <input id="matter-network-interface" type="text" maxlength="15" placeholder="Автоматически — интерфейс маршрута по умолчанию">
+            </label>
+            <p id="matter-unavailable" class="muted wide" hidden>Эта сборка не содержит Matter runtime. Нужен пакет с поддержкой Matter (ARM64).</p>
+            <p class="muted wide">WallVision хранит собственный административный Fabric. Для добавления Home Assistant, Apple Home, Google Home или другой экосистемы откройте Enhanced Commissioning.</p>
+            <div class="button-row wide">
+              <button id="matter-open-window" type="button" class="secondary" disabled>Открыть Enhanced Commissioning (5 минут)</button>
+              <button id="matter-close-window" type="button" class="secondary" hidden>Отозвать окно сопряжения</button>
+            </div>
+            <section id="matter-pairing-data" class="wide" hidden aria-live="polite">
+              <p><strong>Ручной код Matter</strong></p>
+              <code id="matter-manual-code"></code>
+              <p><strong>QR-код для сопряжения Matter</strong></p>
+              <img id="matter-qr-image" class="matter-qr-image" alt="QR-код Matter для сопряжения" hidden>
+              <p><strong>Текст QR payload</strong></p>
+              <code id="matter-qr-payload"></code>
+              <p class="muted">Не публикуйте QR-код, ручной код или payload: они позволяют начать сопряжение, пока окно открыто.</p>
+            </section>
+            <p id="matter-pairing-message" class="muted wide" role="status"></p>
+            <p class="muted wide">Тестовые сертификаты не предназначены для публичного сопряжения с коммерческими экосистемами: для production потребуется собственная цепочка аттестации VID/PID и DAC/PAI/PAA. По умолчанию Matter выключен.</p>
+            <p class="muted wide">QR-код формируется локально на Raspberry Pi. Manual code и QR payload позволяют добавить ещё одного администратора, пока окно открыто.</p>
+            <section class="wide matter-fabric-management" aria-labelledby="matter-admin-heading">
+              <div class="integration-heading"><div><h3 id="matter-admin-heading">Администраторы Matter</h3><p class="muted">Список Fabric считывается непосредственно с WallVision. Собственный Fabric защищён от удаления.</p></div><span id="matter-admin-status" class="status-pill pending">Инициализация…</span></div>
+              <div id="matter-fabrics-list" class="matter-fabrics-list" aria-live="polite"></div>
+              <div class="button-row">
+                <button id="matter-refresh-fabrics" type="button" class="secondary">Обновить список</button>
+                <button id="matter-reset-fabrics" type="button" class="danger-button" disabled>Сбросить все Matter Fabric…</button>
+              </div>
+              <p class="muted">Полный сброс удалит доступ всех внешних экосистем и заново подключит WallVision как первого администратора. Требуется отдельное подтверждение.</p>
+            </section>
+            <div class="button-row wide">
+              <button id="matter-save" type="button">Сохранить настройки</button>
+              <button id="matter-restart" type="button" class="secondary" hidden>Перезапустить Raspberry Pi</button>
+            </div>
+            <p id="matter-message" class="muted wide" role="status"></p>
+          </div>
+        </article>
+        <article class="panel integration-card">
+          <div><h2>Home Assistant</h2><p class="muted">Настройки WallVision остаются здесь. HA будет подключаться как контроллер Matter; существующая интеграция HA пока сохраняется для совместимости.</p></div>
+          <span class="status-pill">API доступен</span>
+        </article>
+      </section>
+      <footer><span>WallVision Manager</span><button id="logout" class="link-button">Заблокировать добавление камер</button></footer>
+    </section>
+    <div id="toast" class="toast" role="status"></div>
+  </main>
+  <script src="/manager/assets/app.js" defer></script>
+</body>
+</html>

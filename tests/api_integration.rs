@@ -1,5 +1,4 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! End-to-end integration tests for the embedded HTTP REST API.
@@ -91,6 +90,8 @@ defaults:
 #[derive(Debug)]
 struct Reply {
     status: u16,
+    headers: std::collections::HashMap<String, String>,
+    raw_body: Vec<u8>,
     body: String,
 }
 
@@ -104,7 +105,7 @@ impl Reply {
     }
 }
 
-const API_TOKEN: &str = "viewpie-test-api-token";
+const API_TOKEN: &str = "wallvision-test-api-token";
 
 fn request(method: &str, path: &str, body: Option<&str>) -> Reply {
     request_with_token(method, path, body, Some(API_TOKEN))
@@ -115,6 +116,16 @@ fn request_without_token(method: &str, path: &str, body: Option<&str>) -> Reply 
 }
 
 fn request_with_token(method: &str, path: &str, body: Option<&str>, token: Option<&str>) -> Reply {
+    request_with_origin(method, path, body, token, None)
+}
+
+fn request_with_origin(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    origin: Option<&str>,
+) -> Reply {
     let addr = server_addr();
     let mut stream = TcpStream::connect(&addr).expect("connect to headless server");
     stream
@@ -123,13 +134,16 @@ fn request_with_token(method: &str, path: &str, body: Option<&str>, token: Optio
     let authorization = token
         .map(|value| format!("Authorization: Bearer {value}\r\n"))
         .unwrap_or_default();
+    let origin = origin
+        .map(|value| format!("Origin: {value}\r\n"))
+        .unwrap_or_default();
     let req = match body {
         Some(b) => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n{authorization}Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}Content-Type: application/json\r\n{authorization}Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
             b.len()
         ),
         None => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{authorization}Connection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{authorization}Connection: close\r\n\r\n"
         ),
     };
     stream.write_all(req.as_bytes()).expect("write request");
@@ -144,17 +158,24 @@ fn request_with_token(method: &str, path: &str, body: Option<&str>, token: Optio
         .unwrap_or("0")
         .parse()
         .unwrap();
+    let mut headers = std::collections::HashMap::new();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap() == 0 || line.trim().is_empty() {
             break;
         }
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
     }
-    let mut body_buf = Vec::new();
-    let _ = reader.read_to_end(&mut body_buf);
+    let mut raw_body = Vec::new();
+    let _ = reader.read_to_end(&mut raw_body);
+    let body = String::from_utf8_lossy(&raw_body).into_owned();
     Reply {
         status,
-        body: String::from_utf8_lossy(&body_buf).into_owned(),
+        headers,
+        raw_body,
+        body,
     }
 }
 
@@ -220,15 +241,15 @@ fn start_server() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         let dir = std::env::temp_dir();
-        let cfg_path: PathBuf = dir.join(format!("viewpie-it-{}.yaml", std::process::id()));
+        let cfg_path: PathBuf = dir.join(format!("wallvision-it-{}.yaml", std::process::id()));
         std::fs::write(&cfg_path, config_yaml()).unwrap();
 
         let log_path = cfg_path.with_extension("log");
         let log = std::fs::File::create(&log_path).unwrap();
         let child = Command::new(bin_path())
             .arg(&cfg_path)
-            .env("VIEWPIE_API_BIND", server_addr())
-            .env("VIEWPIE_RESTART_TOKEN", API_TOKEN)
+            .env("WALLVISION_API_BIND", server_addr())
+            .env("WALLVISION_RESTART_TOKEN", API_TOKEN)
             .env("RUST_LOG", "warn")
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log))
@@ -262,18 +283,37 @@ fn start_server() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t00_api_requires_bearer_token_for_status_and_camera_routes() {
+fn t00_manager_reads_are_public_but_camera_mutations_require_authorization() {
     start_server();
+    // Normal wall/Manager viewing must work after reboot without a master password.
     assert_eq!(
         request_without_token("GET", "/api/status", None).status,
+        200
+    );
+    assert_eq!(
+        request_without_token("GET", "/api/cameras", None).status,
+        200
+    );
+    assert_ne!(
+        request_without_token("GET", "/api/cameras/yard/snapshot", None).status,
         401
     );
+    // A wrong Bearer token does not change the public read-only access model.
     assert_eq!(
         request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
-        401
+        200
     );
+    // Same-origin browser requests do not bypass the master-session gate for camera writes.
+    let same_origin = format!("http://{}", server_addr());
     assert_eq!(
-        request_without_token("GET", "/api/cameras/yard/snapshot", None).status,
+        request_with_origin(
+            "POST",
+            "/api/cameras",
+            Some(r#"{"name":"unauthorized","url":"rtsp://127.0.0.1:1/test"}"#),
+            None,
+            Some(&same_origin),
+        )
+        .status,
         401
     );
     assert_eq!(request("GET", "/api/status", None).status, 200);
@@ -566,6 +606,149 @@ fn t09_reload() {
     assert_eq!(r.status, 200, "reload failed: {}", r.body);
     let r = request("GET", "/api/status", None);
     assert_eq!(r.status, 200);
+}
+
+#[test]
+fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() {
+    use openssl::base64::encode_block;
+
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    start_server();
+
+    let passphrase = "correct horse battery staple";
+    let export_body = serde_json::json!({"passphrase": passphrase}).to_string();
+    let export = request("POST", "/api/backup/export", Some(&export_body));
+    assert_eq!(export.status, 200, "export failed: {}", export.body);
+    assert_eq!(
+        export.headers.get("cache-control").map(String::as_str),
+        Some("no-store, private")
+    );
+    assert_eq!(
+        export.headers.get("pragma").map(String::as_str),
+        Some("no-cache")
+    );
+    assert_eq!(
+        export.headers.get("content-type").map(String::as_str),
+        Some("application/octet-stream")
+    );
+    assert!(export
+        .headers
+        .get("content-disposition")
+        .is_some_and(|value| value.contains("wallvision-backup.wvb")));
+    assert!(!export.raw_body.is_empty());
+
+    // A request without an API token or browser Origin is rejected.
+    let unauthenticated = request_without_token("POST", "/api/backup/export", Some(&export_body));
+    assert_eq!(unauthenticated.status, 401);
+
+    // The Web Manager can export with its same-origin browser context and backup
+    // passphrase; this does not require the camera-configuration master session.
+    let same_origin = format!("http://{}", server_addr());
+    let browser_export = request_with_origin(
+        "POST",
+        "/api/backup/export",
+        Some(&export_body),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        browser_export.status, 200,
+        "same-origin browser export failed: {}",
+        browser_export.body
+    );
+    assert_eq!(
+        browser_export
+            .headers
+            .get("cache-control")
+            .map(String::as_str),
+        Some("no-store, private")
+    );
+
+    // A cross-origin browser cannot use the same maintenance endpoint.
+    let cross_origin = request_with_origin(
+        "POST",
+        "/api/backup/export",
+        Some(&export_body),
+        None,
+        Some("https://attacker.example"),
+    );
+    assert_eq!(cross_origin.status, 403);
+
+    // A failed restore must not replace the current config.
+    let create = request(
+        "POST",
+        "/api/cameras",
+        Some(r#"{"name":"backup_temp","url":"rtsp://127.0.0.1:1/temp"}"#),
+    );
+    assert_eq!(
+        create.status, 201,
+        "temporary camera create failed: {}",
+        create.body
+    );
+
+    let encoded = encode_block(&export.raw_body);
+    let wrong_passphrase = serde_json::json!({
+        "passphrase": "this is the wrong passphrase",
+        "backup_base64": encoded
+    })
+    .to_string();
+    let rejected = request("POST", "/api/backup/restore", Some(&wrong_passphrase));
+    assert_ne!(
+        rejected.status, 200,
+        "restore unexpectedly accepted a wrong passphrase"
+    );
+
+    let mut damaged = export.raw_body.clone();
+    let last = damaged.len() - 1;
+    damaged[last] ^= 0x80;
+    let damaged_body = serde_json::json!({
+        "passphrase": passphrase,
+        "backup_base64": encode_block(&damaged)
+    })
+    .to_string();
+    let rejected = request("POST", "/api/backup/restore", Some(&damaged_body));
+    assert_ne!(
+        rejected.status, 200,
+        "restore unexpectedly accepted a damaged archive"
+    );
+
+    let config_path =
+        std::env::temp_dir().join(format!("wallvision-it-{}.yaml", std::process::id()));
+    let persisted =
+        std::fs::read_to_string(&config_path).expect("read current config after failed restore");
+    let persisted: serde_yaml::Value = serde_yaml::from_str(&persisted).unwrap();
+    assert!(persisted["feeds"].get("backup_temp").is_some());
+
+    // Restore the original snapshot and inspect the persisted config, which is
+    // deliberately re-encrypted with this device's own credential-vault key.
+    let restore_body = serde_json::json!({
+        "passphrase": passphrase,
+        "backup_base64": encode_block(&export.raw_body)
+    })
+    .to_string();
+    let restored = request_with_origin(
+        "POST",
+        "/api/backup/restore",
+        Some(&restore_body),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(restored.status, 200, "restore failed: {}", restored.body);
+    assert_eq!(restored.json()["ok"], true);
+    assert_eq!(restored.json()["restart_required"], true);
+    assert_eq!(
+        restored.headers.get("cache-control").map(String::as_str),
+        Some("no-store, private")
+    );
+    assert_eq!(
+        restored.headers.get("pragma").map(String::as_str),
+        Some("no-cache")
+    );
+
+    let persisted = std::fs::read_to_string(&config_path).expect("read restored config");
+    let persisted: serde_yaml::Value = serde_yaml::from_str(&persisted).unwrap();
+    assert!(persisted["feeds"].get("backup_temp").is_none());
+    assert!(persisted["feeds"].get("yard").is_some());
 }
 
 #[test]

@@ -1,62 +1,75 @@
-# Protected Viewpie HTTP API and Raspberry Pi restart
+# WallVision API authentication and system operations
 
-The Debian package creates a cryptographically random 256-bit service token on
-first installation and stores it in the root-only `/etc/viewpie/restart.env`
-file. The token is printed once by the package installer so it can be entered
-in Home Assistant. Package upgrades preserve the existing token. Older
-installations that used `/etc/viewpie/viewpie.env` are migrated without
-printing the secret.
+The Debian package creates a random restart credential on first installation
+and stores it in `/etc/wallvision/restart.env`, owned by root with mode
+`0600`. The variable name is `WALLVISION_RESTART_TOKEN`. The token is not
+printed again during upgrades.
 
-**The same Bearer token protects every Viewpie HTTP API route**, not only
-restart and update installation. This includes status, camera metadata,
-camera snapshots, panels, settings, display controls and update discovery.
-Requests without the token or with an incorrect token receive HTTP 401 (or HTTP 503 if the service token itself is not configured). CORS
-is not an authentication mechanism. The API currently uses plain HTTP, so Bearer tokens are not encrypted in transit. Restrict port 8080 to a trusted LAN and do not expose it directly to the internet; use a TLS reverse proxy when clients cross an untrusted network.
+The WallVision daemon runs as the unprivileged `wallvision` system account.
+It receives only the supplementary `video` and `render` groups and the
+specific systemd capability required for reboot. It does not run as root and
+has no general sudo or polkit grant.
 
-The Debian service runs as the unprivileged `viewpie` account and receives only
-`CAP_SYS_BOOT` through systemd. No sudoers entry or general-purpose privilege
-escalation is used for reboot.
+The API deliberately separates public local operation from protected
+configuration:
 
-## Home Assistant
+- The static Manager shell, authentication status/login/logout, read-only
+  inventory/status, bounded redacted application logs, discovery, and live
+  playback/display controls are available without a master-password session.
+  Camera RTSP credentials are masked in camera API responses. Treat these
+  endpoints and their metadata as visible to clients on the trusted LAN.
+- All state-changing API routes require either a valid Web Manager session
+  or the installation Bearer token by default. Only an explicit allowlist of
+  local operational actions (playback/display controls, camera tests, Wi-Fi
+  scans, bounded device discovery, and panel activation) is exempt. Encrypted
+  backup export/restore use their independent passphrase and same-origin
+  protection. Configuration and system changes—including camera and panel
+  CRUD/reordering, display settings, Matter administration, NetworkManager
+  profiles, Camera Bridge and forwarding changes, reload/restart, and update
+  installation—require the operator session or installation token. New
+  mutation routes are protected unless deliberately added to the operational
+  allowlist.
+- Initial master-password setup is one-time and requires the installation
+  Bearer token. Login and logout are public authentication endpoints; state
+  changing browser requests with an Origin header must match both the request
+  Host and the configured public scheme.
+- The browser uses a 12-hour HttpOnly, SameSite=Strict session cookie, with
+  the Secure attribute when the public scheme is HTTPS. It retries a protected
+  action once after prompting for the master password when the session has
+  expired. Home Assistant and local command-line clients can use the
+  installation token for protected operations.
 
-During initial integration setup, paste the service token printed by the
-package installer into **Viewpie service token** (or the API token field).
-For an existing integration, open Settings → Devices & services → Viewpie →
-Configure and enter the same token. The integration sends it as a Bearer
-header for all API requests. If the token is changed in integration options,
-the existing API client updates it without restarting Home Assistant.
+Keep port 8080 on a trusted LAN or behind a correctly configured TLS reverse
+proxy; the default HTTP listener is not encrypted. When TLS terminates at a
+reverse proxy, set `WALLVISION_PUBLIC_SCHEME=https` in
+`/etc/wallvision/restart.env` and preserve the original Host header. Direct
+HTTP installations use the default `http` scheme. The daemon rejects an
+invalid scheme value rather than weakening the Origin check.
 
-For direct REST clients, use `Authorization: Bearer <token>`. Keep the token
-in a secrets store, never in a URL, dashboard source, or diagnostic log.
+An administrator can read the initial token locally:
 
-## Verified updates from Home Assistant
+```sh
+sudo sed -n 's/^WALLVISION_RESTART_TOKEN=//p' /etc/wallvision/restart.env
+```
 
-The system management card can check the latest GitHub release for the
-Raspberry Pi architecture. Installation is enabled only when a newer matching
-package and a SHA-256 digest are available. The user must start installation
-manually and confirm it in the card.
+## Privileged operations
 
-The package installer is a separate root-owned, systemd socket-activated
-helper. The Viewpie API can request only the fixed `INSTALL` operation; it
-cannot pass an arbitrary URL, file path, shell command, or package name. The
-helper fetches the latest release directly from the fixed GitHub repository,
-checks the architecture, verifies the GitHub-published SHA-256 digest,
-validates the Debian package identity, and installs the local package through
-APT so dependencies are resolved as part of the transaction.
+The updater uses a root-owned, socket-activated helper with a fixed
+`INSTALL` operation. Network changes use a separate root-owned broker at
+`/run/wallvision-network.sock`. That broker accepts connections only from
+the `wallvision` UID, verified with Linux `SO_PEERCRED`; socket group
+permissions are an additional boundary, not the authorization check.
 
-The helper runs package operations noninteractively and enforces a real
-process/output deadline. It refreshes package metadata, installs runtime
-prerequisites only when absent, and pins the exact installed FFmpeg package version in the APT transaction:
-Viewpie itself can be upgraded, but FFmpeg cannot be silently replaced as a
-side effect of that update.
-The FFmpeg package version is recorded in the update journal. If the new
-Viewpie package requires a newer FFmpeg version, the pinned APT transaction
-fails rather than changing FFmpeg without an explicit decision. APT still
-resolves and installs other missing package dependencies.
+The network broker accepts bounded JSON requests with a strict operation
+allowlist. It does not execute shell commands, accept arbitrary command
+arguments or expose NetworkManager secrets in argv or logs. Candidate
+connection profiles are protected by a timed rollback transaction; the
+browser must reconnect and explicitly confirm before the candidate is kept.
 
-After a successful package installation, the helper requests a full Raspberry
-Pi reboot. This is intentional: it ensures the running renderer and loaded
-libraries are fully replaced. The update journal reports success before the
-reboot is requested.
+The updater verifies the release asset SHA-256 and Debian package metadata.
+It pins the installed FFmpeg version during a WallVision update, so an update
+cannot silently replace the distro decoder stack. No automatic release or
+package build is performed by this document.
 
-Never publish the token or include it in diagnostic output.
+The package targets a clean WallVision installation. It does not migrate
+previous product identities, accounts, service aliases or configuration paths.

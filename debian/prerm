@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|deconfigure)
+        # Stop new broker requests before removing only WallVision-owned NAT rules.
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl stop wallvision-network.socket wallvision-network.service wallvision-network-restore.service 2>/dev/null || true
+        fi
+        if [ -x /usr/lib/wallvision/network-helper.py ]; then
+            /usr/bin/python3 /usr/lib/wallvision/network-helper.py --remove-network-state
+        fi
+        ;;
+esac
+
+#DEBHELPER#

@@ -1,111 +1,79 @@
 #!/bin/sh
 set -e
 
-VP_USER=viewpie
+WV_USER=wallvision
 
 case "$1" in
 configure)
-    # A system user rather than a login account: the wall needs the video and
-    # render groups for DRM and V4L2, and nothing else.
-    if ! getent passwd "$VP_USER" >/dev/null; then
+    if ! getent passwd "$WV_USER" >/dev/null; then
         adduser --system --group --no-create-home \
                 --home /nonexistent --shell /usr/sbin/nologin \
-                --gecos "Viewpie camera wall" "$VP_USER"
+                --gecos "WallVision camera wall" "$WV_USER"
     fi
-    # The service unit uses viewpie as its primary group too. Repair an
-    # account created by an older/manual install that lacks that group.
-    if ! getent group "$VP_USER" >/dev/null; then
-        addgroup --system "$VP_USER"
+    if ! getent group "$WV_USER" >/dev/null; then
+        addgroup --system "$WV_USER"
     fi
-    usermod --gid "$VP_USER" "$VP_USER"
+    usermod --gid "$WV_USER" "$WV_USER"
     for grp in video render; do
         if getent group "$grp" >/dev/null; then
-            adduser "$VP_USER" "$grp" >/dev/null 2>&1 || true
+            adduser "$WV_USER" "$grp" >/dev/null 2>&1 || true
         fi
     done
 
-    # Move persistent data to WallVision paths without copying or overwriting it.
-    # The migration script preflights every path before changing any of them;
-    # legacy paths remain symlinks for old scripts and rollback compatibility.
-    python3 /usr/lib/wallvision/migrate-paths.py
+    install -d -m 0755 -o "$WV_USER" -g "$WV_USER" /etc/wallvision
+    install -d -m 0700 -o "$WV_USER" -g "$WV_USER" /var/lib/wallvision
+    # NetworkManager accepts persistent keyfiles only in its root-owned system-connections directory.
+    install -d -m 0700 -o root -g root /etc/NetworkManager/system-connections
 
-    # RTSP urls embed credentials, so the configuration is private and is not
-    # a conffile: an upgrade must never prompt about it or overwrite it.
-    # Private is the file, not the directory, which anyone may list so that
-    # a shell can complete the file's name for them. Set again on every
-    # upgrade, which is what opens up the 0750 earlier versions made it.
-    install -d -m 0755 -o "$VP_USER" -g "$VP_USER" /etc/wallvision
-
-    # Keep the reboot credential across upgrades. Older experimental installs
-    # Never create a secret in a build/container image; this is only for a real
-    # systemd-managed Raspberry Pi installation.
-    if [ -d /run/systemd/system ] && [ ! -e /.dockerenv ] &&
-       [ ! -e /run/.containerenv ] && [ ! -e /run/systemd/container ]; then
-    # used viewpie.env; migrate that value without ever printing it.
-    VP_RESTART_ENV=/etc/wallvision/restart.env
-    VP_OLD_RESTART_ENV=/etc/wallvision/viewpie.env
-    if [ -L "$VP_RESTART_ENV" ]; then
-        echo "wallvision: refusing symlink restart environment at $VP_RESTART_ENV" >&2
-        exit 1
-    fi
-    if [ ! -s "$VP_RESTART_ENV" ]; then
-        if [ -f "$VP_OLD_RESTART_ENV" ] &&
-           grep -q '^VIEWPIE_RESTART_TOKEN=.' "$VP_OLD_RESTART_ENV"; then
-            sed -n '/^VIEWPIE_RESTART_TOKEN=./p' "$VP_OLD_RESTART_ENV" |
-                install -m 0600 -o root -g root /dev/stdin "$VP_RESTART_ENV"
-        else
-            VP_RESTART_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
-            if [ "${#VP_RESTART_TOKEN}" -ne 64 ]; then
+    if [ -d /run/systemd/system ]; then
+        WV_RESTART_ENV=/etc/wallvision/restart.env
+        if [ -L "$WV_RESTART_ENV" ]; then
+            echo "wallvision: refusing symlink restart environment at $WV_RESTART_ENV" >&2
+            exit 1
+        fi
+        if [ ! -s "$WV_RESTART_ENV" ]; then
+            WV_RESTART_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+            if [ "${#WV_RESTART_TOKEN}" -ne 64 ]; then
                 echo "wallvision: could not generate restart token" >&2
                 exit 1
             fi
-            printf 'VIEWPIE_RESTART_TOKEN=%s\n' "$VP_RESTART_TOKEN" |
-                install -m 0600 -o root -g root /dev/stdin "$VP_RESTART_ENV"
+            printf 'WALLVISION_RESTART_TOKEN=%s\n' "$WV_RESTART_TOKEN" |
+                install -m 0600 -o root -g root /dev/stdin "$WV_RESTART_ENV"
             echo "WallVision restart token (enter once in the Home Assistant integration):"
-            echo "$VP_RESTART_TOKEN"
-            unset VP_RESTART_TOKEN
+            echo "$WV_RESTART_TOKEN"
+            unset WV_RESTART_TOKEN
         fi
+        chown root:root "$WV_RESTART_ENV"
+        chmod 0600 "$WV_RESTART_ENV"
     fi
-    chown root:root "$VP_RESTART_ENV"
-    chmod 0600 "$VP_RESTART_ENV"
-    fi
-    VP_CONFIG=/etc/wallvision/viewpie.yaml
-    # Never follow a config symlink when repairing ownership: doing so
-    # could change permissions on a file outside /etc/wallvision.
-    if [ -L "$VP_CONFIG" ]; then
-        echo "wallvision: refusing symlink configuration at $VP_CONFIG" >&2
+
+    WV_CONFIG=/etc/wallvision/wallvision.yaml
+    if [ -L "$WV_CONFIG" ]; then
+        echo "wallvision: refusing symlink configuration at $WV_CONFIG" >&2
         exit 1
     fi
-    if [ ! -e "$VP_CONFIG" ]; then
-        install -m 0600 -o "$VP_USER" -g "$VP_USER" \
-            /usr/share/wallvision/viewpie.yaml "$VP_CONFIG"
+    if [ ! -e "$WV_CONFIG" ]; then
+        install -m 0600 -o "$WV_USER" -g "$WV_USER" \
+            /usr/share/wallvision/wallvision.yaml "$WV_CONFIG"
     else
-        # API writes use an atomic rename by the viewpie service account.
-        # Repair older root-owned or overly-permissive configs only after a
-        # root-only backup, and never replace the user's YAML contents.
-        VP_CONFIG_META=$(stat -c '%U:%G:%a' "$VP_CONFIG")
-        if [ "$VP_CONFIG_META" != "$VP_USER:$VP_USER:600" ]; then
-            VP_BACKUP_DIR=/var/backups/wallvision
-            install -d -m 0700 -o root -g root "$VP_BACKUP_DIR"
-            VP_BACKUP="$VP_BACKUP_DIR/viewpie.yaml.$(date +%Y%m%d%H%M%S)"
-            VP_SUFFIX=0
-            while [ -e "$VP_BACKUP" ]; do
-                VP_SUFFIX=$((VP_SUFFIX + 1))
-                VP_BACKUP="$VP_BACKUP_DIR/viewpie.yaml.$(date +%Y%m%d%H%M%S).$VP_SUFFIX"
+        WV_CONFIG_META=$(stat -c '%U:%G:%a' "$WV_CONFIG")
+        if [ "$WV_CONFIG_META" != "$WV_USER:$WV_USER:600" ]; then
+            WV_BACKUP_DIR=/var/backups/wallvision
+            install -d -m 0700 -o root -g root "$WV_BACKUP_DIR"
+            WV_BACKUP="$WV_BACKUP_DIR/wallvision.yaml.$(date +%Y%m%d%H%M%S)"
+            WV_SUFFIX=0
+            while [ -e "$WV_BACKUP" ]; do
+                WV_SUFFIX=$((WV_SUFFIX + 1))
+                WV_BACKUP="$WV_BACKUP_DIR/wallvision.yaml.$(date +%Y%m%d%H%M%S).$WV_SUFFIX"
             done
-            cp -a -- "$VP_CONFIG" "$VP_BACKUP"
-            chown "$VP_USER:$VP_USER" "$VP_CONFIG"
-            chmod 0600 "$VP_CONFIG"
+            cp -a -- "$WV_CONFIG" "$WV_BACKUP"
+            chown "$WV_USER:$WV_USER" "$WV_CONFIG"
+            chmod 0600 "$WV_CONFIG"
         fi
     fi
 
-    # debhelper enables and starts the service below, as Debian expects of a
-    # package shipping a daemon. The shipped configuration is all comments,
-    # so it stops again immediately saying no wall is configured, which
-    # leaves describing one as the only step. Said on a first install only
-    # ("$2" is the version being upgraded from, and is empty otherwise).
     if [ -z "$2" ]; then
-        echo "Describe your wall in /etc/wallvision/viewpie.yaml, then:"
+        echo "Describe your wall in /etc/wallvision/wallvision.yaml, then:"
         echo "  systemctl restart wallvision"
     fi
     ;;

@@ -13,9 +13,16 @@ export CARGO_TARGET_DIR = $(CURDIR)/target
 # DEB_HOST_ARCH and DEB_BUILD_ARCH, to tell a cross build from a native one.
 include /usr/share/dpkg/architecture.mk
 
+# Matter is shipped in ARM64 packages. The legacy ARMHF package remains
+# Matter-free to preserve the smallest/most compatible Bookworm install path.
+WALLVISION_FEATURES := hw
+ifeq ($(DEB_HOST_ARCH),arm64)
+WALLVISION_FEATURES := hw,matter
+endif
+
 # Set when cross-compiling; empty for a native build, where cargo puts its
 # output straight in target/release.
-RUST_TARGET := $(if $(WALLVISION_RUST_TARGET),$(WALLVISION_RUST_TARGET),$(VIEWPIE_RUST_TARGET))
+RUST_TARGET := $(WALLVISION_RUST_TARGET)
 BIN := $(CURDIR)/target/$(if $(RUST_TARGET),$(RUST_TARGET)/,)release/wallvision
 NATIVE_BIN := $(CURDIR)/target/$(if $(RUST_TARGET),$(RUST_TARGET)/,)release/wallvision-native
 
@@ -29,29 +36,37 @@ override_dh_auto_build:
 ifeq ($(RUST_TARGET),)
 	@if [ "$(DEB_HOST_ARCH)" != "$(DEB_BUILD_ARCH)" ]; then \
 		echo "cross-building $(DEB_BUILD_ARCH) -> $(DEB_HOST_ARCH) with no" \
-		     "WALLVISION_RUST_TARGET (or legacy VIEWPIE_RUST_TARGET) set; use scripts/build-deb.sh" >&2; \
+		     "WALLVISION_RUST_TARGET set; use scripts/build-deb.sh" >&2; \
 		exit 2; \
 	fi
 endif
-	cargo build --release --locked --features hw $(if $(RUST_TARGET),--target $(RUST_TARGET),)
+	cargo build --release --locked --features $(WALLVISION_FEATURES) $(if $(RUST_TARGET),--target $(RUST_TARGET),)
 
 override_dh_auto_install:
 	install -D -m 0755 $(BIN) \
 		debian/wallvision/usr/bin/wallvision
-	ln -sf wallvision debian/wallvision/usr/bin/viewpie
 	install -D -m 0755 $(NATIVE_BIN) \
 		debian/wallvision/usr/bin/wallvision-native
-	ln -sf wallvision-native debian/wallvision/usr/bin/viewpie-native
 	install -D -m 0644 examples/wallvision.yaml \
-		debian/wallvision/usr/share/wallvision/viewpie.yaml
+		debian/wallvision/usr/share/wallvision/wallvision.yaml
 	install -D -m 0644 debian/wallvision-update-helper.py \
 		debian/wallvision/usr/lib/wallvision/update-helper.py
-	install -D -m 0755 debian/migrate-paths.py \
-		debian/wallvision/usr/lib/wallvision/migrate-paths.py
 	install -D -m 0644 debian/wallvision-update.service \
 		debian/wallvision/usr/lib/systemd/system/wallvision-update.service
 	install -D -m 0644 debian/wallvision-update.socket \
 		debian/wallvision/usr/lib/systemd/system/wallvision-update.socket
+	install -D -m 0755 debian/wallvision-network-helper.py \
+		debian/wallvision/usr/lib/wallvision/network-helper.py
+	install -D -m 0644 debian/wallvision-camera-bridge.py \
+		debian/wallvision/usr/lib/wallvision/wallvision-camera-bridge.py
+	install -D -m 0644 debian/wallvision-network.service \
+		debian/wallvision/usr/lib/systemd/system/wallvision-network.service
+	install -D -m 0644 debian/wallvision-network.socket \
+		debian/wallvision/usr/lib/systemd/system/wallvision-network.socket
+	install -D -m 0644 debian/wallvision-network-restore.service \
+		debian/wallvision/usr/lib/systemd/system/wallvision-network-restore.service
+	install -D -m 0755 debian/wallvision-network-dispatcher \
+		debian/wallvision/usr/lib/NetworkManager/dispatcher.d/90-wallvision-camera-bridge
 
 # The test suite needs no hardware, but it does need a display to do anything
 # useful, so it is run in CI rather than during a package build.

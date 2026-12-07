@@ -68,7 +68,6 @@ pub async fn check() -> Result<Json<Value>, ApiError> {
 
     let arch = package_architecture();
     let prefix = format!("wallvision_{latest}-");
-    let legacy_prefix = format!("viewpie_{latest}-");
     let suffix = format!("_{arch}.deb");
     let asset = release
         .get("assets")
@@ -76,8 +75,7 @@ pub async fn check() -> Result<Json<Value>, ApiError> {
         .and_then(|assets| {
             assets.iter().find(|asset| {
                 let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
-                (name.starts_with(&prefix) || name.starts_with(&legacy_prefix))
-                    && name.ends_with(&suffix)
+                name.starts_with(&prefix) && name.ends_with(&suffix)
             })
         });
     let digest_available = asset
@@ -172,7 +170,7 @@ pub async fn install(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({
         "ok": true,
         "status": "started",
-        "message": "Verified Viewpie update has been started"
+        "message": "Verified WallVision update has been started"
     })))
 }
 

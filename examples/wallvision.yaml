@@ -63,3 +63,9 @@
 #       - slot: e
 #         rotation_interval: 20
 #         feeds: [garage, street]
+
+# Optional Matter Bridge. Keep disabled until test credentials are deliberately enabled.
+matter:
+  enabled: false
+  development_credentials: false
+  # network_interface: wlan0  # empty/omitted selects the default-route interface

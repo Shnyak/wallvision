@@ -29,6 +29,11 @@ use std::time::{Duration, Instant};
 /// legitimate stretch without a picture.
 pub const PICTURE_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Whether the last decoded picture is old enough to abandon the RTSP session.
+fn picture_timeout_expired(last_picture: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last_picture) >= PICTURE_TIMEOUT
+}
+
 /// What a decoder thread reports back about itself.
 #[derive(Default)]
 pub struct FeedStats {
@@ -461,7 +466,7 @@ impl Decoder {
                 }
                 // Checked where the decoder says "try again", since that is
                 // what a stalled one keeps saying.
-                if self.last_picture.elapsed() >= PICTURE_TIMEOUT {
+                if picture_timeout_expired(self.last_picture, Instant::now()) {
                     self.stalled = true;
                     return None;
                 }
@@ -481,6 +486,14 @@ impl Decoder {
                             if r != AVERROR_EAGAIN {
                                 return None;
                             }
+                            // Non-blocking RTSP demuxers may keep returning
+                            // EAGAIN without reaching the outer decoder-stall
+                            // check. Bound that path too, and avoid a hot spin.
+                            if picture_timeout_expired(self.last_picture, Instant::now()) {
+                                self.stalled = true;
+                                return None;
+                            }
+                            std::thread::sleep(Duration::from_millis(1));
                             continue;
                         }
                         if (*self.pkt).stream_index == self.stream_index {
@@ -681,7 +694,7 @@ unsafe fn open_codec(
     let cma_free = cma_free.map_or_else(|| "unavailable".to_string(), |n| n.to_string());
     eprintln!(
         concat!(
-            "VIEWPIE_DECODER_OPEN camera={:?} requested_decoder={} hwaccel={} ",
+            "WALLVISION_DECODER_OPEN camera={:?} requested_decoder={} hwaccel={} ",
             "cma_total_kb={} cma_free_kb={} stage=before_avcodec_open2"
         ),
         camera, name, hwaccel, cma_total, cma_free
@@ -697,7 +710,7 @@ unsafe fn open_codec(
         let error = av_err(r);
         eprintln!(
             concat!(
-                "VIEWPIE_DECODER_OPEN camera={:?} requested_decoder={} actual_decoder=none ",
+                "WALLVISION_DECODER_OPEN camera={:?} requested_decoder={} actual_decoder=none ",
                 "hwaccel={} cma_total_kb={} cma_free_kb={} result=error ",
                 "av_error_code={} error={:?}"
             ),
@@ -715,7 +728,7 @@ unsafe fn open_codec(
     };
     eprintln!(
         concat!(
-            "VIEWPIE_DECODER_OPEN camera={:?} requested_decoder={} actual_decoder={} ",
+            "WALLVISION_DECODER_OPEN camera={:?} requested_decoder={} actual_decoder={} ",
             "hwaccel={} cma_total_kb={} cma_free_kb={} result=ok"
         ),
         camera, name, actual_decoder, hwaccel, cma_total, cma_free
@@ -848,6 +861,13 @@ unsafe fn stream_codecpar(fmt: *mut AVFormatContext, idx: c_int) -> *const AVCod
 #[cfg(test)]
 mod interrupt_tests {
     use super::*;
+
+    #[test]
+    fn picture_timeout_bounds_a_repeated_rtsp_eagain_read() {
+        let now = Instant::now();
+        assert!(!picture_timeout_expired(now - Duration::from_secs(14), now));
+        assert!(picture_timeout_expired(now - PICTURE_TIMEOUT, now));
+    }
 
     #[test]
     fn rtsp_io_is_interrupted_as_soon_as_a_source_is_no_longer_wanted() {

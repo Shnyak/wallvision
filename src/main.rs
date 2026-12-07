@@ -1,8 +1,7 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! viewpie entry point.
+//! WallVision entry point.
 //!
 //! Loads the YAML configuration, chooses a display backend (real KMS/DRM on
 //! Raspberry Pi, headless elsewhere), starts the embedded HTTP API on
@@ -12,26 +11,32 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use wallvision::config::Config;
 use wallvision::http_api;
 use wallvision::kms::{DisplayBackend, HeadlessBackend};
+#[cfg(feature = "matter")]
+use wallvision::matter_admin::MatterAdminRuntime;
+#[cfg(feature = "matter")]
+use wallvision::matter_runtime::{self, MatterRuntimeConfig, MatterRuntimeStatus};
 use wallvision::native_controller::NativeRendererController;
 use wallvision::wall::Resolution;
-use wallvision::{cec, DEFAULT_API_BIND, DEFAULT_CONFIG_PATH};
+use wallvision::{DEFAULT_API_BIND, DEFAULT_CONFIG_PATH};
 
 fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,wallvision=debug"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(wallvision::log_buffer::LogBufferMakeWriter::default())
+        .init();
 
     let config_path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_CONFIG_PATH.to_string());
     let bind: SocketAddr = std::env::var("WALLVISION_API_BIND")
-        .or_else(|_| std::env::var("VIEWPIE_API_BIND"))
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| DEFAULT_API_BIND.parse().unwrap());
@@ -70,12 +75,10 @@ fn main() -> anyhow::Result<()> {
     // backend replaces it with the detected connector mode.
     let resolution = Resolution {
         width: std::env::var("WALLVISION_WIDTH")
-            .or_else(|_| std::env::var("VIEWPIE_WIDTH"))
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1920),
         height: std::env::var("WALLVISION_HEIGHT")
-            .or_else(|_| std::env::var("VIEWPIE_HEIGHT"))
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1080),
@@ -125,16 +128,94 @@ fn main() -> anyhow::Result<()> {
         .await
         .context("starting HTTP API")?;
 
-        // CEC keeps working exactly like the original project when a TV
-        // is attached; harmless no-op otherwise.
-        let adapter: Arc<dyn cec::CecAdapter> = cec::default_adapter();
-        cec::spawn_cec_handler(state.clone(), adapter);
+        #[cfg(feature = "matter")]
+        let mut matter_admin_task = None;
+
+        #[cfg(feature = "matter")]
+        let matter_runtime = {
+            let settings = state.config.read().await.matter.clone();
+            if settings.enabled {
+                let runtime_config = MatterRuntimeConfig {
+                    network_interface: settings.network_interface.clone(),
+                    development_credentials: settings.development_credentials,
+                    ..MatterRuntimeConfig::default()
+                };
+                let admin_storage_dir = runtime_config.storage_dir.clone();
+                match matter_runtime::start(state.clone(), runtime_config).await {
+                    Ok(runtime) => {
+                        let control = runtime.control();
+                        *state.matter_control.write().await = Some(control.clone());
+                        *state.matter_admin_status.write().await = "starting".to_string();
+                        let admin_state = state.clone();
+                        matter_admin_task = Some(tokio::spawn(async move {
+                            match MatterAdminRuntime::start(&admin_storage_dir, control).await {
+                                Ok(admin) => {
+                                    *admin_state.matter_admin.write().await = Some(admin);
+                                    *admin_state.matter_admin_status.write().await = "ready".to_string();
+                                    info!("persistent local Matter administrator is ready");
+                                }
+                                Err(error) => {
+                                    *admin_state.matter_admin_status.write().await = format!("failed: {error}");
+                                    warn!(%error, "Matter Bridge is running, but its local administrator could not be initialised");
+                                }
+                            }
+                        }));
+                        let mut status_rx = runtime.status();
+                        let status_state = state.matter_status.clone();
+                        tokio::spawn(async move {
+                            loop {
+                                let status_text = match &*status_rx.borrow() {
+                                    MatterRuntimeStatus::Disabled => "disabled".to_string(),
+                                    MatterRuntimeStatus::Starting => "starting".to_string(),
+                                    MatterRuntimeStatus::Running => "running".to_string(),
+                                    MatterRuntimeStatus::RestartRequired => {
+                                        "restart_required".to_string()
+                                    }
+                                    MatterRuntimeStatus::Failed(message) => {
+                                        format!("failed: {message}")
+                                    }
+                                    MatterRuntimeStatus::Stopped => "stopped".to_string(),
+                                };
+                                *status_state.write().await = status_text;
+                                if status_rx.changed().await.is_err() {
+                                    break;
+                                }
+                            }
+                        });
+                        Some(runtime)
+                    }
+                    Err(error) => {
+                        *state.matter_admin_status.write().await = "unavailable".to_string();
+                        *state.matter_status.write().await = format!("failed: {error}");
+                        error!(%error, "Matter Bridge could not start; HTTP API remains available");
+                        None
+                    }
+                }
+            } else {
+                *state.matter_status.write().await = "disabled".to_string();
+                *state.matter_admin_status.write().await = "disabled".to_string();
+                None
+            }
+        };
+
+        #[cfg(not(feature = "matter"))]
+        {
+            if state.config.read().await.matter.enabled {
+                *state.matter_admin_status.write().await = "unavailable".to_string();
+                *state.matter_status.write().await = "unavailable".to_string();
+                warn!("Matter is enabled in configuration, but this build has no Matter feature");
+            }
+        }
 
         info!("WallVision running — press Ctrl-C to stop");
         tokio::signal::ctrl_c()
             .await
             .context("waiting for ctrl-c")?;
-        info!("shutting down: stopping renderer and pausing decoders cleanly");
+        info!("shutting down: stopping Matter Bridge, renderer and decoders cleanly");
+        #[cfg(feature = "matter")]
+        if let Some(task) = matter_admin_task { task.abort(); }
+        #[cfg(feature = "matter")]
+        if let Some(runtime) = matter_runtime { runtime.shutdown().await; }
         if let Some(renderer) = &native_renderer {
             renderer.stop().await;
         }

@@ -1,5 +1,4 @@
 // This file contains modifications generated with assistance from Qwen AI
-// Original project: https://github.com/snoack/viewpie
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Serde request/response models for the REST API.
@@ -42,12 +41,95 @@ pub struct CameraDto {
     pub running: bool,
 }
 
+/// Query parameters that commonly carry credentials or bearer secrets.
+fn sensitive_rtsp_query_key(key: &str) -> bool {
+    matches!(
+        key.trim().to_ascii_lowercase().as_str(),
+        "user"
+            | "username"
+            | "password"
+            | "passwd"
+            | "pwd"
+            | "pass"
+            | "token"
+            | "access_token"
+            | "auth"
+            | "authorization"
+            | "api_key"
+            | "apikey"
+            | "secret"
+            | "credential"
+            | "credentials"
+    )
+}
+
+/// Replace RTSP user-info and credential-like query values with a non-secret
+/// marker before returning a URL over the HTTP API. The marker is deliberately
+/// not a valid credential and is restored server-side on an unchanged edit.
+fn mask_rtsp_credentials(url: &str) -> String {
+    const MASK: &str = "••••••";
+    let (without_fragment, fragment) = url
+        .split_once('#')
+        .map_or((url, None), |(base, fragment)| (base, Some(fragment)));
+    let (base, query) = without_fragment
+        .split_once('?')
+        .map_or((without_fragment, None), |(base, query)| {
+            (base, Some(query))
+        });
+
+    let masked_base = if let Some((scheme, rest)) = base.split_once("://") {
+        let authority_end = rest.find('/').unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        if let Some((_, host)) = authority.rsplit_once('@') {
+            format!("{scheme}://{MASK}@{}{}", host, &rest[authority_end..])
+        } else {
+            base.to_string()
+        }
+    } else {
+        base.to_string()
+    };
+
+    let masked_query = query.map(|query| {
+        query
+            .split('&')
+            .map(|pair| {
+                let Some((key, _value)) = pair.split_once('=') else {
+                    return pair.to_string();
+                };
+                if sensitive_rtsp_query_key(key) {
+                    format!("{key}={MASK}")
+                } else {
+                    pair.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("&")
+    });
+
+    let mut result = masked_base;
+    if let Some(query) = masked_query {
+        result.push('?');
+        result.push_str(&query);
+    }
+    if let Some(fragment) = fragment {
+        result.push('#');
+        result.push_str(fragment);
+    }
+    result
+}
+
 impl CameraDto {
     pub fn from_state(s: &FeedState) -> Self {
         Self {
             name: s.name.clone(),
-            url: s.config.url.clone(),
-            fullscreen_url: s.config.fullscreen_url.clone(),
+            // Never serialize RTSP credentials to the browser. The masked marker is
+            // understood by update_camera so an unchanged password is preserved.
+            url: mask_rtsp_credentials(&s.config.url),
+            fullscreen_url: s
+                .config
+                .fullscreen_url
+                .as_deref()
+                .map(mask_rtsp_credentials),
             decoder: s.config.decoder,
             ref_count: s.ref_count,
             running: s.running,
@@ -179,6 +261,12 @@ pub struct StatusResponse {
     pub cpu_temp_c: Option<f64>,
     pub cpu_load_percent: Option<f64>,
     pub load_average_1m: Option<f64>,
+    /// Physical memory totals from Linux /proc/meminfo.
+    pub memory_total_bytes: Option<u64>,
+    pub memory_available_bytes: Option<u64>,
+    /// Capacity and unprivileged free space on the root filesystem.
+    pub root_storage_total_bytes: Option<u64>,
+    pub root_storage_available_bytes: Option<u64>,
     pub restart_available: bool,
     pub active_streams: usize,
     pub panels_count: usize,
@@ -244,6 +332,24 @@ mod tests {
     }
 
     #[test]
+    fn rtsp_credentials_are_masked_in_api_urls() {
+        assert_eq!(
+            mask_rtsp_credentials("rtsp://operator:secret@10.0.0.5:554/stream"),
+            "rtsp://••••••@10.0.0.5:554/stream"
+        );
+        assert_eq!(
+            mask_rtsp_credentials("rtsp://10.0.0.5/stream"),
+            "rtsp://10.0.0.5/stream"
+        );
+        assert_eq!(
+            mask_rtsp_credentials(
+                "rtsp://10.0.0.5/stream?username=viewer&password=secret&channel=1&token=abc#main"
+            ),
+            "rtsp://10.0.0.5/stream?username=••••••&password=••••••&channel=1&token=••••••#main"
+        );
+    }
+
+    #[test]
     fn camera_dto_roundtrip() {
         let dto = CameraDto {
             name: "yard".into(),
@@ -290,7 +396,7 @@ mod tests {
     fn status_response_includes_build_package_version() {
         let status = StatusResponse {
             software_version: env!("CARGO_PKG_VERSION"),
-            software_build_date: env!("VIEWPIE_BUILD_DATE").to_string(),
+            software_build_date: env!("WALLVISION_BUILD_DATE").to_string(),
             paused: false,
             pause_off_screen: true,
             screen_off: false,
@@ -305,6 +411,10 @@ mod tests {
             cpu_temp_c: None,
             cpu_load_percent: None,
             load_average_1m: None,
+            memory_total_bytes: None,
+            memory_available_bytes: None,
+            root_storage_total_bytes: None,
+            root_storage_available_bytes: None,
             restart_available: false,
             active_streams: 0,
             panels_count: 1,

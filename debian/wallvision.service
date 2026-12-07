@@ -11,11 +11,11 @@ StartLimitIntervalSec=0
 # DRM master belongs to whoever opens the card first, so nothing else may hold
 # it: this conflicts with any other wall on the same display.
 Type=simple
-User=viewpie
-Group=viewpie
+User=wallvision
+Group=wallvision
 SupplementaryGroups=video render
 # The config path is the positional CLI argument; there is no --config flag.
-ExecStart=/usr/bin/wallvision /etc/wallvision/viewpie.yaml
+ExecStart=/usr/bin/wallvision /etc/wallvision/wallvision.yaml
 # on-failure, not always: exit 2 is a configuration the wall cannot start
 # from, such as a missing file, YAML that does not parse, or a layout that
 # does not add up. Restarting cannot fix any of those, and retrying every
@@ -40,7 +40,7 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_SYS_BOOT
 AmbientCapabilities=CAP_SYS_BOOT
 EnvironmentFile=-/etc/wallvision/restart.env
-ReadWritePaths=/etc/wallvision
+ReadWritePaths=/etc/wallvision /var/lib/wallvision
 DeviceAllow=char-drm rw
 DeviceAllow=char-video4linux rw
 # The media node beside the decoder, which is its own device class rather than
@@ -56,4 +56,3 @@ DeviceAllow=char-cec rw
 
 [Install]
 WantedBy=multi-user.target
-Alias=viewpie.service

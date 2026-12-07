@@ -113,7 +113,14 @@ pub async fn create_panel(
         g.insert(id.clone(), c);
     }
     drop(g);
-    let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
+    if old_config.panels.is_empty() {
+        // The first panel turns an idle first-run installation into a live wall.
+        // Publish the active id before the command pump starts the renderer.
+        *state.active_panel.write().await = id.clone();
+        let _ = state.command_tx.send(WallCommand::SwitchPanel(id.clone())).await;
+    } else {
+        let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
+    }
     info!(panel = id, "panel created");
     Ok((StatusCode::CREATED, Json(OkResponse::ok())))
 }

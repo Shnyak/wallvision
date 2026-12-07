@@ -111,9 +111,7 @@ fn status_snapshot() -> MonitorDisplayStatus {
     }
 }
 
-pub async fn get_display(
-    State(_state): State<AppState>,
-) -> Json<MonitorDisplayStatus> {
+pub async fn get_display(State(_state): State<AppState>) -> Json<MonitorDisplayStatus> {
     Json(status_snapshot())
 }
 
@@ -129,16 +127,15 @@ pub async fn set_display(
 
     if let Some(value) = patch.brightness_percent {
         if value > 100 {
-            return Err(ApiError::bad_request("brightness_percent должен быть от 0 до 100."));
+            return Err(ApiError::bad_request(
+                "brightness_percent должен быть от 0 до 100.",
+            ));
         }
-        let path = first_backlight().ok_or_else(|| {
-            ApiError::Unavailable("Backlight этого дисплея не обнаружен.".into())
-        })?;
+        let path = first_backlight()
+            .ok_or_else(|| ApiError::Unavailable("Backlight этого дисплея не обнаружен.".into()))?;
         let maximum = read_number(&path.join("max_brightness"))
             .filter(|maximum| *maximum > 0)
-            .ok_or_else(|| {
-                ApiError::Unavailable("Не удалось определить max_brightness.".into())
-            })?;
+            .ok_or_else(|| ApiError::Unavailable("Не удалось определить max_brightness.".into()))?;
         let raw = (maximum.saturating_mul(value as u64) + 50) / 100;
         fs::write(path.join("brightness"), raw.to_string()).map_err(|error| {
             ApiError::Unavailable(format!("Не удалось изменить яркость: {error}"))
@@ -152,7 +149,7 @@ pub async fn set_display(
             .unwrap_or_else(framebuffer_blank_path);
         if !target.exists() {
             return Err(ApiError::Unavailable(
-                "У этого дисплея нет доступного механизма физического выключения.".into()
+                "У этого дисплея нет доступного механизма физического выключения.".into(),
             ));
         }
         let value = if target.file_name().is_some_and(|name| name == "bl_power") {

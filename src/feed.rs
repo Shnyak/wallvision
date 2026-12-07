@@ -161,6 +161,25 @@ impl FeedPool {
         Ok(())
     }
 
+    /// Stop every decoder and remove all registered feeds during a factory reset.
+    pub async fn clear_all(&self) {
+        let grid = {
+            let mut decoders = self.grid_decoders.lock().await;
+            std::mem::take(&mut *decoders)
+        };
+        for (_, decoder) in grid {
+            decoder.stop().await;
+        }
+        let fullscreen = {
+            let mut decoders = self.fullscreen_decoders.lock().await;
+            std::mem::take(&mut *decoders)
+        };
+        for (_, decoder) in fullscreen {
+            decoder.stop().await;
+        }
+        self.feeds.write().await.clear();
+    }
+
     /// Update URLs of an existing feed. If its decoder is running, it is
     /// restarted against the new URL.
     pub async fn update_feed(&self, name: &str, config: FeedConfig) -> Result<(), PoolError> {

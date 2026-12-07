@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 # Declared per job rather than here: only the jobs that publish need more than
 # to read the repository.

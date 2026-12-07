@@ -15,6 +15,7 @@ User=wallvision
 Group=wallvision
 SupplementaryGroups=video render
 # The config path is the positional CLI argument; there is no --config flag.
+ExecStartPre=-/usr/bin/python3 /usr/lib/wallvision/monitor/boot_screen.py
 ExecStart=/usr/bin/wallvision /etc/wallvision/wallvision.yaml
 # on-failure, not always: exit 2 is a configuration the wall cannot start
 # from, such as a missing file, YAML that does not parse, or a layout that
@@ -40,7 +41,7 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_SYS_BOOT
 AmbientCapabilities=CAP_SYS_BOOT
 EnvironmentFile=-/etc/wallvision/restart.env
-ReadWritePaths=/etc/wallvision /var/lib/wallvision
+ReadWritePaths=/etc/wallvision /var/lib/wallvision /sys/class/backlight /sys/class/graphics
 DeviceAllow=char-drm rw
 DeviceAllow=char-video4linux rw
 # The media node beside the decoder, which is its own device class rather than

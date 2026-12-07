@@ -6,12 +6,14 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::http_api::{
-    auth,
-    errors::ApiError,
-    state::{AppState, WallState, WallCommand},
+use crate::{
+    config::Config,
+    http_api::{
+        auth,
+        errors::ApiError,
+        state::{AppState, WallCommand, WallState},
+    },
 };
-use crate::config::Config;
 
 const RESET_CONFIRMATION: &str = "СБРОСИТЬ WALLVISION";
 

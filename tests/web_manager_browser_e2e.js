@@ -557,6 +557,13 @@ async function main() {
     assert(archive.subarray(0, 8).equals(Buffer.from("WVBACK1\0")));
     assert.equal(await page.locator("#backup-export-passphrase").inputValue(), "");
 
+    // A camera referenced by a panel must remain protected. Remove the test panel
+    // first, then verify that the authenticated session can delete the camera.
+    await page.locator('[data-tab="panels"]').click();
+    await page.locator('button.panel-delete[data-id="browser_panel"]').click();
+    await waitFor(page, () => !document.querySelector("#panel-list")?.textContent.includes("Browser Panel"),
+      "Test panel could not be removed before camera deletion");
+
     // Camera deletion is protected by the same Web Manager login as every other API operation.
     await page.locator('[data-tab="cameras"]').click();
     await page.locator('button.camera-delete[data-name="browser_cam"]').click();

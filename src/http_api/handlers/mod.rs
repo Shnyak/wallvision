@@ -16,6 +16,7 @@ pub mod nvr_discovery;
 pub mod onvif_auth;
 pub mod panels;
 pub mod restart;
+pub mod reset;
 pub mod rtsp_discovery;
 pub mod settings;
 pub mod status;

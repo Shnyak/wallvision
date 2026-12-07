@@ -751,7 +751,7 @@
     return value.split(/[,\n]/).map(function (item) { return item.trim(); }).filter(Boolean);
   };
   var cidrFromAddress = function (address) {
-    var match = String(address || "").match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\\/(\d{1,2})$/);
+    var match = String(address || "").match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\/(\d{1,2})$/);
     if (!match) return null;
     var octets = match[1].split(".").map(Number);
     var prefix = Number(match[2]);
@@ -764,7 +764,7 @@
   var updateDiscoverySubnet = function () {
     var selected = $("discovery-interface").value || "all";
     var devices = networkDevices.filter(function (device) {
-      return (device.addresses || []).some(function (address) { return /^\d+\.\d+\.\d+\.\d+\\/\d+$/.test(address); });
+      return (device.addresses || []).some(function (address) { return /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(address); });
     });
     if (selected !== "all") devices = devices.filter(function (device) { return device.interface === selected; });
     var cidrs = [];

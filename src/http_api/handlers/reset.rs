@@ -15,7 +15,7 @@ use crate::{
     },
 };
 
-const RESET_CONFIRMATION: &str = "СБРОСИТЬ WALLVISION";
+const RESET_CONFIRMATION: &str = "WV";
 
 #[derive(Debug, Deserialize)]
 pub struct ResetRequest {

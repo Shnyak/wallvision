@@ -5,6 +5,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Git tag to build and publish (for example v0.3.7)'
+        required: true
+        type: string
+        default: 'v0.3.7'
 
 # Declared per job rather than here: only the jobs that publish need more than
 # to read the repository.
@@ -18,13 +24,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.release_tag || github.ref }}
       - name: Resolve release version
         id: release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            version=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -1)
             tag="v$version"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$RELEASE_TAG"
+            version="${tag#v}"
           else
             tag="$GITHUB_REF_NAME"
             version="${tag#v}"
@@ -91,13 +102,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.release_tag || github.ref }}
       - name: Resolve release version
         id: release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            version=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -1)
             tag="v$version"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$RELEASE_TAG"
+            version="${tag#v}"
           else
             tag="$GITHUB_REF_NAME"
             version="${tag#v}"
@@ -138,13 +154,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.release_tag || github.ref }}
       - name: Resolve release version
         id: release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            version=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -1)
             tag="v$version"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$RELEASE_TAG"
+            version="${tag#v}"
           else
             tag="$GITHUB_REF_NAME"
             version="${tag#v}"

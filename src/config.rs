@@ -185,6 +185,11 @@ impl DisplaySettings {
                 "fullscreen_timeout must be between 10 and 3600 seconds".into(),
             ));
         }
+        if self.monitor_idle_timeout_seconds > 86400 {
+            return Err(ConfigError::Validation(
+                "monitor_idle_timeout_seconds must be between 0 and 86400 seconds".into(),
+            ));
+        }
         check_hex_color(&self.background)?;
         Ok(())
     }

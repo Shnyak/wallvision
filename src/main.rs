@@ -103,13 +103,18 @@ fn main() -> anyhow::Result<()> {
     rt.block_on(async move {
         if let Some(renderer) = &native_renderer {
             let initial_panel = cfg.initial_panel();
-            if let Err(e) = renderer.select_panel(&initial_panel).await {
-                error!(
-                    panel = %initial_panel,
-                    error = %e,
-                    "native renderer failed to start; keeping HTTP API available"
-                );
-            } else if !start_screen_on {
+            if !initial_panel.is_empty() {
+                if let Err(e) = renderer.select_panel(&initial_panel).await {
+                    error!(
+                        panel = %initial_panel,
+                        error = %e,
+                        "native renderer failed to start; keeping HTTP API available"
+                    );
+                }
+            } else {
+                info!("no panels configured yet; renderer stays idle until the first panel is created");
+            }
+            if !start_screen_on {
                 // Apply the persisted OFF state before exposing the API, so
                 // the screen does not remain lit while HA connects after boot.
                 if let Err(e) = renderer.set_display_power(false).await {

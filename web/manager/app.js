@@ -1454,292 +1454,151 @@
       $("backup-restore-passphrase").value = "";
     }
   });
-  $("discover-rtsp").addEventListener("click", async function () {
-    var button = $("discover-rtsp");
+  var vendorFromText = function (value) {
+    var text = String(value || "").toLowerCase();
+    if (text.indexOf("hikvision") >= 0 || text.indexOf("hik-webs") >= 0) return "Hikvision";
+    if (text.indexOf("dahua") >= 0 || text.indexOf("dvr") >= 0) return "Dahua";
+    if (text.indexOf("reolink") >= 0) return "Reolink";
+    if (text.indexOf("axis") >= 0) return "Axis";
+    if (text.indexOf("uniview") >= 0 || text.indexOf("unv") >= 0) return "Uniview";
+    return null;
+  };
+  $("discovery-interface").addEventListener("change", updateDiscoverySubnet);
+  $("discover-all").addEventListener("click", async function () {
+    var button = $("discover-all");
     button.disabled = true;
-    $("rtsp-discovery-status").textContent = "Проверяю RTSP-порты в выбранных CIDR (до 4096 адресов)…";
-    $("rtsp-discovery-list").textContent = "";
+    $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
+    $("rtsp-discovery-status").textContent = "Выполняется поиск…";
+    $("discovery-list").textContent = "";
     try {
-      var subnet = $("discovery-subnet").value.trim();
-      var result = await api("/api/discovery/rtsp", {
-        method: "POST",
-        body: JSON.stringify({
-          interface: $("discovery-interface").value || null,
-          subnet: subnet || null,
-          additional_cidrs: parseNetworkList($("discovery-additional-cidrs").value),
-          timeout_ms: 900
-        })
+      await loadNetwork();
+      var selectedInterface = $("discovery-interface").value || "all";
+      var mainCidrs = parseNetworkList($("discovery-subnet").value);
+      var extraCidrs = parseNetworkList($("discovery-additional-cidrs").value);
+      var cidrs = mainCidrs.concat(extraCidrs).filter(function (cidr, index, all) {
+        return all.indexOf(cidr) === index;
       });
-      $("rtsp-discovery-status").textContent = "Проверено адресов: " + result.scanned_hosts +
-        ", портов: " + result.scanned_ports + ", RTSP-ответов: " + result.devices.length +
-        " за " + result.elapsed_ms + " мс.";
-      $("rtsp-discovery-list").innerHTML = result.devices.map(function (device, deviceIndex) {
-        var candidates = (device.candidates || []).map(function (candidate, candidateIndex) {
-          return '<button type="button" class="secondary rtsp-candidate" data-device-index="' + deviceIndex +
-            '" data-candidate-index="' + candidateIndex + '">' + escapeHtml(candidate.label) + '</button>';
-        }).join("");
-        return '<article class="list-item"><div><strong>' + escapeHtml(device.host + ":" + device.port) +
-          '</strong><small>' + escapeHtml(device.vendor || "Неизвестный производитель") +
-          (device.server ? " · " + escapeHtml(device.server) : "") + '</small><small>' +
-          (device.requires_auth ? "Требуется авторизация" : "RTSP ответ получен без запроса авторизации") +
-          " · RTSP " + escapeHtml(String(device.status_code)) + '</small><small>Пути — предварительные шаблоны, проверьте их после ввода учётных данных.</small></div>' +
-          '<div class="actions">' + candidates +
-          '<button type="button" class="secondary rtsp-nvr-use" data-device-index="' + deviceIndex + '">Настроить NVR</button></div></article>';
-      }).join("") || '<p class="muted">RTSP-устройства не найдены. Проверьте CIDR, VLAN и TCP-порт регистратора.</p>';
-      Array.prototype.forEach.call(document.querySelectorAll(".rtsp-candidate"), function (candidateButton) {
-        candidateButton.addEventListener("click", function () {
-          var device = result.devices[Number(candidateButton.dataset.deviceIndex)];
-          var candidate = device.candidates[Number(candidateButton.dataset.candidateIndex)];
-          $("camera-name").value = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_" + device.port;
+      if (!cidrs.length) throw new Error("Не удалось определить подсеть. Выберите сетевой адаптер или укажите CIDR вручную.");
+      var request = {
+        subnet: cidrs[0],
+        additional_cidrs: cidrs.slice(1),
+        timeout_ms: 900
+      };
+      var interfaces = selectedInterface === "all"
+        ? networkDevices.filter(function (device) {
+          return (device.addresses || []).some(function (address) { return /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(address); });
+        }).map(function (device) { return device.interface; })
+        : [selectedInterface];
+      var rtspPromise = api("/api/discovery/rtsp", {
+        method: "POST",
+        body: JSON.stringify(Object.assign({}, request, { interface: selectedInterface === "all" ? null : selectedInterface }))
+      });
+      var onvifPromise = Promise.all((interfaces.length ? interfaces : [null]).map(function (iface) {
+        return api("/api/discovery/onvif", {
+          method: "POST",
+          body: JSON.stringify(Object.assign({}, request, { interface: iface, timeout_ms: 5000 }))
+        }).catch(function (error) {
+          return { devices: [], elapsed_ms: 0, error: error.message || String(error), interface: iface };
+        });
+      }));
+      var results = await Promise.all([rtspPromise, onvifPromise]);
+      var rtspResult = results[0];
+      var onvifResults = results[1];
+      var byHost = {};
+      onvifResults.forEach(function (result) {
+        (result.devices || []).forEach(function (device) {
+          var key = device.host;
+          if (!byHost[key]) byHost[key] = { host: key, onvif: null, rtsp: [], xaddr: null };
+          byHost[key].onvif = device;
+          byHost[key].xaddr = (device.xaddrs || [])[0] || byHost[key].xaddr;
+        });
+      });
+      (rtspResult.devices || []).forEach(function (device) {
+        if (!byHost[device.host]) byHost[device.host] = { host: device.host, onvif: null, rtsp: [], xaddr: null };
+        byHost[device.host].rtsp.push(device);
+      });
+      var devices = Object.keys(byHost).sort().map(function (host) {
+        var device = byHost[host];
+        var onvifText = device.onvif ? [device.onvif.types, device.onvif.scopes].filter(Boolean).join(" ") : "";
+        device.vendor = (device.rtsp.map(function (item) { return item.vendor; }).find(Boolean)) || vendorFromText(onvifText);
+        return device;
+      });
+      $("discovery-status").textContent = "Проверено сетей: " + (interfaces.length || 1) +
+        " · RTSP-адресов: " + rtspResult.scanned_hosts + " · найдено устройств: " + devices.length + ".";
+      var onvifErrors = onvifResults.filter(function (item) { return item.error; }).map(function (item) { return item.error; });
+      $("rtsp-discovery-status").textContent = "RTSP: " + rtspResult.devices.length + " ответов · ONVIF: " +
+        onvifResults.reduce(function (sum, item) { return sum + (item.devices || []).length; }, 0) + " устройств." +
+        (onvifErrors.length ? " Ошибки ONVIF: " + onvifErrors.join("; ") : "");
+      window.wallvisionDiscoveryDevices = devices;
+      $("discovery-list").innerHTML = devices.map(function (device, deviceIndex) {
+        var rtspInfo = device.rtsp.map(function (item) {
+          return "RTSP " + item.port + (item.requires_auth ? " · нужна авторизация" : "");
+        }).join(" · ");
+        var protocolInfo = [device.onvif ? "ONVIF" : null, rtspInfo || (device.rtsp.length ? "RTSP" : null)].filter(Boolean).join(" · ");
+        var sourceInfo = device.rtsp.map(function (item) { return item.server; }).filter(Boolean).join(", ");
+        var candidates = [];
+        device.rtsp.forEach(function (item, rtspIndex) {
+          (item.candidates || []).forEach(function (candidate, candidateIndex) {
+            candidates.push('<button type="button" class="secondary discovery-add-stream" data-device-index="' + deviceIndex +
+              '" data-rtsp-index="' + rtspIndex + '" data-candidate-index="' + candidateIndex + '">' +
+              escapeHtml(candidate.label) + '</button>');
+          });
+        });
+        return '<article class="list-item"><div><strong>' + escapeHtml(device.host) + '</strong><small>' +
+          escapeHtml(device.vendor || "Производитель не определён") + '</small><small>' +
+          escapeHtml(protocolInfo || "Ответ устройства получен") + '</small>' +
+          (sourceInfo ? '<small>' + escapeHtml(sourceInfo) + '</small>' : '') +
+          (device.onvif && device.onvif.scopes ? '<small>' + escapeHtml(device.onvif.scopes) + '</small>' : '') +
+          '</div><div class="actions">' + candidates.join("") +
+          '<button type="button" class="secondary discovery-configure" data-device-index="' + deviceIndex + '">Настроить</button></div></article>';
+      }).join("") || '<p class="muted">Устройства не найдены. Проверьте VLAN, multicast и дополнительные подсети.</p>';
+      Array.prototype.forEach.call(document.querySelectorAll(".discovery-add-stream"), function (streamButton) {
+        streamButton.addEventListener("click", function () {
+          var device = devices[Number(streamButton.dataset.deviceIndex)];
+          var rtsp = device.rtsp[Number(streamButton.dataset.rtspIndex)];
+          var candidate = rtsp.candidates[Number(streamButton.dataset.candidateIndex)];
+          $("camera-add-toggle").click();
+          $("camera-name").value = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_" + rtsp.port;
           $("camera-name").readOnly = false;
           $("camera-url").value = candidate.uri;
           $("camera-username").value = "";
           $("camera-password").value = "";
+          $("camera-credential-profile").value = "";
           $("camera-fullscreen").value = "";
           $("camera-submit").textContent = "Сохранить камеру";
-          $("camera-form").hidden = false;
-          document.querySelector('[data-tab="cameras"]').click();
+          document.querySelector('#manager-nav [data-tab="cameras"]').click();
           $("camera-form").scrollIntoView({ behavior: "auto", block: "start" });
-          toast("Предварительный RTSP URL добавлен. Введите логин и пароль и проверьте поток перед сохранением.");
+          toast("Предварительный RTSP URL подставлен. Выберите сохранённый набор учётных данных или введите их вручную.");
         });
       });
-      Array.prototype.forEach.call(document.querySelectorAll(".rtsp-nvr-use"), function (nvrButton) {
-        nvrButton.addEventListener("click", function () {
-          var device = result.devices[Number(nvrButton.dataset.deviceIndex)];
+      Array.prototype.forEach.call(document.querySelectorAll(".discovery-configure"), function (configureButton) {
+        configureButton.addEventListener("click", function () {
+          var device = devices[Number(configureButton.dataset.deviceIndex)];
+          var firstRtsp = device.rtsp[0];
+          var xaddr = device.xaddr;
+          var httpPort = 80;
+          if (xaddr) {
+            try {
+              var parsed = new URL(xaddr);
+              httpPort = parsed.port ? Number(parsed.port) : (parsed.protocol === "https:" ? 443 : 80);
+            } catch (_) {}
+          }
+          $("nvr-panel").hidden = false;
           $("nvr-host").value = device.host;
-          $("nvr-rtsp-port").value = device.port;
+          $("nvr-http-port").value = httpPort;
+          $("nvr-rtsp-port").value = firstRtsp ? firstRtsp.port : 554;
           $("nvr-vendor").value = device.vendor === "Hikvision" ? "hikvision" : device.vendor === "Dahua" ? "dahua" : "auto";
-          $("nvr-status").textContent = "Адрес RTSP-устройства перенесён. Введите HTTP-порт и учётные данные для поиска каналов NVR.";
-          $("nvr-host").scrollIntoView({ behavior: "smooth", block: "center" });
+          $("nvr-status").textContent = "Выбрано устройство " + device.host + ". Укажите сохранённый набор учётных данных и нажмите «Найти потоки».";
+          $("nvr-panel").scrollIntoView({ behavior: "smooth", block: "center" });
         });
       });
     } catch (error) {
-      $("rtsp-discovery-status").textContent = "Поиск RTSP не выполнен: " + (error.message || String(error));
+      $("discovery-status").textContent = "Поиск не выполнен: " + (error.message || String(error));
+      $("rtsp-discovery-status").textContent = "Ошибка поиска: " + (error.message || String(error));
     } finally {
       button.disabled = false;
     }
   });
-  $("discover-onvif").addEventListener("click", async function () {
-    var button = $("discover-onvif");
-    button.disabled = true;
-    $("discovery-status").textContent = "Отправляю ONVIF WS-Discovery probe через выбранный адаптер (до 8 секунд)…";
-    $("discovery-list").textContent = "";
-    try {
-      var subnet = $("discovery-subnet").value.trim();
-      var result = await api("/api/discovery/onvif", {
-        method: "POST",
-        body: JSON.stringify({
-          interface: $("discovery-interface").value || null,
-          subnet: subnet || null,
-          additional_cidrs: parseNetworkList($("discovery-additional-cidrs").value),
-          timeout_ms: 5000
-        })
-      });
-      $("discovery-status").textContent = "Проверено за " + result.elapsed_ms + " мс. Найдено устройств: " + result.devices.length + ".";
-      $("discovery-list").innerHTML = result.devices.map(function (device) {
-        var xaddr = device.xaddrs[0] || "";
-        var nvrHost = "";
-        var nvrPort = 80;
-        if (xaddr) {
-          try {
-            var parsedXaddr = new URL(xaddr);
-            nvrHost = parsedXaddr.hostname;
-            nvrPort = parsedXaddr.protocol === "https:" ? 80
-              : (parsedXaddr.port ? Number(parsedXaddr.port) : 80);
-          } catch (_) {}
-        }
-        return '<article class="list-item"><div><strong>' + escapeHtml(device.host) + '</strong><small>' +
-          escapeHtml(device.types || "ONVIF device") + '</small><small>' +
-          escapeHtml(device.scopes || "Описание устройства не предоставлено") + '</small><small>' +
-          device.xaddrs.map(escapeHtml).join("<br>") + '</small><div class="device-info muted"></div></div>' +
-          '<div class="actions"><span class="status-pill">Обнаружено</span>' +
-          (xaddr ? '<button class="secondary device-info-button" data-xaddr="' + escapeAttr(xaddr) + '">Определить модель</button>' +
-            '<button class="secondary device-profiles-button" data-xaddr="' + escapeAttr(xaddr) + '">Профили и RTSP</button>' +
-            '<button class="secondary nvr-use-device" data-host="' + escapeAttr(nvrHost) + '" data-port="' + nvrPort + '">Использовать устройство</button>' : '') +
-          '<div class="device-profiles"></div>' +
-          '</div></article>';
-      }).join("") || '<p class="muted">Устройства не ответили. Проверьте multicast, VLAN и межсетевой экран.</p>';
-      Array.prototype.forEach.call(document.querySelectorAll(".device-profiles-button"), function (profilesButton) {
-        profilesButton.addEventListener("click", async function () {
-          var card = profilesButton.closest(".list-item");
-          var output = card.querySelector(".device-profiles");
-          profilesButton.disabled = true;
-          output.textContent = "Получаю Media Profiles…";
-          var username = $("discovery-username").value.trim();
-          var password = $("discovery-password").value;
-          try {
-            var result = await api("/api/discovery/onvif/profiles", {
-              method: "POST",
-              body: JSON.stringify({
-                xaddr: profilesButton.dataset.xaddr,
-                username: username || null,
-                password: password || null
-              })
-            });
-            password = "";
-            output.textContent = "";
-            var select = document.createElement("select");
-            select.className = "device-profile-select";
-            result.profiles.forEach(function (profile) {
-              var option = document.createElement("option");
-              option.value = profile.token;
-              option.textContent = (profile.name || "Профиль") + " (" + profile.token + ")";
-              select.appendChild(option);
-            });
-            var streamPassword = document.createElement("input");
-            streamPassword.type = "password";
-            streamPassword.autocomplete = "new-password";
-            streamPassword.placeholder = "Пароль для получения RTSP URI";
-            var getUri = document.createElement("button");
-            getUri.type = "button";
-            getUri.className = "secondary";
-            getUri.textContent = "Получить RTSP";
-            var uriOutput = document.createElement("input");
-            uriOutput.type = "text";
-            uriOutput.readOnly = true;
-            uriOutput.className = "device-uri";
-            uriOutput.placeholder = "RTSP URI появится здесь";
-            var useUri = document.createElement("button");
-            useUri.type = "button";
-            useUri.className = "secondary";
-            useUri.textContent = "Добавить в форму камеры";
-            useUri.disabled = true;
-            getUri.addEventListener("click", async function () {
-              getUri.disabled = true;
-              try {
-                var stream = await api("/api/discovery/onvif/stream-uri", {
-                  method: "POST",
-                  body: JSON.stringify({
-                    xaddr: profilesButton.dataset.xaddr,
-                    profile_token: select.value,
-                    username: username || null,
-                    password: streamPassword.value || null
-                  })
-                });
-                uriOutput.value = stream.uri;
-                useUri.disabled = false;
-              } catch (error) {
-                toast(error.message || String(error), true);
-              } finally { streamPassword.value = ""; getUri.disabled = false; }
-            });
-            useUri.addEventListener("click", function () {
-              var host = result.host.replace(/[^0-9A-Za-z]+/g, "_");
-              $("camera-name").value = "camera_" + host;
-              $("camera-name").readOnly = false;
-              $("camera-url").value = uriOutput.value;
-              $("camera-username").value = "";
-              $("camera-password").value = "";
-              $("camera-fullscreen").value = "";
-              $("camera-submit").textContent = "Сохранить камеру";
-              $("camera-form").hidden = false;
-              document.querySelector('[data-tab="cameras"]').click();
-              $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
-              toast("RTSP URI перенесён в форму. Проверьте имя и сохраните камеру.");
-            });
-            output.appendChild(select);
-            output.appendChild(streamPassword);
-            output.appendChild(getUri);
-            output.appendChild(uriOutput);
-            output.appendChild(useUri);
-          } catch (error) {
-            output.textContent = error.message || String(error);
-          } finally {
-            $("discovery-password").value = "";
-            profilesButton.disabled = false;
-          }
-        });
-      });
-      Array.prototype.forEach.call(document.querySelectorAll(".device-info-button"), function (infoButton) {
-        infoButton.addEventListener("click", async function () {
-          var card = infoButton.closest(".list-item");
-          var output = card.querySelector(".device-info");
-          infoButton.disabled = true;
-          output.textContent = "Запрашиваю сведения ONVIF…";
-          try {
-            var username = $("discovery-username").value.trim();
-            var password = $("discovery-password").value;
-            var info = await api("/api/discovery/onvif/device-info", {
-              method: "POST",
-              body: JSON.stringify({
-                xaddr: infoButton.dataset.xaddr,
-                username: username || null,
-                password: password || null
-              })
-            });
-            var xaddrUrl = new URL(infoButton.dataset.xaddr);
-            $("nvr-host").value = xaddrUrl.hostname;
-            $("nvr-http-port").value = xaddrUrl.protocol === "https:"
-              ? "80" : (xaddrUrl.port || "80");
-            var detectedVendor = String(info.manufacturer || "").toLowerCase();
-            if (detectedVendor.indexOf("hikvision") >= 0) {
-              $("nvr-vendor").value = "hikvision";
-              $("nvr-manual-vendor").value = "hikvision";
-            } else if (detectedVendor.indexOf("dahua") >= 0) {
-              $("nvr-vendor").value = "dahua";
-              $("nvr-manual-vendor").value = "dahua";
-            }
-            output.textContent = [
-              info.manufacturer && ("Производитель: " + info.manufacturer),
-              info.model && ("Модель: " + info.model),
-              info.firmware_version && ("Прошивка: " + info.firmware_version),
-              info.serial_number && ("Серийный номер: " + info.serial_number),
-              info.hardware_id && ("Hardware ID: " + info.hardware_id)
-            ].filter(Boolean).join(" · ") || "Устройство ответило, но не вернуло стандартные сведения.";
-          } catch (error) {
-            output.textContent = error.message || String(error);
-          } finally {
-            $("discovery-password").value = "";
-            infoButton.disabled = false;
-          }
-        });
-      });
-    } catch (error) {
-      $("discovery-status").textContent = error.message || String(error);
-    } finally { button.disabled = false; }
-  });
-
-  document.addEventListener("click", function (event) {
-    var nvrButton = event.target.closest(".nvr-use-device");
-    if (!nvrButton) return;
-    $("nvr-host").value = nvrButton.dataset.host || "";
-    $("nvr-http-port").value = nvrButton.dataset.port || "80";
-    $("nvr-username").value = $("discovery-username").value.trim();
-    $("nvr-password").value = $("discovery-password").value;
-    $("nvr-status").textContent = "Адрес ONVIF-устройства перенесён. Проверьте HTTP-порт и выполните поиск потоков.";
-    $("nvr-host").scrollIntoView({ behavior: "smooth", block: "center" });
-  });
-
-  var buildNvrRtspUrl = function (streamPath) {
-    var host = $("nvr-host").value.trim();
-    var port = Number($("nvr-rtsp-port").value || 554);
-    if (!host) throw new Error("Укажите IP-адрес NVR.");
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new Error("RTSP-порт должен быть от 1 до 65535.");
-    }
-    var username = $("nvr-username").value.trim();
-    var password = $("nvr-password").value;
-    var userInfo = username
-      ? encodeURIComponent(username) + (password ? ":" + encodeURIComponent(password) : "") + "@"
-      : "";
-    return "rtsp://" + userInfo + host + ":" + port + streamPath;
-  };
-
-  var addNvrCamera = function (channel, stream, streamPath) {
-    var host = $("nvr-host").value.trim();
-    var safeHost = host.replace(/[^0-9A-Za-z_-]+/g, "_");
-    var url = buildNvrRtspUrl(streamPath);
-    document.querySelector('[data-tab="cameras"]').click();
-    if (!$("camera-form").hidden) $("camera-cancel").click();
-    $("camera-add-toggle").click();
-    $("camera-name").value = "nvr_" + safeHost + "_ch" + channel + "_" + stream;
-    $("camera-name").readOnly = false;
-    $("camera-url").value = url;
-    $("camera-fullscreen").value = "";
-    $("camera-submit").textContent = "Сохранить камеру";
-    $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
-    toast("RTSP URL подставлен. Проверьте его и сохраните камеру.");
-  };
-
   $("nvr-discover").addEventListener("click", async function () {
     var button = $("nvr-discover");
     button.disabled = true;

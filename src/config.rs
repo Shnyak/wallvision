@@ -1108,6 +1108,44 @@ panels:
     }
 
     #[test]
+    fn reusable_camera_credentials_are_encrypted_and_included_in_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallvision.yaml");
+        let mut config = Config::from_yaml(SAMPLE).unwrap();
+        config.credential_profiles.insert(
+            "hikvision".into(),
+            CameraCredentialProfile {
+                name: "Hikvision".into(),
+                username: "operator".into(),
+                password: "camera-secret".into(),
+            },
+        );
+        config.save_atomic(path.to_str().unwrap()).unwrap();
+
+        let persisted = std::fs::read_to_string(&path).unwrap();
+        assert!(!persisted.contains("operator"));
+        assert!(!persisted.contains("camera-secret"));
+        assert!(persisted.contains("wv1:"));
+
+        let loaded = Config::load(path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.credential_profiles["hikvision"].username, "operator");
+        assert_eq!(loaded.credential_profiles["hikvision"].password, "camera-secret");
+
+        let backup = Config::create_encrypted_backup(path.to_str().unwrap(), "a-long-backup-passphrase")
+            .unwrap();
+        let restored_dir = tempfile::tempdir().unwrap();
+        let restored_path = restored_dir.path().join("wallvision.yaml");
+        Config::restore_encrypted_backup(
+            restored_path.to_str().unwrap(),
+            &backup,
+            "a-long-backup-passphrase",
+        )
+        .unwrap();
+        let restored = Config::load(restored_path.to_str().unwrap()).unwrap();
+        assert_eq!(restored.credential_profiles, loaded.credential_profiles);
+    }
+
+    #[test]
     fn legacy_plaintext_credentials_are_migrated_on_first_load() {
         let secret = "legacy-user:legacy-password";
         let yaml = SAMPLE.replace(

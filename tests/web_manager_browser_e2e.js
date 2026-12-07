@@ -241,7 +241,8 @@ async function main() {
       }
       return route.continue();
     });
-    await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
+    await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
+    assert(page.url().endsWith("/manager/"), "root URL did not redirect to Web Manager");
     await waitFor(page, () => !document.querySelector("#login").hidden,
       "First-run password creation form did not appear");
     assert.equal(await page.locator("#manager").isVisible(), false);

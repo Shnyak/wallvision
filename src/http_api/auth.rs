@@ -272,6 +272,20 @@ fn public_auth_route(method: &Method, path: &str) -> bool {
     (method == Method::GET && path == "/api/auth/status")
         || (method == Method::POST && path == "/api/auth/login")
         || (method == Method::POST && path == "/api/auth/logout")
+        || (method == Method::POST && path == "/api/auth/reset")
+}
+
+/// Remove the configured Web Manager password and invalidate every session.
+pub fn clear_master_password() -> Result<(), String> {
+    let path = auth_file();
+    match fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot remove master-password file: {error}")),
+    }
+    SESSIONS.lock().expect("session mutex poisoned").clear();
+    LOGIN_ATTEMPTS.lock().expect("login rate-limit mutex poisoned").clear();
+    Ok(())
 }
 
 pub async fn auth_status(headers: HeaderMap) -> Json<AuthStatus> {
@@ -418,7 +432,7 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
     }
 
     let refreshed_session = if method == Method::POST
-        && matches!(path.as_str(), "/api/auth/logout" | "/api/auth/login" | "/api/auth/setup")
+        && matches!(path.as_str(), "/api/auth/logout" | "/api/auth/login" | "/api/auth/setup" | "/api/auth/reset")
     {
         None
     } else {

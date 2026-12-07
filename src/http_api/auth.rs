@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Web Manager authentication: one-time master-password setup, PBKDF2 password
-//! verification, expiring HttpOnly sessions, and bearer-token access.
+//! Web Manager password login, PBKDF2 verification, sliding HttpOnly sessions,
+//! and optional service-bearer access for trusted automation.
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
@@ -403,39 +403,6 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
-fn single_path_segment_with_suffix(path: &str, prefix: &str, suffix: &str) -> bool {
-    path.strip_prefix(prefix)
-        .and_then(|tail| tail.strip_suffix(suffix))
-        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
-}
-
-/// Explicit allowlist for non-configuration operations that may be used on a
-/// trusted LAN without a master-password session. New write routes are denied
-/// by default until deliberately classified here.
-fn public_operational_write_route(method: &Method, path: &str) -> bool {
-    method == &Method::POST
-        && (matches!(
-            path,
-            "/api/backup/export"
-                | "/api/backup/restore"
-                | "/api/discovery/onvif"
-                | "/api/discovery/onvif/device-info"
-                | "/api/discovery/onvif/profiles"
-                | "/api/discovery/onvif/stream-uri"
-                | "/api/discovery/nvr/channels"
-                | "/api/discovery/rtsp"
-                | "/api/network/wifi/scan"
-                | "/api/network/camera-bridge/validate"
-                | "/api/pause"
-                | "/api/resume"
-                | "/api/tv/show"
-                | "/api/tv/return"
-                | "/api/grid"
-                | "/api/fullscreen"
-        ) || single_path_segment_with_suffix(path, "/api/cameras/", "/test")
-            || single_path_segment_with_suffix(path, "/api/panels/", "/activate"))
-}
-
 fn requires_master_session(method: &Method, path: &str) -> bool {
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
@@ -494,7 +461,7 @@ mod tests {
     use super::{
         clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
         origin_is_same_origin, origin_matches, public_auth_route, public_manager_asset,
-        public_operational_write_route, requires_master_session, same_origin_browser_request,
+        requires_master_session, same_origin_browser_request,
         valid_session, SESSIONS,
     };
     use axum::http::{HeaderMap, HeaderValue, Method};
@@ -615,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn operational_discovery_and_playback_routes_still_require_web_login() {
+    fn discovery_and_playback_routes_require_web_login() {
         for path in [
             "/api/backup/export",
             "/api/backup/restore",
@@ -636,10 +603,6 @@ mod tests {
             "/api/cameras/front/test",
             "/api/panels/garage/activate",
         ] {
-            assert!(
-                public_operational_write_route(&Method::POST, path),
-                "expected explicit operational allowlist entry: POST {path}"
-            );
             assert!(
                 requires_master_session(&Method::POST, path),
                 "operational route must be protected by Web Manager login: POST {path}"

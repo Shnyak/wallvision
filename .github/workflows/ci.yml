@@ -56,7 +56,7 @@ jobs:
           exit 1
       - name: Validate the package installer helper
         run: |
-          python3 -m py_compile debian/wallvision-update-helper.py debian/wallvision-network-helper.py debian/wallvision-camera-bridge.py
+          python3 -m py_compile debian/wallvision-update-helper.py debian/wallvision-network-helper.py debian/wallvision-camera-bridge.py monitor/boot_screen.py monitor/touch_ui.py
           python3 -m unittest tests/test_update_helper.py tests/test_network_helper.py tests/test_debian_package.py
           sh -n debian/postinst
           sh -n debian/postrm

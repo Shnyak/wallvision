@@ -140,6 +140,8 @@ pub struct DisplaySettings {
     pub rotation_interval: u64,
     /// Seconds after which fullscreen automatically returns to grid.
     pub fullscreen_timeout: u64,
+    /// Seconds of touchscreen inactivity before blanking the optional SPI display; 0 disables it.
+    pub monitor_idle_timeout_seconds: u64,
 }
 
 impl Default for DisplaySettings {
@@ -155,6 +157,7 @@ impl Default for DisplaySettings {
             background: "#000000".to_string(),
             rotation_interval: 20,
             fullscreen_timeout: 600,
+            monitor_idle_timeout_seconds: 300,
         }
     }
 }
@@ -180,6 +183,11 @@ impl DisplaySettings {
         if self.fullscreen_timeout < 10 || self.fullscreen_timeout > 3600 {
             return Err(ConfigError::Validation(
                 "fullscreen_timeout must be between 10 and 3600 seconds".into(),
+            ));
+        }
+        if self.monitor_idle_timeout_seconds > 86400 {
+            return Err(ConfigError::Validation(
+                "monitor_idle_timeout_seconds must be between 0 and 86400 seconds".into(),
             ));
         }
         check_hex_color(&self.background)?;

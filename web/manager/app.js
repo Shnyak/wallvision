@@ -90,7 +90,7 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -926,11 +926,33 @@
     var s = await api("/api/settings");
     $("rotation").value = s.rotation_interval;
     $("fullscreen-timeout").value = s.fullscreen_timeout;
+    $("monitor-idle-timeout").value = s.monitor_idle_timeout_seconds == null ? 300 : s.monitor_idle_timeout_seconds;
     $("spacing").value = s.spacing;
     $("hardware-decoder-limit").value = s.hardware_decoder_limit;
     $("screen-boot-mode").value = s.screen_boot_mode || "restore";
     $("pause-off-screen").checked = !!s.pause_off_screen;
     $("debug-overlay").checked = !!s.debug_overlay;
+  };
+  var loadMonitorDisplay = async function () {
+    var display = await api("/api/monitor/display");
+    var status = display.message || "Состояние дисплея получено.";
+    if (display.backlight_device) status += " Устройство подсветки: " + display.backlight_device + ".";
+    if (!display.available) status = display.message || "Физический дисплей не обнаружен.";
+    $("monitor-display-status").textContent = status;
+    $("monitor-brightness").disabled = !display.brightness_supported;
+    $("monitor-brightness-save").disabled = !display.brightness_supported;
+    $("monitor-brightness").value = display.brightness_percent == null ? 100 : display.brightness_percent;
+    $("monitor-brightness-value").textContent = display.brightness_percent == null ? "не поддерживается" : display.brightness_percent + "%";
+    $("monitor-power-on").disabled = !display.power_supported;
+    $("monitor-power-off").disabled = !display.power_supported;
+    if (display.powered === false) $("monitor-display-status").textContent += " Питание выключено.";
+  };
+  var setMonitorDisplay = async function (patch) {
+    try {
+      await api("/api/monitor/display", { method: "PUT", body: JSON.stringify(patch) });
+      await loadMonitorDisplay();
+      toast("Настройки физического дисплея применены.");
+    } catch (error) { toast(error.message || String(error), true); }
   };
   var loadMatterSettings = async function () {
     var results = await Promise.all([
@@ -1177,11 +1199,20 @@
     catch (e) { toast(e.message, true); }
     finally { this.disabled = false; }
   });
+  $("monitor-brightness").addEventListener("input", function () {
+    $("monitor-brightness-value").textContent = this.value + "%";
+  });
+  $("monitor-brightness-save").addEventListener("click", function () {
+    setMonitorDisplay({ brightness_percent: Number($("monitor-brightness").value) });
+  });
+  $("monitor-power-on").addEventListener("click", function () { setMonitorDisplay({ powered: true }); });
+  $("monitor-power-off").addEventListener("click", function () { setMonitorDisplay({ powered: false }); });
   $("settings-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var patch = {
       rotation_interval: Number($("rotation").value),
       fullscreen_timeout: Number($("fullscreen-timeout").value),
+      monitor_idle_timeout_seconds: Number($("monitor-idle-timeout").value),
       spacing: Number($("spacing").value),
       hardware_decoder_limit: Number($("hardware-decoder-limit").value),
       screen_boot_mode: $("screen-boot-mode").value,

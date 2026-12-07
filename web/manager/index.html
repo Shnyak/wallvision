@@ -174,6 +174,8 @@
           <form id="settings-form" class="form-grid settings-grid">
             <label>Интервал ротации, сек<input id="rotation" type="number" min="0" max="86400"></label>
             <label>Таймаут fullscreen, сек<input id="fullscreen-timeout" type="number" min="0" max="86400"></label>
+            <label>Автовыключение SPI-дисплея, сек<input id="monitor-idle-timeout" type="number" min="0" max="86400" step="30"></label>
+            <p class="muted wide">По умолчанию 300 секунд (5 минут). 0 — отключить. Включение выключенного дисплея выполняется касанием.</p>
             <label>Расстояние между плитками<input id="spacing" type="number" min="0" max="20"></label>
             <label>Лимит аппаратных декодеров<input id="hardware-decoder-limit" type="number" min="0" max="16"></label>
             <label>Поведение экрана при запуске<select id="screen-boot-mode"><option value="always_on">Всегда включён</option><option value="always_off">Всегда выключен</option><option value="restore">Последнее состояние</option></select></label>
@@ -183,6 +185,21 @@
           </form>
           <p id="settings-message" class="muted"></p>
         </div>
+        <section class="panel" id="monitor-display-panel">
+          <h2>Физический дисплей Raspberry Pi</h2>
+          <p id="monitor-display-status" class="muted">Проверяю доступность дисплея…</p>
+          <div class="form-grid">
+            <label>Яркость подсветки: <strong id="monitor-brightness-value">—</strong>
+              <input id="monitor-brightness" type="range" min="0" max="100" step="1" value="100" disabled>
+            </label>
+            <div class="actions">
+              <button id="monitor-brightness-save" type="button" disabled>Применить яркость</button>
+              <button id="monitor-power-on" type="button" disabled>Включить дисплей</button>
+              <button id="monitor-power-off" type="button" class="secondary" disabled>Выключить дисплей</button>
+            </div>
+          </div>
+          <p class="muted">Эти параметры относятся к SPI/локальному дисплею и не заменяют HDMI-CEC или управление видеовыходом WallVision. Доступные функции определяются драйвером дисплея.</p>
+        </section>
         <section class="panel">
           <h2>Резервная копия конфигурации</h2>
           <p class="muted">Архив содержит настройки панелей и учётные данные камер в зашифрованном виде. Используйте отдельную парольную фразу не короче 12 символов и храните её отдельно от файла. При восстановлении WallVision повторно зашифрует RTSP-пароли ключом текущего устройства. После восстановления потребуется перезагрузка.</p>

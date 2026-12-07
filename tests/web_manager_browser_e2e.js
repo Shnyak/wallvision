@@ -617,9 +617,19 @@ async function main() {
     assert.equal(await page.locator('[data-tab="cameras"]').isVisible(), true);
     // Forgotten-password recovery: reset from the login screen, verify that
     // app configuration and credentials are cleared, then complete first-run setup again.
-    await page.locator("#logout").click();
+    const staleSessionCookie = (await context.cookies()).find((cookie) => cookie.name === "wallvision_session");
+    assert(staleSessionCookie, "authenticated browser session cookie was not created");
+    // Simulate returning to the login screen without logging out on the server:
+    // the reset must revoke this still-valid session as well.
+    await page.evaluate(() => {
+      document.querySelector("#login").hidden = false;
+      document.querySelector("#manager").hidden = true;
+      document.querySelector("#manager-nav").hidden = true;
+      document.querySelector("#logout").hidden = true;
+      document.querySelector("#reset-show").hidden = false;
+    });
     await waitFor(page, () => !document.querySelector("#login").hidden,
-      "Login screen did not appear after logout");
+      "Login screen did not appear for forgotten-password recovery");
     assert.equal(await page.locator("#reset-show").isVisible(), true);
     await page.locator("#reset-show").click();
     await page.locator("#reset-confirmation").fill("reset");
@@ -636,6 +646,10 @@ async function main() {
     const resetAuthStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
     assert.equal(resetAuthStatus.configured, false, "factory reset left the master password configured");
     assert.equal(resetAuthStatus.session_valid, false, "factory reset did not invalidate the old browser session");
+    const staleSessionResponse = await fetch(baseUrl + "/api/status", {
+      headers: { Cookie: staleSessionCookie.name + "=" + staleSessionCookie.value }
+    });
+    assert.equal(staleSessionResponse.status, 401, "factory reset left the previous session authorized");
     assert.equal(fs.existsSync(authPath), false, "factory reset did not remove the password record");
     const resetConfig = fs.readFileSync(configPath, "utf8");
     assert(!resetConfig.includes("yard"), "factory reset retained camera/panel configuration");

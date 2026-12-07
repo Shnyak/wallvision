@@ -516,6 +516,7 @@ mod tests {
 
     #[test]
     fn only_static_manager_get_routes_are_public() {
+        assert!(public_manager_asset(&Method::GET, "/"));
         assert!(public_manager_asset(&Method::GET, "/manager"));
         assert!(public_manager_asset(&Method::GET, "/manager/assets/app.js"));
         assert!(!public_manager_asset(&Method::POST, "/manager"));

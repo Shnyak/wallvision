@@ -74,3 +74,6 @@ details label{margin-top:8px}
 .password-visibility.is-hidden span:after{content:"";position:absolute;left:-3px;right:-3px;top:50%;height:2px;background:var(--text);transform:rotate(-42deg);box-shadow:0 0 0 1px var(--bg)}
 .reset-link{display:inline-block;margin-top:12px;text-decoration:none;font-size:13px}
 .reset-link:hover{text-decoration:underline;color:var(--text)}
+
+/* Keep hidden auth views hidden despite form display rules. */
+#login-form[hidden],#reset-form[hidden]{display:none!important}

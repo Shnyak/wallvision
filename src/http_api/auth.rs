@@ -337,7 +337,7 @@ pub async fn login(
         if attempts.len() >= 10 {
             return Ok((
                 StatusCode::TOO_MANY_REQUESTS,
-                Json(serde_json::json!({"error":"too many login attempts"})),
+                Json(serde_json::json!({"error":"too many login attempts","error_ru":"Слишком много попыток входа. Подождите минуту и попробуйте снова."})),
             )
                 .into_response());
         }

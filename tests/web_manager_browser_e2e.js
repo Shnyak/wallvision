@@ -201,6 +201,19 @@ async function main() {
       return route.continue();
     });
 
+    let monitorDisplayPowered = true;
+    await page.route("**/api/monitor/display", async (route) => {
+      if (route.request().method() === "PUT") {
+        monitorDisplayPowered = !!route.request().postDataJSON().powered;
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        available: true, backlight_device: "test-backlight", brightness_percent: 100,
+        brightness: 255, max_brightness: 255, brightness_supported: true,
+        powered: monitorDisplayPowered, power_supported: true,
+        framebuffer_blank_supported: true, message: "Физический дисплей обнаружен."
+      }) });
+    });
+
     await page.route("**/api/discovery/rtsp", async (route) => {
       if (route.request().method() === "POST") {
         rtspDiscoveryRequests.push(route.request().postDataJSON());
@@ -230,6 +243,13 @@ async function main() {
     assert.equal(await page.locator("#manager-nav").isVisible(), true);
     assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
     assert.equal(await page.locator("#screen-toggle").isVisible(), true);
+    await page.locator('[data-tab="settings"]').click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
+    await page.locator("#monitor-power-toggle").click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Включить дисплей");
+    assert.equal(await page.locator("#monitor-power-toggle").getAttribute("aria-pressed"), "true");
+    await page.locator("#monitor-power-toggle").click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),

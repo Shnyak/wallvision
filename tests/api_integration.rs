@@ -320,6 +320,21 @@ fn t00_manager_reads_are_public_but_camera_mutations_require_authorization() {
 }
 
 #[test]
+fn t00a_root_redirects_to_web_manager() {
+    start_server();
+    let root = request_without_token("GET", "/", None);
+    assert_eq!(root.status, 307);
+    assert_eq!(
+        root.headers.get("location").map(String::as_str),
+        Some("/manager/")
+    );
+
+    let manager = request_without_token("GET", "/manager/", None);
+    assert_eq!(manager.status, 200);
+    assert!(manager.body.contains("WallVision"));
+}
+
+#[test]
 fn t01_status_endpoint() {
     // Serialize with other tests: this touches the shared active panel.
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());

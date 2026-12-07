@@ -165,11 +165,17 @@ fn valid_session(headers: &HeaderMap) -> bool {
     sessions.contains_key(&token)
 }
 
-fn cookie_header(token: &str, headers: &HeaderMap) -> String {
-    let secure = headers
-        .get(ORIGIN)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|origin| origin.starts_with("https://"));
+fn configured_public_scheme() -> Option<String> {
+    match std::env::var("WALLVISION_PUBLIC_SCHEME") {
+        Ok(value) if value == "http" || value == "https" => Some(value),
+        Ok(_) => None,
+        Err(std::env::VarError::NotPresent) => Some("http".into()),
+        Err(std::env::VarError::NotUnicode(_)) => None,
+    }
+}
+
+fn cookie_header(token: &str, _headers: &HeaderMap) -> String {
+    let secure = configured_public_scheme().as_deref() == Some("https");
     format!(
         "{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
         SESSION_TTL.as_secs(),
@@ -223,17 +229,30 @@ fn bearer_authorized(headers: &HeaderMap) -> bool {
     constant_time_eq(expected.trim().as_bytes(), supplied.as_bytes())
 }
 
+fn origin_matches(origin: &str, host: &str, expected_scheme: &str) -> bool {
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case(expected_scheme)
+        && !authority.is_empty()
+        && !authority.contains('/')
+        && !authority.contains('?')
+        && !authority.contains('#')
+        && authority.eq_ignore_ascii_case(host)
+}
+
 fn origin_is_same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) else {
+        // Non-browser clients may authenticate with the installation Bearer token.
         return true;
     };
     let Some(host) = headers.get(HOST).and_then(|value| value.to_str().ok()) else {
         return false;
     };
-    origin
-        .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"))
-        .is_some_and(|origin_host| origin_host.eq_ignore_ascii_case(host))
+    let Some(expected_scheme) = configured_public_scheme() else {
+        return false;
+    };
+    origin_matches(origin, host, &expected_scheme)
 }
 
 fn public_manager_asset(method: &Method, path: &str) -> bool {
@@ -368,12 +387,50 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
-fn camera_write_route(method: &Method, path: &str) -> bool {
-    (method == &Method::POST && path == "/api/cameras")
-        || ((method == &Method::PUT || method == &Method::DELETE)
-            && path
-                .strip_prefix("/api/cameras/")
-                .is_some_and(|name| !name.is_empty() && !name.contains('/')))
+fn single_path_segment_with_suffix(path: &str, prefix: &str, suffix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .and_then(|tail| tail.strip_suffix(suffix))
+        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
+}
+
+/// Explicit allowlist for non-configuration operations that may be used on a
+/// trusted LAN without a master-password session. New write routes are denied
+/// by default until deliberately classified here.
+fn public_operational_write_route(method: &Method, path: &str) -> bool {
+    method == &Method::POST
+        && (matches!(
+            path,
+            "/api/backup/export"
+                | "/api/backup/restore"
+                | "/api/discovery/onvif"
+                | "/api/discovery/onvif/device-info"
+                | "/api/discovery/onvif/profiles"
+                | "/api/discovery/onvif/stream-uri"
+                | "/api/discovery/nvr/channels"
+                | "/api/discovery/rtsp"
+                | "/api/network/wifi/scan"
+                | "/api/network/camera-bridge/validate"
+                | "/api/pause"
+                | "/api/resume"
+                | "/api/tv/show"
+                | "/api/tv/return"
+                | "/api/grid"
+                | "/api/fullscreen"
+        ) || single_path_segment_with_suffix(path, "/api/cameras/", "/test")
+            || single_path_segment_with_suffix(path, "/api/panels/", "/activate"))
+}
+
+fn requires_master_session(method: &Method, path: &str) -> bool {
+    if method == &Method::GET || method == &Method::HEAD || method == &Method::OPTIONS {
+        return false;
+    }
+    if public_manager_asset(method, path) || public_auth_route(method, path) {
+        return false;
+    }
+    if method == &Method::POST && path == "/api/auth/setup" {
+        return false;
+    }
+    !public_operational_write_route(method, path)
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
@@ -392,9 +449,9 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
             ApiError::Unauthorized.into_response()
         };
     }
-    // The local video wall and normal Manager use do not depend on a password.
-    // Only camera configuration changes require an operator master session.
-    if camera_write_route(&method, &path)
+    // Default-deny all state-changing routes. Only explicitly classified
+    // operational/discovery actions bypass the master-password session.
+    if requires_master_session(&method, &path)
         && !bearer_authorized(request.headers())
         && !valid_session(request.headers())
     {
@@ -406,9 +463,10 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        camera_write_route, clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
-        origin_is_same_origin, public_auth_route, public_manager_asset,
-        same_origin_browser_request, valid_session, SESSIONS,
+        clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
+        origin_is_same_origin, origin_matches, public_auth_route, public_manager_asset,
+        public_operational_write_route, requires_master_session, same_origin_browser_request,
+        valid_session, SESSIONS,
     };
     use axum::http::{HeaderMap, HeaderValue, Method};
     use std::time::{Duration, Instant};
@@ -453,6 +511,26 @@ mod tests {
             axum::http::header::ORIGIN,
             HeaderValue::from_static("http://wallvision.local"),
         );
+        assert!(origin_matches(
+            "http://wallvision.local",
+            "wallvision.local",
+            "http"
+        ));
+        assert!(!origin_matches(
+            "https://wallvision.local",
+            "wallvision.local",
+            "http"
+        ));
+        assert!(!origin_matches(
+            "http://wallvision.local:8443",
+            "wallvision.local",
+            "http"
+        ));
+        assert!(!origin_matches(
+            "http://attacker.example",
+            "wallvision.local",
+            "http"
+        ));
         assert!(origin_is_same_origin(&headers));
     }
 
@@ -462,21 +540,121 @@ mod tests {
     }
 
     #[test]
-    fn only_camera_configuration_mutations_require_master_session() {
-        assert!(camera_write_route(&Method::POST, "/api/cameras"));
-        assert!(camera_write_route(&Method::PUT, "/api/cameras/front"));
-        assert!(camera_write_route(&Method::DELETE, "/api/cameras/front"));
-        assert!(!camera_write_route(&Method::GET, "/api/cameras"));
-        assert!(!camera_write_route(
-            &Method::POST,
-            "/api/cameras/front/test"
-        ));
-        assert!(!camera_write_route(&Method::POST, "/api/panels"));
-        assert!(!camera_write_route(&Method::PUT, "/api/settings"));
+    fn configuration_and_system_mutations_require_master_session() {
+        for (method, path) in [
+            (Method::POST, "/api/cameras"),
+            (Method::PUT, "/api/cameras/front"),
+            (Method::DELETE, "/api/cameras/front"),
+            (Method::POST, "/api/panels"),
+            (Method::PUT, "/api/panels/garage"),
+            (Method::DELETE, "/api/panels/garage"),
+            (Method::PUT, "/api/panels/order"),
+            (Method::PUT, "/api/settings"),
+            (Method::PUT, "/api/matter/settings"),
+            (Method::POST, "/api/matter/admin/commissioning/open"),
+            (Method::POST, "/api/matter/admin/commissioning/revoke"),
+            (Method::DELETE, "/api/matter/admin/fabrics/2"),
+            (Method::POST, "/api/matter/admin/reset"),
+            (Method::POST, "/api/matter/commissioning/open"),
+            (Method::POST, "/api/matter/commissioning/close"),
+            (Method::POST, "/api/network/apply"),
+            (Method::POST, "/api/network/confirm"),
+            (Method::POST, "/api/network/rollback"),
+            (Method::POST, "/api/network/camera-bridge/apply"),
+            (Method::POST, "/api/network/camera-bridge/confirm"),
+            (Method::POST, "/api/network/camera-bridge/rollback"),
+            (Method::DELETE, "/api/network/camera-bridge"),
+            (Method::POST, "/api/network/forwarding"),
+            (Method::POST, "/api/network/forwarding/rule-1/confirm"),
+            (Method::DELETE, "/api/network/forwarding/rule-1"),
+            (Method::PUT, "/api/network/profiles/uuid-1"),
+            (Method::DELETE, "/api/network/profiles/uuid-1"),
+            (Method::POST, "/api/restart"),
+            (Method::POST, "/api/update/install"),
+            (Method::POST, "/api/reload"),
+        ] {
+            assert!(
+                requires_master_session(&method, path),
+                "expected master-password protection: {method} {path}"
+            );
+        }
     }
 
     #[test]
-    fn same_origin_browser_can_call_privileged_manager_actions_without_master_password() {
+    fn only_explicit_operational_writes_are_public() {
+        for path in [
+            "/api/backup/export",
+            "/api/backup/restore",
+            "/api/discovery/onvif",
+            "/api/discovery/onvif/device-info",
+            "/api/discovery/onvif/profiles",
+            "/api/discovery/onvif/stream-uri",
+            "/api/discovery/nvr/channels",
+            "/api/discovery/rtsp",
+            "/api/network/wifi/scan",
+            "/api/network/camera-bridge/validate",
+            "/api/pause",
+            "/api/resume",
+            "/api/tv/show",
+            "/api/tv/return",
+            "/api/grid",
+            "/api/fullscreen",
+            "/api/cameras/front/test",
+            "/api/panels/garage/activate",
+        ] {
+            assert!(
+                public_operational_write_route(&Method::POST, path),
+                "expected explicit operational allowlist entry: POST {path}"
+            );
+            assert!(
+                !requires_master_session(&Method::POST, path),
+                "operational route should not require master session: POST {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn unclassified_mutations_are_protected_by_default() {
+        for (method, path) in [
+            (Method::POST, "/api/new-feature/mutate"),
+            (Method::PATCH, "/api/cameras/front"),
+            (Method::DELETE, "/api/new-feature/item"),
+            (Method::PUT, "/api/network/new-setting"),
+            (Method::POST, "/api/cameras/front/test/extra"),
+            (Method::POST, "/api/panels/garage/activate/extra"),
+        ] {
+            assert!(
+                requires_master_session(&method, path),
+                "unclassified mutation must default to protected: {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn playback_and_read_only_routes_do_not_require_master_session() {
+        for (method, path) in [
+            (Method::GET, "/api/cameras"),
+            (Method::GET, "/api/matter/admin/fabrics"),
+            (Method::GET, "/api/status"),
+            (Method::GET, "/api/logs"),
+            (Method::POST, "/api/cameras/front/test"),
+            (Method::POST, "/api/network/wifi/scan"),
+            (Method::POST, "/api/discovery/rtsp"),
+            (Method::POST, "/api/pause"),
+            (Method::POST, "/api/resume"),
+            (Method::POST, "/api/tv/show"),
+            (Method::POST, "/api/tv/return"),
+            (Method::POST, "/api/panels/garage/activate"),
+        ] {
+            assert!(
+                !requires_master_session(&method, path),
+                "unexpected master-password requirement: {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn same_origin_origin_guard_does_not_replace_master_session_authorization() {
         let mut headers = HeaderMap::new();
         headers.insert(
             axum::http::header::HOST,
@@ -487,6 +665,11 @@ mod tests {
             HeaderValue::from_static("http://wallvision.local"),
         );
         assert!(same_origin_browser_request(&headers));
+        assert!(requires_master_session(&Method::POST, "/api/restart"));
+        assert!(!requires_master_session(
+            &Method::POST,
+            "/api/backup/export"
+        ));
         headers.insert(
             axum::http::header::ORIGIN,
             HeaderValue::from_static("https://attacker.example"),

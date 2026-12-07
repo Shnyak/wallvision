@@ -13,6 +13,13 @@ export CARGO_TARGET_DIR = $(CURDIR)/target
 # DEB_HOST_ARCH and DEB_BUILD_ARCH, to tell a cross build from a native one.
 include /usr/share/dpkg/architecture.mk
 
+# Matter is shipped in ARM64 packages. The legacy ARMHF package remains
+# Matter-free to preserve the smallest/most compatible Bookworm install path.
+WALLVISION_FEATURES := hw
+ifeq ($(DEB_HOST_ARCH),arm64)
+WALLVISION_FEATURES := hw,matter
+endif
+
 # Set when cross-compiling; empty for a native build, where cargo puts its
 # output straight in target/release.
 RUST_TARGET := $(WALLVISION_RUST_TARGET)
@@ -33,7 +40,7 @@ ifeq ($(RUST_TARGET),)
 		exit 2; \
 	fi
 endif
-	cargo build --release --locked --features hw $(if $(RUST_TARGET),--target $(RUST_TARGET),)
+	cargo build --release --locked --features $(WALLVISION_FEATURES) $(if $(RUST_TARGET),--target $(RUST_TARGET),)
 
 override_dh_auto_install:
 	install -D -m 0755 $(BIN) \

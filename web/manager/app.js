@@ -17,7 +17,16 @@
     var response = await fetch(path, options);
     if (response.status === 401) {
       cameraSession = false;
-      throw new Error("Сессия изменения камер истекла. Повторите сохранение и введите мастер-пароль.");
+      if (!(await ensureCameraAuthorization())) {
+        throw new Error("Для выполнения операции требуется мастер-пароль.");
+      }
+      // Retry the exact request once after login. A second 401 is a real
+      // authorization failure and must not reopen an endless login loop.
+      response = await fetch(path, options);
+      if (response.status === 401) {
+        cameraSession = false;
+        throw new Error("Сессия мастер-пароля не принята сервером. Войдите повторно.");
+      }
     }
     var type = response.headers.get("content-type") || "";
     var body = type.indexOf("application/json") >= 0 ? await response.json() : await response.text();
@@ -30,6 +39,14 @@
     window.setTimeout(function () { $("toast").className = "toast"; }, 3500);
   };
   var showError = function (id, error) { $(id).textContent = error.message || String(error); };
+  var applyRtspCredentials = function (rawUrl, username, password) {
+    if (!username && !password) return rawUrl;
+    var parsed = new URL(rawUrl);
+    if (parsed.protocol !== "rtsp:" && parsed.protocol !== "rtspt:") throw new Error("Укажите корректный RTSP URL.");
+    parsed.username = username;
+    parsed.password = password;
+    return parsed.toString();
+  };
   var connect = async function () {
     $("login").hidden = true;
     $("manager").hidden = false;
@@ -42,9 +59,9 @@
     $("bootstrap-label").hidden = authConfigured;
     $("token").required = !authConfigured;
     $("master-password").value = "";
-    $("auth-title").textContent = authConfigured ? "Подтвердите изменение камер" : "Защита настроек камер";
+    $("auth-title").textContent = authConfigured ? "Подтвердите действие" : "Защита настроек WallVision";
     $("auth-description").textContent = authConfigured
-      ? "Мастер-пароль нужен только для изменения списка камер."
+      ? "Мастер-пароль нужен для изменения конфигурации, сети, камер, панелей, Matter и системных параметров."
       : "Создайте мастер-пароль. Для первичной настройки потребуется одноразовый токен службы.";
     $("auth-submit").textContent = authConfigured ? "Разрешить изменение камер" : "Создать мастер-пароль";
     $("login").hidden = false;
@@ -73,7 +90,7 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -102,6 +119,11 @@
         "</td><td>" + escapeHtml(item.fallback_reason || "—") + "</td></tr>";
     }).join("");
     $("decoder-status-empty").hidden = decoderRows.length > 0;
+  };
+  var loadLogs = async function () {
+    var limit = Number($("logs-limit").value || 200);
+    var result = await api("/api/logs?limit=" + encodeURIComponent(limit));
+    $("logs-output").textContent = (result.entries || []).join("\\n") || "Журнал пока пуст.";
   };
   var loadUpdateStatus = async function () {
     try {
@@ -177,6 +199,8 @@
           $("camera-name").value = camera.name;
           $("camera-name").readOnly = true;
           $("camera-url").value = camera.url;
+          $("camera-username").value = "";
+          $("camera-password").value = "";
           $("camera-fullscreen").value = camera.fullscreen_url || "";
           $("camera-decoder").value = camera.decoder || "auto";
           $("camera-submit").textContent = "Сохранить изменения";
@@ -908,6 +932,91 @@
     $("pause-off-screen").checked = !!s.pause_off_screen;
     $("debug-overlay").checked = !!s.debug_overlay;
   };
+  var loadMatterSettings = async function () {
+    var results = await Promise.all([
+      api("/api/matter/settings"),
+      api("/api/matter/status")
+    ]);
+    var settings = results[0];
+    var status = results[1];
+    $("matter-enabled").checked = !!settings.enabled;
+    $("matter-development-credentials").checked = !!settings.development_credentials;
+    $("matter-network-interface").value = settings.network_interface || "";
+    $("matter-unavailable").hidden = !!status.available;
+    $("matter-save").disabled = !status.available;
+    $("matter-enabled").disabled = !status.available;
+    $("matter-development-credentials").disabled = !status.available;
+    $("matter-network-interface").disabled = !status.available;
+    $("matter-restart").hidden = !status.restart_required || !status.restart_available;
+    var labels = {
+      disabled: "Выключен",
+      unavailable: "Нет Matter в сборке",
+      starting: "Запускается",
+      running: "Работает",
+      restart_required: "Нужен перезапуск",
+      stopped: "Остановлен"
+    };
+    var runtime = String(status.runtime || "unknown");
+    $("matter-open-window").disabled = runtime !== "running";
+    $("matter-status").textContent = labels[runtime] || (runtime.indexOf("failed:") === 0 ? "Ошибка запуска" : runtime);
+    $("matter-status").className = "status-pill " + (runtime === "running" ? "active-pill" : (runtime.indexOf("failed:") === 0 ? "error-pill" : "pending"));
+    if (!status.available) {
+      $("matter-message").textContent = "Установлен пакет без Matter runtime. Поддержка Matter включается в ARM64-сборках.";
+    } else if (runtime.indexOf("failed:") === 0) {
+      $("matter-message").textContent = runtime.slice(7);
+    } else if (status.restart_required && !status.restart_available) {
+      $("matter-message").textContent = "Настройки сохранены. Перезапуск из Web Manager недоступен в этой системной конфигурации.";
+    } else if (status.restart_required) {
+      $("matter-message").textContent = "Настройки сохранены. Перезапустите Raspberry Pi для применения.";
+    } else {
+      $("matter-message").textContent = "";
+    }
+  };
+  var loadMatterAdmin = async function () {
+    var statusNode = $("matter-admin-status");
+    var listNode = $("matter-fabrics-list");
+    try {
+      var status = await api("/api/matter/admin/status");
+      statusNode.textContent = status.ready ? "Локальный администратор готов" : String(status.status || "Ожидание");
+      statusNode.className = "status-pill " + (status.ready ? "active-pill" : (String(status.status || "").indexOf("failed:") === 0 ? "error-pill" : "pending"));
+      $("matter-reset-fabrics").disabled = !status.ready;
+      var result = await api("/api/matter/admin/fabrics");
+      listNode.textContent = "";
+      (result.fabrics || []).forEach(function (fabric) {
+        var card = document.createElement("div");
+        card.className = "matter-fabric-row";
+        var details = document.createElement("div");
+        var title = document.createElement("strong");
+        title.textContent = fabric.label || ("Fabric " + fabric.fabric_index);
+        var meta = document.createElement("p");
+        meta.className = "muted";
+        meta.textContent = "Index " + fabric.fabric_index + " · VID 0x" + Number(fabric.vendor_id).toString(16).toUpperCase() + " · Fabric ID " + fabric.fabric_id;
+        details.appendChild(title);
+        details.appendChild(meta);
+        card.appendChild(details);
+        if (fabric.is_local_admin) {
+          var own = document.createElement("span");
+          own.className = "status-pill active-pill";
+          own.textContent = "WallVision";
+          card.appendChild(own);
+        } else {
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "secondary";
+          remove.dataset.removeFabric = String(fabric.fabric_index);
+          remove.textContent = "Отозвать доступ";
+          card.appendChild(remove);
+        }
+        listNode.appendChild(card);
+      });
+      if (!(result.fabrics || []).length) listNode.textContent = "Таблица Fabric пуста.";
+    } catch (error) {
+      statusNode.textContent = "Нет связи с администратором";
+      statusNode.className = "status-pill error-pill";
+      listNode.textContent = error.message || String(error);
+      $("matter-reset-fabrics").disabled = true;
+    }
+  };
   var escapeHtml = function (value) {
     return String(value).replace(/[&<>"']/g, function (ch) {
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch];
@@ -954,6 +1063,8 @@
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
   $("network-refresh").addEventListener("click", function () { loadNetwork().catch(function (e) { toast(e.message, true); }); });
+  $("logs-refresh").addEventListener("click", function () { loadLogs().catch(function (e) { toast(e.message, true); }); });
+  $("logs-limit").addEventListener("change", function () { loadLogs().catch(function (e) { toast(e.message, true); }); });
   $("wifi-scan").addEventListener("click", scanWifi);
   $("network-forwarding-form").addEventListener("submit", addNetworkForwarding);
   $("network-forwarding-confirm-form").addEventListener("submit", confirmNetworkForwarding);
@@ -1039,8 +1150,11 @@
   $("camera-form").addEventListener("submit", async function (event) {
     event.preventDefault(); $("camera-error").textContent = "";
     var name = $("camera-name").value.trim(), url = $("camera-url").value.trim(), full = $("camera-fullscreen").value.trim();
-    var payload = { name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
+    var username = $("camera-username").value.trim(), password = $("camera-password").value;
     try {
+      url = applyRtspCredentials(url, username, password);
+      if (full) full = applyRtspCredentials(full, username, password);
+      var payload = { name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
       if (!await ensureCameraAuthorization()) return;
       if (editingCamera) await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) });
       else await api("/api/cameras", { method: "POST", body: JSON.stringify(payload) });
@@ -1051,6 +1165,18 @@
   });
   $("screen-on").addEventListener("click", async function () { try { await api("/api/resume", { method: "POST" }); await loadStatus(); toast("Экран включён."); } catch (e) { toast(e.message, true); } });
   $("screen-off").addEventListener("click", async function () { try { await api("/api/pause", { method: "POST" }); await loadStatus(); toast("Экран выключен."); } catch (e) { toast(e.message, true); } });
+  $("tv-show").addEventListener("click", async function () {
+    this.disabled = true;
+    try { await api("/api/tv/show", { method: "POST" }); toast("Запрос HDMI-CEC на выбор WallVision отправлен."); }
+    catch (e) { toast(e.message, true); }
+    finally { this.disabled = false; }
+  });
+  $("tv-return").addEventListener("click", async function () {
+    this.disabled = true;
+    try { await api("/api/tv/return", { method: "POST" }); toast("Запрос HDMI-CEC на освобождение входа отправлен."); }
+    catch (e) { toast(e.message, true); }
+    finally { this.disabled = false; }
+  });
   $("settings-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var patch = {
@@ -1126,6 +1252,71 @@
       $("backup-message").textContent = "Восстановление не выполнено: " + (error.message || String(error));
     } finally {
       $("backup-restore-passphrase").value = "";
+    }
+  });
+  $("discover-rtsp").addEventListener("click", async function () {
+    var button = $("discover-rtsp");
+    button.disabled = true;
+    $("rtsp-discovery-status").textContent = "Проверяю RTSP-порты в выбранных CIDR (до 4096 адресов)…";
+    $("rtsp-discovery-list").textContent = "";
+    try {
+      var subnet = $("discovery-subnet").value.trim();
+      var result = await api("/api/discovery/rtsp", {
+        method: "POST",
+        body: JSON.stringify({
+          interface: $("discovery-interface").value || null,
+          subnet: subnet || null,
+          additional_cidrs: parseNetworkList($("discovery-additional-cidrs").value),
+          timeout_ms: 900
+        })
+      });
+      $("rtsp-discovery-status").textContent = "Проверено адресов: " + result.scanned_hosts +
+        ", портов: " + result.scanned_ports + ", RTSP-ответов: " + result.devices.length +
+        " за " + result.elapsed_ms + " мс.";
+      $("rtsp-discovery-list").innerHTML = result.devices.map(function (device, deviceIndex) {
+        var candidates = (device.candidates || []).map(function (candidate, candidateIndex) {
+          return '<button type="button" class="secondary rtsp-candidate" data-device-index="' + deviceIndex +
+            '" data-candidate-index="' + candidateIndex + '">' + escapeHtml(candidate.label) + '</button>';
+        }).join("");
+        return '<article class="list-item"><div><strong>' + escapeHtml(device.host + ":" + device.port) +
+          '</strong><small>' + escapeHtml(device.vendor || "Неизвестный производитель") +
+          (device.server ? " · " + escapeHtml(device.server) : "") + '</small><small>' +
+          (device.requires_auth ? "Требуется авторизация" : "RTSP ответ получен без запроса авторизации") +
+          " · RTSP " + escapeHtml(String(device.status_code)) + '</small><small>Пути — предварительные шаблоны, проверьте их после ввода учётных данных.</small></div>' +
+          '<div class="actions">' + candidates +
+          '<button type="button" class="secondary rtsp-nvr-use" data-device-index="' + deviceIndex + '">Настроить NVR</button></div></article>';
+      }).join("") || '<p class="muted">RTSP-устройства не найдены. Проверьте CIDR, VLAN и TCP-порт регистратора.</p>';
+      Array.prototype.forEach.call(document.querySelectorAll(".rtsp-candidate"), function (candidateButton) {
+        candidateButton.addEventListener("click", function () {
+          var device = result.devices[Number(candidateButton.dataset.deviceIndex)];
+          var candidate = device.candidates[Number(candidateButton.dataset.candidateIndex)];
+          $("camera-name").value = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_" + device.port;
+          $("camera-name").readOnly = false;
+          $("camera-url").value = candidate.uri;
+          $("camera-username").value = "";
+          $("camera-password").value = "";
+          $("camera-fullscreen").value = "";
+          $("camera-submit").textContent = "Сохранить камеру";
+          $("camera-form").hidden = false;
+          document.querySelector('[data-tab="cameras"]').click();
+          $("camera-form").scrollIntoView({ behavior: "auto", block: "start" });
+          toast("Предварительный RTSP URL добавлен. Введите логин и пароль и проверьте поток перед сохранением.");
+        });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll(".rtsp-nvr-use"), function (nvrButton) {
+        nvrButton.addEventListener("click", function () {
+          var device = result.devices[Number(nvrButton.dataset.deviceIndex)];
+          $("nvr-host").value = device.host;
+          $("nvr-rtsp-port").value = device.port;
+          $("nvr-vendor").value = device.vendor === "Hikvision" ? "hikvision" : device.vendor === "Dahua" ? "dahua" : "auto";
+          $("nvr-status").textContent = "Адрес RTSP-устройства перенесён. Введите HTTP-порт и учётные данные для поиска каналов NVR.";
+          $("nvr-host").scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+    } catch (error) {
+      $("rtsp-discovery-status").textContent = "Поиск RTSP не выполнен: " + (error.message || String(error));
+    } finally {
+      button.disabled = false;
     }
   });
   $("discover-onvif").addEventListener("click", async function () {
@@ -1236,6 +1427,8 @@
               $("camera-name").value = "camera_" + host;
               $("camera-name").readOnly = false;
               $("camera-url").value = uriOutput.value;
+              $("camera-username").value = "";
+              $("camera-password").value = "";
               $("camera-fullscreen").value = "";
               $("camera-submit").textContent = "Сохранить камеру";
               $("camera-form").hidden = false;
@@ -1708,12 +1901,130 @@
     $("bridge-uplink-gateway").dataset.userEdited = "true";
   });
   $("camera-bridge-form").addEventListener("submit", validateCameraBridge);
+  $("matter-save").addEventListener("click", async function () {
+    $("matter-message").textContent = "";
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      var settings = {
+        enabled: $("matter-enabled").checked,
+        development_credentials: $("matter-development-credentials").checked,
+        network_interface: $("matter-network-interface").value.trim() || null
+      };
+      await api("/api/matter/settings", { method: "PUT", body: JSON.stringify(settings) });
+      await loadMatterSettings();
+      $("matter-message").textContent = "Настройки сохранены. Перезапустите Raspberry Pi для применения.";
+      $("matter-restart").hidden = false;
+      toast("Настройки Matter сохранены.");
+    } catch (error) {
+      showError("matter-message", error);
+    }
+  });
+  $("matter-open-window").addEventListener("click", async function () {
+    $("matter-pairing-message").textContent = "";
+    $("matter-open-window").disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      var result = await api("/api/matter/admin/commissioning/open", {
+        method: "POST",
+        body: JSON.stringify({ timeout_secs: 300 })
+      });
+      $("matter-manual-code").textContent = result.manual_code || "";
+      $("matter-qr-payload").textContent = result.qr_payload || "";
+      if (result.qr_svg) {
+        $("matter-qr-image").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(result.qr_svg);
+        $("matter-qr-image").hidden = false;
+      } else {
+        $("matter-qr-image").removeAttribute("src");
+        $("matter-qr-image").hidden = true;
+      }
+      $("matter-pairing-data").hidden = false;
+      $("matter-close-window").hidden = false;
+      $("matter-pairing-message").textContent = "Окно Enhanced Commissioning открыто. Код и QR позволяют добавить администратора — не передавайте их посторонним.";
+      await loadMatterAdmin();
+      toast("Окно Matter-сопряжения открыто.");
+    } catch (error) {
+      showError("matter-pairing-message", error);
+    } finally {
+      $("matter-open-window").disabled = false;
+    }
+  });
+  $("matter-close-window").addEventListener("click", async function () {
+    $("matter-close-window").disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      await api("/api/matter/admin/commissioning/revoke", { method: "POST" });
+      $("matter-pairing-data").hidden = true;
+      $("matter-qr-image").removeAttribute("src");
+      $("matter-qr-image").hidden = true;
+      $("matter-close-window").hidden = true;
+      $("matter-pairing-message").textContent = "Окно Enhanced Commissioning отозвано.";
+      await loadMatterAdmin();
+    } catch (error) {
+      showError("matter-pairing-message", error);
+    } finally {
+      $("matter-close-window").disabled = false;
+    }
+  });
+  $("matter-refresh-fabrics").addEventListener("click", loadMatterAdmin);
+  $("matter-fabrics-list").addEventListener("click", async function (event) {
+    var button = event.target.closest("[data-remove-fabric]");
+    if (!button) return;
+    var index = button.dataset.removeFabric;
+    if (!window.confirm("Отозвать Fabric с индексом " + index + "? Эта экосистема потеряет доступ к WallVision.")) return;
+    button.disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      await api("/api/matter/admin/fabrics/" + encodeURIComponent(index), { method: "DELETE" });
+      await loadMatterAdmin();
+      toast("Доступ Matter отозван.");
+    } catch (error) {
+      showError("matter-pairing-message", error);
+      button.disabled = false;
+    }
+  });
+  $("matter-reset-fabrics").addEventListener("click", async function () {
+    if (!window.confirm("ВНИМАНИЕ: будут удалены все Matter Fabric, кроме того, что WallVision создаст заново. Home Assistant, Apple Home, Google Home и другие экосистемы потребуется подключить повторно. Продолжить?")) return;
+    var confirmation = window.prompt("Для подтверждения введите RESET_ALL_FABRICS");
+    if (confirmation !== "RESET_ALL_FABRICS") return;
+    var button = $("matter-reset-fabrics");
+    button.disabled = true;
+    try {
+      if (!(await ensureCameraAuthorization())) return;
+      await api("/api/matter/admin/reset", {
+        method: "POST",
+        body: JSON.stringify({ confirmation: confirmation })
+      });
+      $("matter-pairing-data").hidden = true;
+      $("matter-qr-image").removeAttribute("src");
+      $("matter-qr-image").hidden = true;
+      $("matter-close-window").hidden = true;
+      $("matter-pairing-message").textContent = "Matter Fabric сброшены. WallVision повторно подключён как локальный администратор.";
+      await loadMatterAdmin();
+      toast("Matter Fabric сброшены.");
+    } catch (error) {
+      showError("matter-pairing-message", error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("matter-restart").addEventListener("click", async function () {
+    if (!window.confirm("Перезапустить Raspberry Pi и применить настройки Matter?")) return;
+    $("matter-restart").disabled = true;
+    try {
+      await api("/api/restart", { method: "POST" });
+      $("matter-message").textContent = "Команда перезапуска отправлена. Соединение скоро прервётся.";
+    } catch (error) {
+      showError("matter-message", error);
+      $("matter-restart").disabled = false;
+    }
+  });
   initializeAuth();
   Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
     button.addEventListener("click", function () {
       Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (b) { b.classList.toggle("active", b === button); });
       Array.prototype.forEach.call(document.querySelectorAll(".tab-page"), function (page) { page.hidden = page.id !== "tab-" + button.dataset.tab; });
       if (button.dataset.tab === "network" || button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
+      if (button.dataset.tab === "integrations") loadMatterSettings().catch(function (error) { showError("matter-message", error); });
     });
   });
 }());

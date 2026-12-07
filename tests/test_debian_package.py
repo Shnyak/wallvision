@@ -59,6 +59,14 @@ class DebianIdentityTests(unittest.TestCase):
         legacy_identity = "view" + "pie"
         self.assertNotIn(legacy_identity, postinst.lower())
 
+    def test_package_purge_removes_runtime_credentials_and_device_keys(self):
+        postrm = self.read("debian/postrm")
+        self.assertIn('purge)', postrm)
+        self.assertIn('/etc/wallvision/auth.json', postrm)
+        self.assertIn('/etc/wallvision/restart.env', postrm)
+        self.assertIn('rm -rf /var/lib/wallvision', postrm)
+        self.assertIn('remove|deconfigure', self.read("debian/prerm"))
+
     def test_camera_forwarding_is_opt_in_and_confirmed(self):
         helper = self.read("debian/wallvision-network-helper.py")
         handler = self.read("src/http_api/handlers/network.rs")

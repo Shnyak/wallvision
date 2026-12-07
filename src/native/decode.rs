@@ -29,6 +29,11 @@ use std::time::{Duration, Instant};
 /// legitimate stretch without a picture.
 pub const PICTURE_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Whether the last decoded picture is old enough to abandon the RTSP session.
+fn picture_timeout_expired(last_picture: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last_picture) >= PICTURE_TIMEOUT
+}
+
 /// What a decoder thread reports back about itself.
 #[derive(Default)]
 pub struct FeedStats {
@@ -461,7 +466,7 @@ impl Decoder {
                 }
                 // Checked where the decoder says "try again", since that is
                 // what a stalled one keeps saying.
-                if self.last_picture.elapsed() >= PICTURE_TIMEOUT {
+                if picture_timeout_expired(self.last_picture, Instant::now()) {
                     self.stalled = true;
                     return None;
                 }
@@ -481,6 +486,14 @@ impl Decoder {
                             if r != AVERROR_EAGAIN {
                                 return None;
                             }
+                            // Non-blocking RTSP demuxers may keep returning
+                            // EAGAIN without reaching the outer decoder-stall
+                            // check. Bound that path too, and avoid a hot spin.
+                            if picture_timeout_expired(self.last_picture, Instant::now()) {
+                                self.stalled = true;
+                                return None;
+                            }
+                            std::thread::sleep(Duration::from_millis(1));
                             continue;
                         }
                         if (*self.pkt).stream_index == self.stream_index {
@@ -848,6 +861,13 @@ unsafe fn stream_codecpar(fmt: *mut AVFormatContext, idx: c_int) -> *const AVCod
 #[cfg(test)]
 mod interrupt_tests {
     use super::*;
+
+    #[test]
+    fn picture_timeout_bounds_a_repeated_rtsp_eagain_read() {
+        let now = Instant::now();
+        assert!(!picture_timeout_expired(now - Duration::from_secs(14), now));
+        assert!(picture_timeout_expired(now - PICTURE_TIMEOUT, now));
+    }
 
     #[test]
     fn rtsp_io_is_interrupted_as_soon_as_a_source_is_no_longer_wanted() {

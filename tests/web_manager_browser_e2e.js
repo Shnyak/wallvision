@@ -91,12 +91,19 @@ async function main() {
     });
     const page = await context.newPage();
     const pageErrors = [];
+    const browserLifecycle = [];
+    browser.on("disconnected", () => browserLifecycle.push("browser disconnected"));
+    page.on("close", () => browserLifecycle.push("page closed"));
+    page.on("crash", () => browserLifecycle.push("page crashed"));
+    page.on("pageerror", (error) => browserLifecycle.push("page error: " + error.message));
     const networkApplyRequests = [];
+    const rtspDiscoveryRequests = [];
     const cameraBridgeValidationRequests = [];
     const cameraBridgeApplyRequests = [];
     const cameraBridgeConfirmRequests = [];
     const cameraBridgeDeactivateRequests = [];
     let cameraBridgeActive = false;
+    let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
     await page.route("**/api/network**", async (route) => {
@@ -171,6 +178,14 @@ async function main() {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ camera_bridge_deactivated: true }) });
       }
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
+        if (networkApplyUnauthorizedOnce) {
+          networkApplyUnauthorizedOnce = false;
+          return route.fulfill({
+            status: 401,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "unauthorized" })
+          });
+        }
         networkApplyRequests.push(request.postDataJSON());
         return route.fulfill({
           status: 200,
@@ -186,6 +201,24 @@ async function main() {
       return route.continue();
     });
 
+    await page.route("**/api/discovery/rtsp", async (route) => {
+      if (route.request().method() === "POST") {
+        rtspDiscoveryRequests.push(route.request().postDataJSON());
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            scanned_hosts: 254, scanned_ports: 3, scanned_targets: 762, elapsed_ms: 320,
+            devices: [{
+              host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
+              vendor: "Hikvision", requires_auth: true,
+              candidates: [{ label: "Основной поток", path: "/Streaming/Channels/101",
+                uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" }]
+            }]
+          })
+        });
+      }
+      return route.continue();
+    });
     await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
     await waitFor(
       page,
@@ -199,6 +232,22 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await waitFor(page, () => document.querySelector("#logs-output")?.textContent !== "Загрузка журнала…",
+      "Web Manager log panel did not load");
+    await page.locator("#logs-refresh").click();
+    assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+
+    // In the headless E2E runtime no physical CEC adapter exists: the controls
+    // must report that honestly and re-enable instead of claiming success.
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator("#tv-show").click();
+    await waitFor(page, () => document.querySelector("#toast")?.textContent.includes("native HDMI-CEC renderer is not enabled"),
+      "Unavailable HDMI-CEC command was reported as successful");
+    assert.equal(await page.locator("#tv-show").isEnabled(), true);
+    await page.locator("#tv-return").click();
+    await waitFor(page, () => document.querySelector("#toast")?.textContent.includes("native HDMI-CEC renderer is not enabled"),
+      "Unavailable HDMI-CEC return was reported as successful");
+    await page.locator('[data-tab="overview"]').click();
 
     // WPA3-SAE must expose the password field and submit the secret to the
     // transactional NetworkManager API just like WPA2-PSK.
@@ -214,10 +263,16 @@ async function main() {
     assert.equal(await page.locator("#network-password-wrap").isVisible(), true);
     await page.locator("#network-config-password").fill("browser-wpa3-secret");
     await page.locator("#network-config-submit").click();
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Protected network change did not request the master password");
+    assert.equal(await page.locator("#token").isVisible(), true);
+    await page.locator("#token").fill(serviceToken);
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
-      "WPA3 network profile was not submitted"
+      "WPA3 network profile was not retried after master-password setup"
     );
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
@@ -280,16 +335,11 @@ async function main() {
       "rtsp://127.0.0.1:8554/e2e?username=viewer&password=browser-secret&channel=1"
     );
     await page.locator("#camera-submit").click();
-    await waitFor(page, () => !document.querySelector("#login").hidden, "Camera creation did not request authorization");
-    assert.equal(await page.locator("#token").isVisible(), true);
-    await page.locator("#token").fill(serviceToken);
-    await page.locator("#master-password").fill(masterPassword);
-    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("browser_cam")
         && document.querySelector("#camera-form").hidden,
-      "Camera creation did not complete"
+      "Camera creation did not reuse the established master-password session"
     );
     assert.equal(await page.locator("#login").isVisible(), false);
 
@@ -472,6 +522,23 @@ async function main() {
       await page.locator("#camera-url").inputValue(),
       "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101"
     );
+
+    // RTSP scan results transfer a suggested path into the camera editor
+    // without guessing credentials or embedding a password in the URI.
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#discover-rtsp").click();
+    await waitFor(page, () => document.querySelector("#rtsp-discovery-list")?.textContent.includes("192.168.1.30"),
+      "RTSP discovery result did not render");
+    assert.equal(rtspDiscoveryRequests.length, 1);
+    assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
+    await page.locator(".rtsp-candidate").first().click();
+    await waitFor(page, () => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
+      "RTSP candidate was not transferred to the camera editor");
+    const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
+    assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
+    assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
+    await page.locator("#camera-cancel").click();
 
     // Mobile viewport smoke check: the navigation and Manager remain available.
     await page.setViewportSize({ width: 390, height: 844 });

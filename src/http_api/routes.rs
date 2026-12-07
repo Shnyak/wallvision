@@ -9,8 +9,8 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::http_api::handlers::{
-    backup, cameras, control, discovery, network, nvr_discovery, panels, restart, settings, status,
-    update,
+    backup, cameras, control, discovery, logs, matter, network, nvr_discovery, panels, restart,
+    rtsp_discovery, settings, status, update,
 };
 use crate::http_api::manager;
 use crate::http_api::state::AppState;
@@ -58,7 +58,39 @@ pub fn router(state: AppState) -> Router {
             "/api/discovery/nvr/channels",
             post(nvr_discovery::discover_nvr_channels).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .route(
+            "/api/discovery/rtsp",
+            post(rtsp_discovery::discover_rtsp_devices).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
         // Read-only NetworkManager inventory and on-demand Wi-Fi scan.
+        .route(
+            "/api/matter/settings",
+            get(matter::get_settings).put(matter::update_settings),
+        )
+        .route("/api/matter/status", get(matter::get_status))
+        .route(
+            "/api/matter/commissioning/open",
+            post(matter::open_commissioning_window),
+        )
+        .route(
+            "/api/matter/commissioning/close",
+            post(matter::close_commissioning_window),
+        )
+        .route("/api/matter/admin/status", get(matter::get_admin_status))
+        .route("/api/matter/admin/fabrics", get(matter::get_admin_fabrics))
+        .route(
+            "/api/matter/admin/fabrics/:fabric_index",
+            axum::routing::delete(matter::remove_fabric),
+        )
+        .route(
+            "/api/matter/admin/commissioning/open",
+            post(matter::open_enhanced_commissioning_window),
+        )
+        .route(
+            "/api/matter/admin/commissioning/revoke",
+            post(matter::revoke_enhanced_commissioning),
+        )
+        .route("/api/matter/admin/reset", post(matter::reset_all_fabrics))
         .route("/api/network", get(network::status))
         .route("/api/network/wifi/scan", post(network::scan_wifi))
         .route("/api/network/apply", post(network::apply_profile))
@@ -104,6 +136,8 @@ pub fn router(state: AppState) -> Router {
         // State control
         .route("/api/pause", post(control::pause))
         .route("/api/resume", post(control::resume))
+        .route("/api/tv/show", post(control::show_tv))
+        .route("/api/tv/return", post(control::return_tv))
         .route("/api/grid", post(control::grid))
         .route("/api/fullscreen", post(control::fullscreen))
         .route("/api/reload", post(control::reload))
@@ -139,6 +173,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/cameras/:name/snapshot", get(cameras::snapshot_camera))
         // Status
         .route("/api/status", get(status::status))
+        .route("/api/logs", get(logs::get_logs))
         .route("/api/restart", post(restart::restart))
         .route("/api/update/check", get(update::check))
         .route("/api/update/status", get(update::update_status))

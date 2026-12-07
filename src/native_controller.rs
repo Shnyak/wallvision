@@ -20,6 +20,7 @@ pub struct NativeRendererController {
     decoder_status: Arc<RwLock<HashMap<String, serde_json::Value>>>,
     display_on: AtomicBool,
     renderer_state: watch::Sender<Option<serde_json::Value>>,
+    cec_result: watch::Sender<Option<serde_json::Value>>,
 }
 
 impl NativeRendererController {
@@ -35,6 +36,7 @@ impl NativeRendererController {
             .unwrap_or_else(|| PathBuf::from("wallvision-native"));
 
         let (renderer_state, _) = watch::channel(None);
+        let (cec_result, _) = watch::channel(None);
         Self {
             config_path: config_path.into(),
             binary_path,
@@ -43,6 +45,7 @@ impl NativeRendererController {
             decoder_status: Arc::new(RwLock::new(HashMap::new())),
             display_on: AtomicBool::new(initial_display_on),
             renderer_state,
+            cec_result,
         }
     }
 
@@ -163,6 +166,63 @@ impl NativeRendererController {
         }
     }
 
+    pub async fn show_tv(&self) -> anyhow::Result<()> {
+        self.cec_command("CEC_SHOW", "show").await
+    }
+
+    pub async fn return_tv(&self) -> anyhow::Result<()> {
+        self.cec_command("CEC_RETURN", "return").await
+    }
+
+    async fn cec_command(&self, command: &str, expected: &str) -> anyhow::Result<()> {
+        let _operation = self.operation.lock().await;
+        self.cec_result.send_replace(None);
+        let mut receiver = self.cec_result.subscribe();
+        {
+            let mut guard = self.child.lock().await;
+            let running = guard
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
+            if running.child.try_wait()?.is_some() {
+                anyhow::bail!("native renderer is not running");
+            }
+            running
+                .stdin
+                .write_all(format!("{command}\n").as_bytes())
+                .await?;
+            running.stdin.flush().await?;
+        }
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let result = receiver
+                .borrow()
+                .as_ref()
+                .cloned()
+                .filter(|v| v.get("command").and_then(|x| x.as_str()) == Some(expected));
+            if let Some(result) = result {
+                if result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                    return Ok(());
+                }
+                anyhow::bail!(
+                    "{}",
+                    result
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("HDMI-CEC command failed")
+                );
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                anyhow::bail!("timed out waiting for HDMI-CEC command result");
+            }
+            match tokio::time::timeout(remaining, receiver.changed()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => anyhow::bail!("native renderer status channel closed"),
+                Err(_) => anyhow::bail!("timed out waiting for HDMI-CEC command result"),
+            }
+        }
+    }
+
     pub async fn set_display_power(&self, on: bool) -> anyhow::Result<()> {
         // Keep the requested state even if the child is currently unavailable;
         // the next renderer start must honor the API's persisted preference.
@@ -229,6 +289,7 @@ impl NativeRendererController {
             .ok_or_else(|| anyhow::anyhow!("failed to open native renderer stdout"))?;
         let decoder_status = self.decoder_status.clone();
         let renderer_state = self.renderer_state.clone();
+        let cec_result = self.cec_result.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -243,6 +304,13 @@ impl NativeRendererController {
                         Err(error) => {
                             tracing::warn!("invalid native renderer state event: {error}")
                         }
+                    }
+                } else if let Some(payload) = line.strip_prefix("WALLVISION_CEC_RESULT ") {
+                    match serde_json::from_str::<serde_json::Value>(payload) {
+                        Ok(result) => {
+                            cec_result.send_replace(Some(result));
+                        }
+                        Err(error) => tracing::warn!("invalid native CEC result: {error}"),
                     }
                 } else if let Some(payload) = line.strip_prefix("WALLVISION_DECODER_STATUS ") {
                     match serde_json::from_str::<serde_json::Value>(payload) {

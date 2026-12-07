@@ -52,6 +52,14 @@
           <p id="decoder-status-empty" class="muted">Данные о декодерах ещё не получены.</p>
         </section>
         <section class="panel system-tools">
+          <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
+          <div class="actions">
+            <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>
+            <button id="logs-refresh" class="secondary" type="button">Обновить журнал</button>
+          </div>
+          <pre id="logs-output" class="update-log">Загрузка журнала…</pre>
+        </section>
+        <section class="panel system-tools">
           <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и перезапуск системы</p></div></div>
           <div class="actions">
             <button id="update-check" class="secondary" type="button">Проверить обновления</button>
@@ -67,7 +75,10 @@
         <div class="section-heading"><div><h1>Камеры</h1><p class="muted">Управление RTSP-источниками</p></div><button id="camera-add-toggle">Добавить камеру</button></div>
         <form id="camera-form" class="panel form-grid" hidden>
           <label>Идентификатор<input id="camera-name" required pattern="[A-Za-z0-9_-]+" maxlength="48"></label>
-          <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://user:password@camera/stream"></label>
+          <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
+          <label>Логин RTSP<input id="camera-username" autocomplete="off"></label>
+          <label>Пароль RTSP<input id="camera-password" type="password" autocomplete="new-password"></label>
+          <p class="muted wide">Логин и пароль будут добавлены к RTSP URL при сохранении. При изменении камеры для замены учётных данных заполните оба поля; пустые поля сохраняют текущий пароль.</p>
           <label class="wide">URL основного потока для fullscreen (необязательно)<input id="camera-fullscreen" type="text" placeholder="rtsp://..."></label>
           <label>Декодер<select id="camera-decoder"><option value="auto">Автоматически</option><option value="hardware">Аппаратный</option><option value="software">Программный</option></select></label>
           <div class="actions wide"><button id="camera-submit" type="submit">Сохранить камеру</button><button type="button" id="camera-cancel" class="secondary">Отмена</button></div>
@@ -77,7 +88,7 @@
       </section>
 
       <section id="tab-discovery" class="tab-page" hidden>
-        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">ONVIF WS-Discovery в локальной сети. Поиск выполняется только по запросу.</p></div><button id="discover-onvif">Найти ONVIF-устройства</button></div>
+        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">ONVIF WS-Discovery и ограниченный RTSP TCP scan по выбранным CIDR. Поиск выполняется только по запросу.</p></div><div class="actions"><button id="discover-onvif">Найти ONVIF</button><button id="discover-rtsp" class="secondary">Найти RTSP</button></div></div>
         <div class="panel form-grid">
           <label>Сетевой адаптер<select id="discovery-interface"><option value="">По таблице маршрутизации</option></select></label>
           <label>Основная подсеть (необязательно)<input id="discovery-subnet" placeholder="192.168.1.0/24"></label>
@@ -87,6 +98,11 @@
           <p id="discovery-status" class="muted wide">Поиск отправляется через выбранный адаптер. Основная и дополнительные CIDR задают объединённый фильтр ответов.</p>
         </div>
         <div id="discovery-list" class="list"></div>
+         <div class="panel">
+           <h2>RTSP-устройства</h2>
+           <p id="rtsp-discovery-status" class="muted">Проверка выбранных IPv4 CIDR и стандартных RTSP-портов. Авторизация не перебирается.</p>
+           <div id="rtsp-discovery-list" class="list"></div>
+         </div>
         <div class="panel nvr-panel">
           <div class="section-heading">
             <div>
@@ -153,6 +169,8 @@
         <div class="section-heading"><div><h1>Экран</h1><p class="muted">Питание дисплея и параметры отображения</p></div></div>
         <div class="panel">
           <div class="actions"><button id="screen-on">Включить экран</button><button id="screen-off" class="secondary">Выключить экран</button></div>
+          <div class="actions"><button id="tv-show">Переключить ТВ на WallVision</button><button id="tv-return" class="secondary">Освободить HDMI-вход</button></div>
+          <p class="muted">Для возврата должен быть ранее обнаружен активный внешний источник. WallVision отправляет HDMI-CEC Inactive Source; конкретный вход (например, ТВ-приставку) выбирает сам телевизор.</p>
           <form id="settings-form" class="form-grid settings-grid">
             <label>Интервал ротации, сек<input id="rotation" type="number" min="0" max="86400"></label>
             <label>Таймаут fullscreen, сек<input id="fullscreen-timeout" type="number" min="0" max="86400"></label>
@@ -290,9 +308,49 @@
       <section id="tab-integrations" class="tab-page" hidden>
         <div class="section-heading"><div><h1>Интеграции</h1><p class="muted">Подключение внешних систем</p></div></div>
         <article class="panel integration-card">
-          <div><h2>Matter Bridge</h2><p class="muted">Локальная публикация панелей, экрана и состояния WallVision для Home Assistant, Алисы и других Matter-контроллеров.</p></div>
-          <span class="status-pill pending">В разработке</span>
-          <p class="muted">Сопряжение, список публикуемых устройств и Multi-Admin появятся после проверки Matter-стека на ARM64. Камеры Matter — отдельный этап.</p>
+          <div class="integration-heading">
+            <div><h2>Matter Bridge</h2><p class="muted">Публикация панелей и дисплея WallVision как управляемых Matter-устройств.</p></div>
+            <span id="matter-status" class="status-pill pending">Проверка…</span>
+          </div>
+          <div class="form-grid">
+            <label class="checkbox-row wide"><input id="matter-enabled" type="checkbox"> Включить Matter Bridge</label>
+            <label class="checkbox-row wide"><input id="matter-development-credentials" type="checkbox"> Разрешить тестовые сертификаты (только для лабораторной проверки)</label>
+            <label class="wide">Сетевой интерфейс Matter
+              <input id="matter-network-interface" type="text" maxlength="15" placeholder="Автоматически — интерфейс маршрута по умолчанию">
+            </label>
+            <p id="matter-unavailable" class="muted wide" hidden>Эта сборка не содержит Matter runtime. Нужен пакет с поддержкой Matter (ARM64).</p>
+            <p class="muted wide">WallVision хранит собственный административный Fabric. Для добавления Home Assistant, Apple Home, Google Home или другой экосистемы откройте Enhanced Commissioning.</p>
+            <div class="button-row wide">
+              <button id="matter-open-window" type="button" class="secondary" disabled>Открыть Enhanced Commissioning (5 минут)</button>
+              <button id="matter-close-window" type="button" class="secondary" hidden>Отозвать окно сопряжения</button>
+            </div>
+            <section id="matter-pairing-data" class="wide" hidden aria-live="polite">
+              <p><strong>Ручной код Matter</strong></p>
+              <code id="matter-manual-code"></code>
+              <p><strong>QR-код для сопряжения Matter</strong></p>
+              <img id="matter-qr-image" class="matter-qr-image" alt="QR-код Matter для сопряжения" hidden>
+              <p><strong>Текст QR payload</strong></p>
+              <code id="matter-qr-payload"></code>
+              <p class="muted">Не публикуйте QR-код, ручной код или payload: они позволяют начать сопряжение, пока окно открыто.</p>
+            </section>
+            <p id="matter-pairing-message" class="muted wide" role="status"></p>
+            <p class="muted wide">Тестовые сертификаты не предназначены для публичного сопряжения с коммерческими экосистемами: для production потребуется собственная цепочка аттестации VID/PID и DAC/PAI/PAA. По умолчанию Matter выключен.</p>
+            <p class="muted wide">QR-код формируется локально на Raspberry Pi. Manual code и QR payload позволяют добавить ещё одного администратора, пока окно открыто.</p>
+            <section class="wide matter-fabric-management" aria-labelledby="matter-admin-heading">
+              <div class="integration-heading"><div><h3 id="matter-admin-heading">Администраторы Matter</h3><p class="muted">Список Fabric считывается непосредственно с WallVision. Собственный Fabric защищён от удаления.</p></div><span id="matter-admin-status" class="status-pill pending">Инициализация…</span></div>
+              <div id="matter-fabrics-list" class="matter-fabrics-list" aria-live="polite"></div>
+              <div class="button-row">
+                <button id="matter-refresh-fabrics" type="button" class="secondary">Обновить список</button>
+                <button id="matter-reset-fabrics" type="button" class="danger-button" disabled>Сбросить все Matter Fabric…</button>
+              </div>
+              <p class="muted">Полный сброс удалит доступ всех внешних экосистем и заново подключит WallVision как первого администратора. Требуется отдельное подтверждение.</p>
+            </section>
+            <div class="button-row wide">
+              <button id="matter-save" type="button">Сохранить настройки</button>
+              <button id="matter-restart" type="button" class="secondary" hidden>Перезапустить Raspberry Pi</button>
+            </div>
+            <p id="matter-message" class="muted wide" role="status"></p>
+          </div>
         </article>
         <article class="panel integration-card">
           <div><h2>Home Assistant</h2><p class="muted">Настройки WallVision остаются здесь. HA будет подключаться как контроллер Matter; существующая интеграция HA пока сохраняется для совместимости.</p></div>

@@ -30,11 +30,11 @@
 //! not it pauses off screen.
 
 use super::ffi::*;
-use rustix::event::{poll, PollFd, PollFlags};
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use rustix::ioctl::{self, opcode, Getter, Setter, Updater};
 use std::fs::File;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type ConnectorInfo = Getter<{ opcode::read::<cec_connector_info>(b'a', 10) }, cec_connector_info>;
@@ -69,8 +69,8 @@ pub fn release() {
 }
 
 /// What a display's television tells the wall.
-#[derive(Default)]
 pub struct Tv {
+    command_tx: mpsc::Sender<CecCommand>,
     /// Whether it is showing the wall.
     pub watched: AtomicBool,
     /// The keys pressed on its remote since the wall last took them, as CEC
@@ -79,13 +79,43 @@ pub struct Tv {
     pub keys: Mutex<Vec<u8>>,
 }
 
+enum CecCommand {
+    Show(mpsc::SyncSender<Result<(), String>>),
+    Return(mpsc::SyncSender<Result<(), String>>),
+}
+
+impl Tv {
+    fn request(
+        &self,
+        command: impl FnOnce(mpsc::SyncSender<Result<(), String>>) -> CecCommand,
+    ) -> Result<(), String> {
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.command_tx
+            .send(command(tx))
+            .map_err(|_| "CEC listener is no longer running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(3))
+            .map_err(|_| "timed out waiting for HDMI-CEC response".to_string())?
+    }
+
+    pub fn show(&self) -> Result<(), String> {
+        self.request(CecCommand::Show)
+    }
+
+    pub fn return_to_previous(&self) -> Result<(), String> {
+        self.request(CecCommand::Return)
+    }
+}
+
 /// Watch the display on `connector` of `card`, and say whether it is being
 /// watched, and what is pressed on its remote.
 ///
 /// An error when it has no CEC adapter this process can use, saying why.
 pub fn watch(card: u32, connector: u32, name: &str) -> Result<Arc<Tv>, String> {
     let adapter = find(card, connector)?;
+    let (command_tx, command_rx) = mpsc::channel();
+    let previous_source = Arc::new(Mutex::new(None));
     let tv = Arc::new(Tv {
+        command_tx,
         watched: AtomicBool::new(true),
         keys: Mutex::default(),
     });
@@ -93,6 +123,8 @@ pub fn watch(card: u32, connector: u32, name: &str) -> Result<Arc<Tv>, String> {
         adapter,
         name: name.to_string(),
         tv: tv.clone(),
+        commands: command_rx,
+        previous_source,
         ours: CEC_PHYS_ADDR_INVALID as u16,
         claimed: false,
         asleep: false,
@@ -100,12 +132,27 @@ pub fn watch(card: u32, connector: u32, name: &str) -> Result<Arc<Tv>, String> {
         asked: None,
         questioned: None,
         refused: false,
+        #[cfg(test)]
+        transmit_result: None,
     };
     if let Ok(dup) = bus.adapter.try_clone() {
         CLAIMED.lock().unwrap().push(dup);
     }
     std::thread::spawn(move || bus.run());
     Ok(tv)
+}
+
+/// Watch the CEC adapter attached to a named DRM connector (for example
+/// HDMI-A-1), resolving the kernel connector ID through sysfs.
+pub fn watch_output(card: u32, connector_name: &str) -> Result<Arc<Tv>, String> {
+    let path = format!("/sys/class/drm/card{card}-{connector_name}/connector_id");
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| format!("could not read DRM connector ID from {path}: {e}"))?;
+    let connector = raw
+        .trim()
+        .parse::<u32>()
+        .map_err(|e| format!("invalid DRM connector ID in {path}: {e}"))?;
+    watch(card, connector, connector_name)
 }
 
 /// The adapter that drives this connector, set up to hear the television.
@@ -169,7 +216,7 @@ fn claim(file: &File) -> Result<(), String> {
         want.primary_device_type[0] = CEC_OP_PRIM_DEVTYPE_PLAYBACK as u8;
         want.all_device_types[0] = CEC_OP_ALL_DEVTYPE_PLAYBACK as u8;
         // What the television lists the input as.
-        for (to, from) in want.osd_name.iter_mut().zip(b"WallVision") {
+        for (to, from) in want.osd_name.iter_mut().zip(b"viewpie") {
             *to = *from as _;
         }
         unsafe { ioctl::ioctl(file, SetLogAddrs::new(&mut want)) }
@@ -188,6 +235,8 @@ struct Bus {
     adapter: File,
     name: String,
     tv: Arc<Tv>,
+    commands: mpsc::Receiver<CecCommand>,
+    previous_source: Arc<Mutex<Option<u16>>>,
     /// This display's physical address: which input of the television, and
     /// of anything between, it is plugged into. Invalid while unplugged.
     ours: u16,
@@ -206,6 +255,8 @@ struct Bus {
     questioned: Option<Instant>,
     /// Whether the kernel has refused a message, which is said once.
     refused: bool,
+    #[cfg(test)]
+    transmit_result: Option<bool>,
 }
 
 /// How often a sleeping television may be asked whether it has woken, which
@@ -222,14 +273,23 @@ impl Bus {
         let addr = unsafe { ioctl::ioctl(&self.adapter, PhysAddr::new()) }
             .unwrap_or(CEC_PHYS_ADDR_INVALID as u16);
         self.address_changed(addr);
+        let poll_timeout = Timespec::try_from(Duration::from_millis(100))
+            .expect("100ms is a valid rustix poll timeout");
         loop {
-            let mut fds = [PollFd::new(&self.adapter, PollFlags::IN | PollFlags::PRI)];
-            if let Err(e) = poll(&mut fds, None) {
-                eprintln!("{}: CEC: {e}; no longer watching", self.name);
-                self.set(true, "");
-                return;
-            }
-            let ready = fds[0].revents();
+            let poll_result = {
+                let mut fds = [PollFd::new(&self.adapter, PollFlags::IN | PollFlags::PRI)];
+                poll(&mut fds, Some(&poll_timeout)).map(|_| fds[0].revents())
+            };
+            let ready = match poll_result {
+                Ok(ready) => ready,
+                Err(error) => {
+                    eprintln!("{}: CEC: {error}; no longer watching", self.name);
+                    self.set(true, "");
+                    return;
+                }
+            };
+            // The PollFd borrow of self.adapter has ended before mutating self.
+            self.commands();
             if ready.contains(PollFlags::PRI) {
                 self.event();
             }
@@ -237,6 +297,50 @@ impl Bus {
                 let mut msg = cec_msg::default();
                 if unsafe { ioctl::ioctl(&self.adapter, Receive::new(&mut msg)) }.is_ok() {
                     self.heard(&msg);
+                }
+            }
+        }
+    }
+
+    fn commands(&mut self) {
+        while let Ok(command) = self.commands.try_recv() {
+            match command {
+                CecCommand::Show(reply) => {
+                    let result = if self.ours == CEC_PHYS_ADDR_INVALID as u16 {
+                        Err("WallVision HDMI connector has no CEC physical address".into())
+                    } else if self.claim() {
+                        self.set(true, "WallVision selected by request");
+                        Ok(())
+                    } else {
+                        Err("could not transmit the HDMI-CEC Active Source command".into())
+                    };
+                    let _ = reply.send(result);
+                }
+                CecCommand::Return(reply) => {
+                    let target = *self.previous_source.lock().unwrap();
+                    let result = match target {
+                        Some(_) if self.ours != CEC_PHYS_ADDR_INVALID as u16 => {
+                            let [hi, lo] = self.ours.to_be_bytes();
+                            // INACTIVE_SOURCE is the standards-compliant way
+                            // for the current source to tell the TV it is
+                            // relinquishing the screen. The TV may then select
+                            // its own tuner or request another source. CEC does
+                            // not let a playback device issue SET_STREAM_PATH:
+                            // that opcode is TV-originated.
+                            if self.send(CEC_LOG_ADDR_TV as u8, &[0x9d, hi, lo]) {
+                                self.claimed = false;
+                                Ok(())
+                            } else {
+                                Err("could not transmit the HDMI-CEC Inactive Source command"
+                                    .into())
+                            }
+                        }
+                        Some(_) => {
+                            Err("WallVision HDMI connector has no CEC physical address".into())
+                        }
+                        None => Err("no previous HDMI source has been observed yet".into()),
+                    };
+                    let _ = reply.send(result);
                 }
             }
         }
@@ -427,6 +531,9 @@ impl Bus {
         // input and says so would be overruled by its answer to whether it
         // is on, which only says that it is.
         self.asleep = false;
+        if at != self.ours {
+            *self.previous_source.lock().unwrap() = Some(at);
+        }
         if at == self.ours {
             if !self.claimed {
                 self.claim();
@@ -468,13 +575,14 @@ impl Bus {
         self.ours & mask == at
     }
 
-    fn claim(&mut self) {
-        self.claimed = true;
+    fn claim(&mut self) -> bool {
         let [hi, lo] = self.ours.to_be_bytes();
-        self.send(
+        let sent = self.send(
             CEC_LOG_ADDR_BROADCAST as u8,
             &[CEC_MSG_ACTIVE_SOURCE as u8, hi, lo],
         );
+        self.claimed = sent;
+        sent
     }
 
     fn set(&self, watched: bool, why: &str) {
@@ -489,17 +597,21 @@ impl Bus {
     /// everything, and a missed reply is only a question asked again at the
     /// next change. A message the kernel refuses is, once, since it means the
     /// wall cannot say anything at all.
-    fn send(&mut self, to: u8, body: &[u8]) {
+    fn send(&mut self, to: u8, body: &[u8]) -> bool {
+        #[cfg(test)]
+        if let Some(result) = self.transmit_result {
+            return result;
+        }
         // From the adapter's own logical address, which the kernel wants
         // written in rather than filling it in: a message that names another
         // is refused. Read each time, since it is claimed again whenever
         // the display is plugged back in, and messages are few.
         let Ok(addrs) = (unsafe { ioctl::ioctl(&self.adapter, GetLogAddrs::new()) }) else {
-            return;
+            return false;
         };
         let me = addrs.log_addr[0];
         if addrs.num_log_addrs == 0 || me as u32 == CEC_LOG_ADDR_INVALID {
-            return;
+            return false;
         }
         let mut msg = cec_msg {
             len: 1 + body.len() as u32,
@@ -507,10 +619,14 @@ impl Bus {
         };
         msg.msg[0] = (me << 4) | to;
         msg.msg[1..=body.len()].copy_from_slice(body);
-        if let Err(e) = unsafe { ioctl::ioctl(&self.adapter, Transmit::new(&mut msg)) } {
-            if !self.refused {
-                self.refused = true;
-                eprintln!("{}: CEC: could not send: {e}", self.name);
+        match unsafe { ioctl::ioctl(&self.adapter, Transmit::new(&mut msg)) } {
+            Ok(_) => true,
+            Err(e) => {
+                if !self.refused {
+                    self.refused = true;
+                    eprintln!("{}: CEC: could not send: {e}", self.name);
+                }
+                false
             }
         }
     }
@@ -543,10 +659,19 @@ mod tests {
     use super::*;
 
     fn at(ours: u16) -> Bus {
+        let (command_tx, command_rx) = mpsc::channel();
+        let previous_source = Arc::new(Mutex::new(None));
+        let tv = Arc::new(Tv {
+            command_tx,
+            watched: AtomicBool::new(true),
+            keys: Mutex::default(),
+        });
         Bus {
             adapter: File::open("/dev/null").unwrap(),
             name: String::new(),
-            tv: Arc::default(),
+            tv,
+            commands: command_rx,
+            previous_source,
             ours,
             claimed: false,
             asleep: false,
@@ -554,6 +679,7 @@ mod tests {
             asked: None,
             questioned: None,
             refused: false,
+            transmit_result: Some(true),
         }
     }
 
@@ -584,6 +710,15 @@ mod tests {
 
     fn tv_is_active(bus: &mut Bus) {
         bus.heard(&msg(0, 15, &[CEC_MSG_ACTIVE_SOURCE as u8, 0, 0]));
+    }
+
+    #[test]
+    fn last_external_source_is_remembered_when_the_tv_leaves_wallvision() {
+        let mut wall = at(0x1000);
+        wall.showing(0x2000, "set-top box".into());
+        assert_eq!(*wall.previous_source.lock().unwrap(), Some(0x2000));
+        wall.showing(0x1000, "WallVision".into());
+        assert_eq!(*wall.previous_source.lock().unwrap(), Some(0x2000));
     }
 
     #[test]

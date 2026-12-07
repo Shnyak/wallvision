@@ -11,11 +11,12 @@ use thiserror::Error;
 
 use crate::http_api::state::{AppState, WallCommand};
 
-/// Reserved endpoint ID for the physical display power control.
-pub const DISPLAY_ENDPOINT_ID: u16 = 254;
-/// Endpoint IDs 1..=253 are reserved for configured panels.
-pub const FIRST_PANEL_ENDPOINT_ID: u16 = 1;
-pub const LAST_PANEL_ENDPOINT_ID: u16 = DISPLAY_ENDPOINT_ID - 1;
+/// Reserved endpoint ID for the Matter Aggregator device.
+pub const AGGREGATOR_ENDPOINT_ID: u16 = 1;
+/// Endpoint IDs 2..=254 are reserved for configured panels.
+pub const FIRST_PANEL_ENDPOINT_ID: u16 = 2;
+pub const LAST_PANEL_ENDPOINT_ID: u16 = 254;
+pub const DISPLAY_ENDPOINT_ID: u16 = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanelEndpoint {
@@ -46,14 +47,14 @@ pub enum BridgeError {
     ActivePanelCannotBeDisabled,
     #[error("WallVision command dispatcher is unavailable")]
     DispatcherUnavailable,
+    #[error("Matter endpoint registry failed: {0}")]
+    EndpointRegistry(String),
 }
 
 /// Typed command surface consumed by Matter cluster handlers.
 ///
-/// Panel endpoint IDs are assigned deterministically from the sorted panel
-/// IDs for the current configuration. They are descriptive identifiers, not
-/// persistent Matter endpoint identities; a later persistence layer must
-/// store endpoint-to-panel assignments before production commissioning.
+/// The protocol layer uses snapshot_with_registry so endpoint identities
+/// remain stable across panel edits, restarts and controller rediscovery.
 #[derive(Clone)]
 pub struct MatterCoreAdapter {
     state: AppState,
@@ -78,6 +79,42 @@ impl MatterCoreAdapter {
             .enumerate()
             .map(|(index, (panel_id, panel))| PanelEndpoint {
                 endpoint_id: FIRST_PANEL_ENDPOINT_ID + index as u16,
+                label: panel.name,
+                active: panel_id == active_panel,
+                panel_id,
+            })
+            .collect();
+
+        Ok(BridgeSnapshot {
+            active_panel,
+            display_on,
+            panels,
+        })
+    }
+
+    /// Return a snapshot using persistent Matter endpoint identities.
+    ///
+    /// The caller owns the registry for the lifetime of the Matter runtime.
+    /// Registry writes happen only when a new panel is first published.
+    pub async fn snapshot_with_registry(
+        &self,
+        registry: &mut crate::matter_endpoint_registry::PanelEndpointRegistry,
+    ) -> Result<BridgeSnapshot, BridgeError> {
+        let active_panel = self.state.manager.active_id().await;
+        let display_on = !self.state.wall_state.read().await.paused;
+        let configured = self.state.manager.list().await;
+        if configured.len() > LAST_PANEL_ENDPOINT_ID as usize {
+            return Err(BridgeError::TooManyPanels);
+        }
+
+        let endpoint_ids = registry
+            .reconcile(configured.iter().map(|(panel_id, _)| panel_id.clone()))
+            .map_err(|error| BridgeError::EndpointRegistry(error.to_string()))?;
+
+        let panels = configured
+            .into_iter()
+            .map(|(panel_id, panel)| PanelEndpoint {
+                endpoint_id: endpoint_ids[&panel_id],
                 label: panel.name,
                 active: panel_id == active_panel,
                 panel_id,
@@ -189,9 +226,10 @@ mod tests {
 
     #[test]
     fn endpoint_id_ranges_do_not_overlap() {
-        assert_eq!(FIRST_PANEL_ENDPOINT_ID, 1);
-        assert_eq!(LAST_PANEL_ENDPOINT_ID, 253);
-        assert_eq!(DISPLAY_ENDPOINT_ID, 254);
+        assert_eq!(AGGREGATOR_ENDPOINT_ID, 1);
+        assert_eq!(FIRST_PANEL_ENDPOINT_ID, 2);
+        assert_eq!(LAST_PANEL_ENDPOINT_ID, 254);
+        assert_eq!(DISPLAY_ENDPOINT_ID, 255);
         assert!(LAST_PANEL_ENDPOINT_ID < DISPLAY_ENDPOINT_ID);
     }
 
@@ -205,6 +243,6 @@ mod tests {
             .map(|(index, id)| (FIRST_PANEL_ENDPOINT_ID + index as u16, *id))
             .collect();
 
-        assert_eq!(endpoints, vec![(1, "garage"), (2, "house"), (3, "yard")]);
+        assert_eq!(endpoints, vec![(2, "garage"), (3, "house"), (4, "yard")]);
     }
 }

@@ -617,12 +617,12 @@ fn xml_escape(value: &str) -> String {
 }
 
 #[derive(Clone, Copy)]
-struct Ipv4Cidr {
-    network: u32,
-    prefix: u8,
+pub(crate) struct Ipv4Cidr {
+    pub(crate) network: u32,
+    pub(crate) prefix: u8,
 }
 
-fn valid_discovery_interface(value: &str) -> bool {
+pub(crate) fn valid_discovery_interface(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 15
         && value
@@ -630,7 +630,9 @@ fn valid_discovery_interface(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':'))
 }
 
-async fn interface_ipv4_address(interface: &str) -> Result<(Ipv4Addr, Ipv4Cidr), ApiError> {
+pub(crate) async fn interface_ipv4_address(
+    interface: &str,
+) -> Result<(Ipv4Addr, Ipv4Cidr), ApiError> {
     let output = tokio::time::timeout(
         Duration::from_secs(3),
         Command::new("/usr/sbin/ip")
@@ -673,7 +675,7 @@ fn parse_interface_ipv4(output: &str) -> Option<(Ipv4Addr, Ipv4Cidr)> {
     None
 }
 
-fn parse_cidr(value: &str) -> Result<Ipv4Cidr, String> {
+pub(crate) fn parse_cidr(value: &str) -> Result<Ipv4Cidr, String> {
     let (address, prefix) = value
         .split_once('/')
         .ok_or_else(|| "subnet must use CIDR notation, for example 192.168.1.0/24".to_string())?;

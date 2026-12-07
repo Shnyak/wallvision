@@ -10,12 +10,41 @@ It receives only the supplementary `video` and `render` groups and the
 specific systemd capability required for reboot. It does not run as root and
 has no general sudo or polkit grant.
 
-Every `/api/*` route requires either a valid Web Manager session or the
-installation Bearer token. The browser uses a master password and a 12-hour
-HttpOnly, SameSite session cookie. Home Assistant and local command-line
-clients can use the installation token. Keep port 8080 on a trusted LAN or
-behind a correctly configured TLS reverse proxy; the default HTTP listener is
-not encrypted.
+The API deliberately separates public local operation from protected
+configuration:
+
+- The static Manager shell, authentication status/login/logout, read-only
+  inventory/status, bounded redacted application logs, discovery, and live
+  playback/display controls are available without a master-password session.
+  Camera RTSP credentials are masked in camera API responses. Treat these
+  endpoints and their metadata as visible to clients on the trusted LAN.
+- All state-changing API routes require either a valid Web Manager session
+  or the installation Bearer token by default. Only an explicit allowlist of
+  local operational actions (playback/display controls, camera tests, Wi-Fi
+  scans, bounded device discovery, and panel activation) is exempt. Encrypted
+  backup export/restore use their independent passphrase and same-origin
+  protection. Configuration and system changes—including camera and panel
+  CRUD/reordering, display settings, Matter administration, NetworkManager
+  profiles, Camera Bridge and forwarding changes, reload/restart, and update
+  installation—require the operator session or installation token. New
+  mutation routes are protected unless deliberately added to the operational
+  allowlist.
+- Initial master-password setup is one-time and requires the installation
+  Bearer token. Login and logout are public authentication endpoints; state
+  changing browser requests with an Origin header must match both the request
+  Host and the configured public scheme.
+- The browser uses a 12-hour HttpOnly, SameSite=Strict session cookie, with
+  the Secure attribute when the public scheme is HTTPS. It retries a protected
+  action once after prompting for the master password when the session has
+  expired. Home Assistant and local command-line clients can use the
+  installation token for protected operations.
+
+Keep port 8080 on a trusted LAN or behind a correctly configured TLS reverse
+proxy; the default HTTP listener is not encrypted. When TLS terminates at a
+reverse proxy, set `WALLVISION_PUBLIC_SCHEME=https` in
+`/etc/wallvision/restart.env` and preserve the original Host header. Direct
+HTTP installations use the default `http` scheme. The daemon rejects an
+invalid scheme value rather than weakening the Origin check.
 
 An administrator can read the initial token locally:
 

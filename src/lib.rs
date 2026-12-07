@@ -20,7 +20,13 @@ pub mod config;
 pub mod feed;
 pub mod http_api;
 pub mod kms;
+pub mod log_buffer;
+#[cfg(feature = "matter")]
+pub mod matter_admin;
 pub mod matter_bridge;
+pub mod matter_endpoint_registry;
+#[cfg(feature = "matter")]
+pub mod matter_runtime;
 #[cfg(feature = "native-pipeline")]
 pub mod native;
 pub mod native_controller;

@@ -11,8 +11,9 @@ Matter carries standard control and state, not video. RTSP URLs, camera streams,
 ## First-phase device model
 
 - One bridge/node identity for a WallVision installation.
-- One standard On/Off endpoint for each configured panel. Exactly one panel may be active through this endpoint group; selecting one endpoint routes to the existing Core panel-selection operation and updates the reported states consistently.
-- One standard On/Off endpoint for the physical display/screen control, routed through the existing screen-control operation where available.
+- Root endpoint `0` and Aggregator endpoint `1`.
+- One bridged-node endpoint for each configured panel, assigned persistently from `2..=254`, with Bridged Basic Information and standard On/Off clusters. Exactly one panel may be active; selecting one endpoint routes to the existing Core panel-selection operation and updates the reported states consistently.
+- A separate display/screen endpoint `255`, routed through the existing screen-control operation where available.
 - Standard root-node Basic Information, Descriptor, access-control, commissioning and operational-credentials behavior supplied by the Matter stack.
 - Availability/diagnostics only through appropriate standard clusters; do not invent vendor-specific clusters for ordinary panel and screen controls.
 
@@ -36,14 +37,14 @@ No dependency is approved for the production build until the feature-gated ARM64
 
 ## Implementation stages
 
-1. **Compile-time isolation:** add an opt-in Cargo feature and a minimal Matter module/binary path. Default builds must not pull Matter crates or change runtime behavior.
-2. **Linux ARM64 accessory PoC:** start one standard On/Off endpoint, generate onboarding data, advertise via real Linux mDNS, commission from an independent non-HA controller/tool, read and toggle the attribute.
-3. **Persistence:** restart WallVision and prove the fabric and operational state survive. Verify file permissions and explicit reset behavior.
-4. **Core routing:** route On/Off to a typed Core adapter, with tests for panel exclusivity, unknown endpoint IDs, unavailable panels and screen-control errors.
-5. **Multi-Admin:** add a second fabric/controller using standard commissioning handover and prove both controllers can read state and issue commands without desynchronization.
-6. **Product integration:** Web Manager enable/commission/status/revoke controls, QR/manual pairing code, endpoint selection, logs with secrets redacted, package dependencies and service lifecycle.
-7. **Compatibility and resource validation:** test representative controllers and record exact model/OS/app versions; measure idle/commissioned RAM and CPU on Raspberry Pi 3 Model B+ (1 GB). Matter failure must not block video.
-8. **Release gate:** Bookworm armhf/arm64 and Trixie arm64 package builds, no-Docker CI, installation/upgrade/rollback tests. Do not mark the feature supported until external commissioning and Pi hardware validation pass.
+1. **Compile-time isolation — implemented:** the Matter stack is behind the opt-in Cargo feature `matter`; default builds do not pull its dependencies or start the runtime.
+2. **Bridge runtime — implemented in code, hardware proof pending:** root and Aggregator endpoints, persistent panel endpoints, a separate display endpoint, Bridged Basic Information and On/Off clusters are built by the runtime. Linux mDNS uses the selected uplink interface.
+3. **Persistence — implemented in code, restart proof pending:** endpoint identities are stored in the WallVision Matter state directory; rs-matter fabric/operational state uses its persistent directory store. Both directories are owner-only.
+4. **Core routing — implemented:** On/Off writes route through the typed Core adapter to panel selection and display power. Core remains the only configuration authority.
+5. **Multi-Admin — implemented in code, interoperability pending:** Enhanced Commissioning opens a second-administrator window through the persistent local administrator CASE session; Fabric inventory/removal, commissioning revoke and explicit reset/recommission are exposed through authenticated Web Manager APIs. Unit/CI coverage verifies local-Fabric protection and safe local-admin bootstrap. External commissioning with two independent controllers, concurrent CASE sessions and restart recovery remains an acceptance gate.
+6. **Web Manager — administration controls implemented in code:** enable/disable, explicit development-credential opt-in, network-interface override, runtime status, guarded host-restart action, authenticated Basic and Enhanced Commissioning windows, manual code, QR payload and a locally generated SVG QR image. The QR image is generated on the WallVision host; no third-party QR service is used. The authenticated admin UI also lists Fabrics, protects the local administrator Fabric, removes external Fabrics, revokes commissioning and performs an explicit-confirmation full reset/recommission. External-controller and hardware acceptance remain pending.
+7. **Compatibility and resource validation — pending:** test independent controllers and record exact model/OS/app versions; measure idle/commissioned RAM and CPU on Raspberry Pi 3 Model B+ (1 GB). Matter failure must not block video.
+8. **Release gate — pending:** build and install Bookworm arm64 and Trixie arm64 packages with Matter, retain the legacy Bookworm armhf package without Matter, then validate on RegMon02. Do not mark the feature supported until external commissioning and Pi hardware validation pass.
 
 ## Acceptance matrix
 
@@ -72,12 +73,42 @@ No dependency is approved for the production build until the feature-gated ARM64
 
 ## Current implementation status
 
-The first Core-side implementation is `src/matter_bridge.rs`. It provides a typed adapter for:
-- listing configured panels as endpoint descriptors;
-- reading active-panel and display-power state;
-- selecting a panel through `PanelManager`;
-- controlling display power through the existing pause/resume path.
+The optional `matter` Cargo feature pins `rs-matter = 0.5.1` and is compiled by CI. The runtime in `src/matter_runtime.rs` now builds:
+- Matter root endpoint 0 and Aggregator endpoint 1;
+- one bridged-node endpoint per configured panel, with persistent endpoint IDs and standard On/Off;
+- display endpoint 255, also with On/Off;
+- Bridged Basic Information labels and unique IDs;
+- a typed command channel from Matter handlers into the existing Core adapter;
+- a dedicated Matter thread with startup/shutdown tied to the WallVision process.
 
-This adapter is intentionally not a Matter protocol server. It has no Matter dependency, commissioning, fabric store, mDNS advertiser or cluster handlers yet. Panel endpoint IDs are currently derived from sorted panel IDs and are therefore not production-stable across configuration changes. Before commissioning is enabled, persistent endpoint assignments and fabric storage must be implemented.
+The Core adapter in `src/matter_bridge.rs` reads panel/display state and routes On/Off writes through `PanelManager` and the existing display-control path. It does not expose arbitrary REST or shell commands. The endpoint registry in `src/matter_endpoint_registry.rs` reserves endpoint 1 for the Aggregator, allocates panel endpoints in 2..=254 and reserves 255 for display power. Removed endpoint IDs are not automatically reused.
 
-The adapter is a narrow Core boundary: future Matter cluster handlers should call these typed methods only. They must not call arbitrary REST endpoints or shell commands.
+Fabric state is stored under `/var/lib/wallvision/matter/fabrics`; endpoint assignments are stored beside it. Both directories are created with owner-only permissions. Linux network discovery is filtered to the configured Matter interface, or to the interface with the lowest-metric IPv4 default route. This avoids advertising Matter on an isolated camera-facing interface such as `eth0` when the home-network uplink is Wi-Fi.
+
+The Web Manager exposes enablement, explicit development-credential opt-in, interface selection, runtime status, a guarded host-restart action and authenticated commissioning-window open/close. After opening the window it returns the manual code and QR payload and generates an SVG QR image locally using the pinned no-heap QR encoder. The QR, manual code and payload are sensitive while the commissioning window is open and are not written to the service journal. The current runtime uses rs-matter's built-in development DAC/commissioning credentials and test VID; this is strictly for lab/test commissioners. Production ecosystem pairing is not promised until a registered VID/PID and production DAC/PAI/PAA chain are configured.
+
+The Matter runtime has passed x86_64 feature compilation and the current repository CI path. ARM64 package builds, external-controller commissioning, fabric survival across a real Pi restart, Multi-Admin handover, resource measurements and RegMon02 hardware tests remain open.
+
+
+## Multi-Admin implementation
+
+WallVision now starts a persistent local controller using matter-controller 0.19.0. On first startup it creates one stable local administrator Fabric, opens the bridge Basic Commissioning window internally, and commissions the WallVision node onto that Fabric. Controller state is stored in a private controller directory under the Matter storage root; normal restarts restore the existing controller identity and node association rather than creating a new Fabric.
+
+The Web Manager uses the persisted CASE session for true Enhanced Commissioning. It can open an enhanced commissioning window with a fresh manual code and QR payload, revoke an active window, read the Operational Credentials Fabric table directly from the WallVision device, identify and protect the local administrator Fabric, remove an external Fabric through the device RemoveFabric command, and perform an explicit typed-confirmation full Fabric reset. The reset clears the device-side Fabric table, then commissions WallVision again as the local administrator using its preserved controller identity.
+
+The controller uses CSA example-device attestation roots and development VID/PID only. This is a lab implementation, not a production attestation configuration or Matter certification. The controller and bridge each use their own mDNS implementation; coexistence and network-interface behavior still require real-device acceptance.
+
+MAX_FABRICS is 5: WallVision's local administrator consumes one slot, leaving at most four additional administrator Fabrics. Do not promise unlimited Multi-Admin.
+
+**Validation status:** the dependency and Matter-enabled compile path have passed CI. The integrated controller/API/UI change is awaiting its own full CI run and must still pass external-controller commissioning, restart persistence, revoke/removal and reset tests on a real Raspberry Pi before being considered complete.
+
+
+## Multi-Admin implementation notes
+
+The local administrator controller store has one reserved WallVision Fabric identity (Fabric ID 1). Startup now selects that exact Fabric by identity rather than relying on the first entry returned by the controller store; if the persistent store contains no WallVision administrator Fabric, startup fails closed instead of silently adopting another Fabric. External administrator Fabrics are represented in the bridge device Fabric table and are not treated as the local controller's own identity.
+
+Fabric removal resolves the requested Fabric index against the live device table, rejects stale/missing indices and protects the local administrator Fabric before issuing the removal command. Automated tests cover store-order independence, missing local administrator state, missing Fabric indices, local-Fabric protection and removal of a non-local Fabric.
+
+The persistent local administrator communicates with the WallVision bridge through its own CASE session. Listing or removing a remote administrator Fabric is performed against the bridge's live Operational Credentials Fabric table; it does not require the remote controller to be powered on or reachable. The remote controller is not contacted to approve its own removal. If the bridge or its CASE session is unavailable, CASE administration requests are bounded to 15 seconds and return an explicit error instead of holding a Web Manager request indefinitely. CASE reads and mutations share one operation lock so status/inventory reads cannot overlap a reset or Fabric mutation. An unavailable remote controller therefore does not block management of the bridge, while an unavailable bridge fails closed without changing controller-side state.
+
+These checks improve local state integrity but do not prove external Multi-Admin interoperability. Required remaining acceptance includes at least two independent Matter controllers, real concurrent CASE sessions, process/device restart with multiple fabrics, revoke/removal while the remote controller is powered off, and reset/recommission recovery after partial failure.

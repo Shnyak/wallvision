@@ -353,6 +353,48 @@ pub struct DefaultsConfig {
     pub rotation_interval: Option<u64>,
 }
 
+/// Matter Bridge settings. The development credential option is for test
+/// commissioners only; production attestation is not yet configured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MatterSettings {
+    /// Start the Matter Bridge when WallVision starts.
+    pub enabled: bool,
+    /// Explicitly allow the built-in rs-matter test DAC/commissioning credentials.
+    pub development_credentials: bool,
+    /// Interface used for Matter transport and mDNS; None follows the default route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_interface: Option<String>,
+}
+
+impl Default for MatterSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            development_credentials: false,
+            network_interface: None,
+        }
+    }
+}
+
+impl MatterSettings {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(interface) = self.network_interface.as_deref() {
+            if interface.is_empty()
+                || interface.len() > 15
+                || !interface
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+            {
+                return Err(ConfigError::Validation(
+                    "matter.network_interface must be a Linux interface name (1-15 ASCII letters, digits, _, - or .)".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Top-level configuration document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Config {
@@ -364,6 +406,8 @@ pub struct Config {
     pub panels: HashMap<String, PanelConfig>,
     #[serde(default)]
     pub defaults: DefaultsConfig,
+    #[serde(default)]
+    pub matter: MatterSettings,
 }
 
 impl Config {
@@ -573,6 +617,7 @@ impl Config {
                 )));
             }
         }
+        self.matter.validate()?;
         Ok(())
     }
 
@@ -1084,6 +1129,23 @@ defaults:
         assert!(!ScreenBootMode::AlwaysOff.resolve(true));
         assert!(ScreenBootMode::Restore.resolve(true));
         assert!(!ScreenBootMode::Restore.resolve(false));
+    }
+
+    #[test]
+    fn matter_settings_default_to_disabled_and_validate_interface_names() {
+        let cfg = Config::from_yaml(SAMPLE).unwrap();
+        assert_eq!(cfg.matter, MatterSettings::default());
+
+        let valid = SAMPLE.replace("display:", "matter:\n  enabled: true\n  development_credentials: true\n  network_interface: wlan0\ndisplay:");
+        let cfg = Config::from_yaml(&valid).unwrap();
+        assert!(cfg.matter.enabled);
+        assert_eq!(cfg.matter.network_interface.as_deref(), Some("wlan0"));
+
+        let invalid = valid.replace(
+            "network_interface: wlan0",
+            "network_interface: interface-name-too-long",
+        );
+        assert!(Config::from_yaml(&invalid).is_err());
     }
 
     #[test]

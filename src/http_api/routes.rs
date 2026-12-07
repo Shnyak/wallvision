@@ -9,8 +9,8 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::http_api::handlers::{
-    backup, cameras, control, discovery, logs, matter, monitor, network, nvr_discovery, panels, restart,
-    rtsp_discovery, settings, status, update,
+    backup, cameras, control, discovery, logs, matter, monitor, network, nvr_discovery, panels,
+    restart, rtsp_discovery, settings, status, update,
 };
 use crate::http_api::manager;
 use crate::http_api::state::AppState;
@@ -142,7 +142,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/fullscreen", post(control::fullscreen))
         .route("/api/reload", post(control::reload))
         // Physical Raspberry Pi monitor display (SPI backlight / framebuffer blank).
-        .route("/api/monitor/display", get(monitor::get_display).put(monitor::set_display))
+        .route(
+            "/api/monitor/display",
+            get(monitor::get_display).put(monitor::set_display),
+        )
         // Display settings
         .route(
             "/api/settings",

@@ -85,7 +85,8 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: Run Web Manager browser E2E
         run: node tests/web_manager_browser_e2e.js
-      - run: cargo fmt --check
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
       # Not -D warnings: the generated libav bindings carry a pile of them
       # that no amount of care here would remove, and a lint that cannot be
       # satisfied is one people learn to ignore.

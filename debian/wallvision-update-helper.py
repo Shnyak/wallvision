@@ -25,7 +25,7 @@ from pathlib import Path
 
 RELEASE_API = "https://api.github.com/repos/Shnyak/wallvision/releases/latest"
 CACHE_DIR = Path("/var/cache/wallvision-update")
-STATE_DIR = Path("/var/lib/wallvision")
+STATE_DIR = Path("/var/lib/wallvision-update")
 STATUS_PATH = STATE_DIR / "update-status.json"
 LOG_PATH = STATE_DIR / "update.log"
 LOCK_PATH = Path("/run/lock/wallvision-update.lock")

@@ -243,13 +243,6 @@ async function main() {
     assert.equal(await page.locator("#manager-nav").isVisible(), true);
     assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
     assert.equal(await page.locator("#screen-toggle").isVisible(), true);
-    await page.locator('[data-tab="settings"]').click();
-    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
-    await page.locator("#monitor-power-toggle").click();
-    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Включить дисплей");
-    assert.equal(await page.locator("#monitor-power-toggle").getAttribute("aria-pressed"), "true");
-    await page.locator("#monitor-power-toggle").click();
-    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
@@ -300,6 +293,15 @@ async function main() {
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
+
+    // Physical display power is a single stateful control and requires the established master session.
+    await page.locator('[data-tab="settings"]').click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
+    await page.locator("#monitor-power-toggle").click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Включить дисплей");
+    assert.equal(await page.locator("#monitor-power-toggle").getAttribute("aria-pressed"), "true");
+    await page.locator("#monitor-power-toggle").click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
 
     // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
     // silently select wlan0 or mutate any NetworkManager profile.

@@ -788,11 +788,11 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         "backup_base64": encode_block(&export.raw_body)
     })
     .to_string();
-    let restored = request_with_origin(
+    let restored = request_with_cookie(
         "POST",
         "/api/backup/restore",
         Some(&restore_body),
-        None,
+        session_cookie,
         Some(&same_origin),
     );
     assert_eq!(restored.status, 200, "restore failed: {}", restored.body);

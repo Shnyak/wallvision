@@ -103,8 +103,8 @@ pub async fn check() -> Result<Json<Value>, ApiError> {
 
 /// Return the persisted updater state and the latest bounded journal lines.
 pub async fn update_status() -> Result<Json<Value>, ApiError> {
-    const STATUS_PATH: &str = "/var/lib/wallvision/update-status.json";
-    const LOG_PATH: &str = "/var/lib/wallvision/update.log";
+    const STATUS_PATH: &str = "/var/lib/wallvision-update/update-status.json";
+    const LOG_PATH: &str = "/var/lib/wallvision-update/update.log";
     let mut status: Value = match tokio::fs::read_to_string(STATUS_PATH).await {
         Ok(raw) => serde_json::from_str(&raw)
             .unwrap_or_else(|_| json!({"status":"unknown","phase":"unknown","message":"Invalid updater status file"})),

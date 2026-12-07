@@ -155,7 +155,7 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin(), loadCameraCredentials()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadMatterSettings(), loadMatterAdmin(), loadCameraCredentials()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");

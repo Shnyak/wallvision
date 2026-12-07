@@ -140,6 +140,8 @@ pub struct DisplaySettings {
     pub rotation_interval: u64,
     /// Seconds after which fullscreen automatically returns to grid.
     pub fullscreen_timeout: u64,
+    /// Seconds of touchscreen inactivity before blanking the optional SPI display; 0 disables it.
+    pub monitor_idle_timeout_seconds: u64,
 }
 
 impl Default for DisplaySettings {
@@ -155,6 +157,7 @@ impl Default for DisplaySettings {
             background: "#000000".to_string(),
             rotation_interval: 20,
             fullscreen_timeout: 600,
+            monitor_idle_timeout_seconds: 300,
         }
     }
 }

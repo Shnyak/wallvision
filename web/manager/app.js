@@ -9,6 +9,8 @@
   var networkDevices = [];
   var panelViewports = [];
   var panelCameraNames = [];
+  var cameraCredentialProfiles = [];
+  var idleLogoutTimer = null;
   var $ = function (id) { return document.getElementById(id); };
   var api = async function (path, options) {
     options = options || {};
@@ -31,7 +33,11 @@
     }
     var type = response.headers.get("content-type") || "";
     var body = type.indexOf("application/json") >= 0 ? await response.json() : await response.text();
-    if (!response.ok) throw new Error((body && body.error) || (body && body.message) || ("HTTP " + response.status));
+    if (!response.ok) {
+      var englishError = (body && body.error) || (body && body.message) || ("HTTP " + response.status);
+      var russianError = body && body.error_ru;
+      throw new Error(russianError ? russianError + "\nEnglish: " + englishError : "Ошибка запроса. Подробности (English): " + englishError);
+    }
     return body;
   };
   var toast = function (message, isError) {
@@ -52,22 +58,25 @@
     $("login").hidden = true;
     $("manager").hidden = false;
     $("manager-nav").hidden = false;
+    $("logout").hidden = false;
     $("connection").textContent = "Подключено";
     $("connection").classList.add("online");
+    armIdleLogout();
     await refreshAll();
   };
   var configureCameraAuthPrompt = function () {
-    $("token").hidden = authConfigured;
-    $("bootstrap-label").hidden = authConfigured;
-    $("token").required = !authConfigured;
     $("master-password").value = "";
-    $("auth-title").textContent = authConfigured ? "Подтвердите действие" : "Защита настроек WallVision";
+    $("master-password").autocomplete = authConfigured ? "current-password" : "new-password";
+    $("master-password").minLength = 6;
+    $("auth-title").textContent = authConfigured ? "Вход в WallVision" : "Создание пароля WallVision";
     $("auth-description").textContent = authConfigured
-      ? "Мастер-пароль нужен для изменения конфигурации, сети, камер, панелей, Matter и системных параметров."
-      : "Создайте мастер-пароль. Для первичной настройки потребуется одноразовый токен службы.";
-    $("auth-submit").textContent = authConfigured ? "Разрешить изменение камер" : "Создать мастер-пароль";
+      ? "Введите пароль для входа в Web Manager."
+      : "Придумайте пароль длиной не менее 6 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
+    $("auth-submit").textContent = authConfigured ? "Войти" : "Создать пароль";
     $("login").hidden = false;
-    $("manager").hidden = false;
+    $("manager").hidden = true;
+    $("manager-nav").hidden = true;
+    $("logout").hidden = true;
   };
   var ensureCameraAuthorization = function () {
     if (cameraSession) return Promise.resolve(true);
@@ -84,12 +93,32 @@
       var status = await response.json();
       authConfigured = !!status.configured;
       cameraSession = !!status.session_valid;
-      await connect();
+      if (!authConfigured || !cameraSession) configureCameraAuthPrompt();
+      else await connect();
     } catch (error) {
-      $("manager").hidden = false;
+      $("manager").hidden = true;
       $("connection").textContent = "Нет связи";
       showError("login-error", error);
     }
+  };
+  var armIdleLogout = function () {
+    if (idleLogoutTimer) window.clearTimeout(idleLogoutTimer);
+    if (!cameraSession) return;
+    idleLogoutTimer = window.setTimeout(function () { logout(true); }, 60 * 60 * 1000);
+  };
+  var logout = async function (automatic) {
+    if (idleLogoutTimer) window.clearTimeout(idleLogoutTimer);
+    idleLogoutTimer = null;
+    try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (_) {}
+    cameraSession = false;
+    $("manager").hidden = true;
+    $("manager-nav").hidden = true;
+    $("logout").hidden = true;
+    $("connection").textContent = "Не подключено";
+    $("connection").classList.remove("online");
+    configureCameraAuthPrompt();
+    if (automatic) $("login-error").textContent = "Сессия завершена после часа бездействия. Войдите снова.";
+    else toast("Вы вышли из Web Manager.");
   };
   var refreshAll = async function () {
     await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin()]);
@@ -1074,37 +1103,35 @@
     $("login-error").textContent = "";
     var password = $("master-password").value;
     var isSetup = !authConfigured;
+    if (password.length < 6 || !/^[\\x00-\\x7F]+$/.test(password)) {
+      showError("login-error", new Error("Пароль должен содержать не менее 6 символов в английской раскладке."));
+      return;
+    }
     try {
-      var headers = { "Content-Type": "application/json" };
       var path = isSetup ? "/api/auth/setup" : "/api/auth/login";
-      if (isSetup) headers.Authorization = "Bearer " + $("token").value.trim();
       var response = await fetch(path, {
-        method: "POST", credentials: "same-origin", headers: headers,
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: password })
       });
       var result = await response.json();
-      if (!response.ok) throw new Error(result.error || result.message || ("HTTP " + response.status));
+      if (!response.ok) {
+        var englishError = result.error || result.message || ("HTTP " + response.status);
+        throw new Error(result.error_ru ? result.error_ru + "\\nEnglish: " + englishError : englishError);
+      }
       authConfigured = true;
       cameraSession = true;
       $("master-password").value = "";
-      $("token").value = "";
       $("login").hidden = true;
       if (window.resolveCameraAuthorization) {
         window.resolveCameraAuthorization(true);
         window.resolveCameraAuthorization = null;
         pendingCameraAuthorization = null;
+        await connect();
+      } else {
+        await connect();
       }
     } catch (error) { showError("login-error", error); }
-  });
-  $("auth-cancel").addEventListener("click", function () {
-    $("master-password").value = "";
-    $("token").value = "";
-    $("login").hidden = true;
-    if (window.resolveCameraAuthorization) {
-      window.resolveCameraAuthorization(false);
-      window.resolveCameraAuthorization = null;
-      pendingCameraAuthorization = null;
-    }
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
   $("network-refresh").addEventListener("click", function () { loadNetwork().catch(function (e) { toast(e.message, true); }); });
@@ -1175,12 +1202,7 @@
       $("host-restart").disabled = false;
     }
   });
-  $("logout").addEventListener("click", async function () {
-    try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (_) {}
-    cameraSession = false;
-    $("login").hidden = true;
-    toast("Разрешение на изменение камер заблокировано.");
-  });
+  $("logout").addEventListener("click", function () { logout(false); });
   $("camera-add-toggle").addEventListener("click", function () {
     editingCamera = null;
     $("camera-form").reset();
@@ -2083,12 +2105,26 @@
     }
   });
   initializeAuth();
-  Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
+  ["pointerdown", "keydown", "touchstart", "mousemove"].forEach(function (eventName) {
+    document.addEventListener(eventName, armIdleLogout, { passive: true });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#manager-nav [data-tab]"), function (button) {
     button.addEventListener("click", function () {
-      Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (b) { b.classList.toggle("active", b === button); });
+      Array.prototype.forEach.call(document.querySelectorAll("#manager-nav .tab"), function (b) { b.classList.toggle("active", b === button); });
       Array.prototype.forEach.call(document.querySelectorAll(".tab-page"), function (page) { page.hidden = page.id !== "tab-" + button.dataset.tab; });
       if (button.dataset.tab === "network" || button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
       if (button.dataset.tab === "integrations") loadMatterSettings().catch(function (error) { showError("matter-message", error); });
+      if (button.dataset.tab === "cameras") loadCameraCredentials().catch(function (error) { toast(error.message, true); });
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-admin-page]"), function (button) {
+    button.addEventListener("click", function () {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-admin-page]"), function (item) { item.classList.toggle("active", item === button); });
+      Array.prototype.forEach.call(document.querySelectorAll(".admin-page"), function (page) {
+        page.hidden = page.id !== "admin-page-" + button.dataset.adminPage;
+      });
+      if (button.dataset.adminPage === "logs") loadLogs().catch(function (error) { toast(error.message, true); });
+      if (button.dataset.adminPage === "updates") loadUpdateStatus().catch(function (error) { toast(error.message, true); });
     });
   });
 }());

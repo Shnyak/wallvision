@@ -932,10 +932,8 @@
     $("pause-off-screen").checked = !!s.pause_off_screen;
     $("debug-overlay").checked = !!s.debug_overlay;
   };
-  var monitorDisplayState = null;
   var loadMonitorDisplay = async function () {
     var display = await api("/api/monitor/display");
-    monitorDisplayState = display;
     var status = display.message || "Состояние дисплея получено.";
     if (display.backlight_device) status += " Устройство подсветки: " + display.backlight_device + ".";
     if (!display.available) status = display.message || "Физический дисплей не обнаружен.";

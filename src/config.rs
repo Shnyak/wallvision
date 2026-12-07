@@ -446,8 +446,9 @@ impl Config {
         let mut raw: Config = serde_yaml::from_str(&src)?;
         let mut migrated = false;
         if !raw.feeds.is_empty() {
-            let key = secret_store::load_or_create_key(path)
-                .map_err(|_| ConfigError::Validation("credential vault is unavailable".into()))?;
+            let key = secret_store::load_or_create_key(path).map_err(|error| {
+                ConfigError::Validation(format!("credential vault is unavailable: {error}"))
+            })?;
             for feed in raw.feeds.values_mut() {
                 let (url, was_plaintext) =
                     secret_store::decrypt_url(&feed.url, &key).map_err(|_| {
@@ -508,8 +509,9 @@ impl Config {
         self.validate()?;
         let mut persisted = self.clone();
         if !persisted.feeds.is_empty() {
-            let key = secret_store::load_or_create_key(path)
-                .map_err(|_| ConfigError::Validation("credential vault is unavailable".into()))?;
+            let key = secret_store::load_or_create_key(path).map_err(|error| {
+                ConfigError::Validation(format!("credential vault is unavailable: {error}"))
+            })?;
             for feed in persisted.feeds.values_mut() {
                 feed.url = secret_store::encrypt_url(&feed.url, &key).map_err(|_| {
                     ConfigError::Validation("credential vault encryption failed".into())

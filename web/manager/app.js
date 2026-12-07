@@ -30,7 +30,11 @@
     }
     var type = response.headers.get("content-type") || "";
     var body = type.indexOf("application/json") >= 0 ? await response.json() : await response.text();
-    if (!response.ok) throw new Error((body && body.error) || (body && body.message) || ("HTTP " + response.status));
+    if (!response.ok) {
+      var englishError = (body && body.error) || (body && body.message) || ("HTTP " + response.status);
+      var russianError = body && body.error_ru;
+      throw new Error(russianError ? russianError + "\nEnglish: " + englishError : "Ошибка запроса. Подробности (English): " + englishError);
+    }
     return body;
   };
   var toast = function (message, isError) {

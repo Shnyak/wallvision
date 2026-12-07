@@ -108,7 +108,25 @@ impl IntoResponse for ApiError {
             ApiError::Display(d) => (StatusCode::INTERNAL_SERVER_ERROR, d.to_string()),
             ApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m.clone()),
         };
-        let body = json!({ "ok": false, "error": message });
+        let error_ru = match &self {
+            ApiError::BadRequest(m) => format!("Некорректный запрос. Проверьте введённые данные. Подробности: {m}"),
+            ApiError::NotFound(m) => format!("Запрошенный объект не найден. Подробности: {m}"),
+            ApiError::Unauthorized => "Нет доступа. Войдите в Web Manager и повторите операцию. (Unauthorized)".into(),
+            ApiError::Unavailable(m) if m.contains("credential vault is unavailable") => format!("Не удалось открыть защищённое хранилище паролей камер. Проверьте права пользователя wallvision на каталог /var/lib/wallvision и файл credentials.key. Системная причина: {m}"),
+            ApiError::Unavailable(m) => format!("Сервис временно недоступен. Подробности: {m}"),
+            ApiError::Conflict(m) => format!("Операция конфликтует с текущей конфигурацией. Подробности: {m}"),
+            ApiError::CameraNotInActivePanel => "Камера не входит в активную панель.".into(),
+            ApiError::NoFullscreenUrl => "Для этой камеры не задан адрес полноэкранного потока.".into(),
+            ApiError::LastPanel => "Нельзя удалить последнюю оставшуюся панель.".into(),
+            ApiError::InvalidSettings(m) if m.contains("credential vault is unavailable") => format!("Не удалось открыть защищённое хранилище паролей камер. Проверьте права пользователя wallvision на каталог /var/lib/wallvision и файл credentials.key. Системная причина: {m}"),
+            ApiError::InvalidSettings(m) => format!("Некорректные настройки. Подробности: {m}"),
+            ApiError::ReloadFailed(m) => format!("Не удалось сохранить или перечитать конфигурацию. Подробности: {m}"),
+            ApiError::Display(m) => format!("Ошибка управления дисплеем. Подробности: {m}"),
+            ApiError::Feed(m) => format!("Ошибка видеопотока камеры. Подробности: {m}"),
+            ApiError::Panel(m) => format!("Ошибка панели. Подробности: {m}"),
+            ApiError::Internal(m) => format!("Внутренняя ошибка WallVision. Подробности: {m}"),
+        };
+        let body = json!({ "ok": false, "error": message, "error_ru": error_ru });
         (status, axum::Json(body)).into_response()
     }
 }

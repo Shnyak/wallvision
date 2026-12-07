@@ -201,6 +201,19 @@ async function main() {
       return route.continue();
     });
 
+    let monitorDisplayPowered = true;
+    await page.route("**/api/monitor/display", async (route) => {
+      if (route.request().method() === "PUT") {
+        monitorDisplayPowered = !!route.request().postDataJSON().powered;
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        available: true, backlight_device: "test-backlight", brightness_percent: 100,
+        brightness: 255, max_brightness: 255, brightness_supported: true,
+        powered: monitorDisplayPowered, power_supported: true,
+        framebuffer_blank_supported: true, message: "Физический дисплей обнаружен."
+      }) });
+    });
+
     await page.route("**/api/discovery/rtsp", async (route) => {
       if (route.request().method() === "POST") {
         rtspDiscoveryRequests.push(route.request().postDataJSON());
@@ -227,6 +240,8 @@ async function main() {
     );
     assert.equal(await page.locator("#manager").isVisible(), true);
     assert.equal(await page.locator("#login").isVisible(), false);
+    assert.equal(await page.locator("#manager-nav").isVisible(), true);
+    assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
@@ -236,6 +251,13 @@ async function main() {
       "Web Manager log panel did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator("#screen-toggle").click();
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "true", "Screen toggle did not reflect the paused state");
+    await page.locator("#screen-toggle").click();
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "false", "Screen toggle did not return to the original state");
+    await page.locator('[data-tab="overview"]').click();
+
 
     // In the headless E2E runtime no physical CEC adapter exists: the controls
     // must report that honestly and re-enable instead of claiming success.
@@ -278,8 +300,20 @@ async function main() {
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
 
+    // Physical display power is a single stateful control and requires the established master session.
+    await page.locator('[data-tab="settings"]').click();
+    assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
+    await page.locator("#monitor-power-toggle").click();
+    await waitFor(page, () => document.querySelector("#monitor-power-toggle")?.textContent === "Включить дисплей",
+      "Physical display toggle did not show the off state");
+    assert.equal(await page.locator("#monitor-power-toggle").getAttribute("aria-pressed"), "true");
+    await page.locator("#monitor-power-toggle").click();
+    await waitFor(page, () => document.querySelector("#monitor-power-toggle")?.textContent === "Выключить дисплей",
+      "Physical display toggle did not return to the on state");
+
     // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
     // silently select wlan0 or mutate any NetworkManager profile.
+    await page.locator('[data-tab="network"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");
     assert.equal(await page.locator("#bridge-camera-mac").inputValue(), "02:00:00:00:50:01");

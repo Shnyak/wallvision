@@ -10,6 +10,15 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">W</span><div><strong>WallVision</strong><small>Web Manager</small></div></div>
+    <nav id="manager-nav" class="tabs manager-nav" aria-label="Разделы" hidden>
+      <button class="tab active" data-tab="overview">Обзор</button>
+      <button class="tab" data-tab="cameras">Камеры</button>
+      <button class="tab" data-tab="discovery">Поиск камер</button>
+      <button class="tab" data-tab="panels">Панели</button>
+      <button class="tab" data-tab="network">Сеть</button>
+      <button class="tab" data-tab="settings">Экран</button>
+      <button class="tab" data-tab="integrations">Интеграции</button>
+    </nav>
     <div id="connection" class="connection">Не подключено</div>
   </header>
   <main class="shell">
@@ -28,16 +37,6 @@
     </section>
 
     <section id="manager" hidden>
-      <nav class="tabs" aria-label="Разделы">
-        <button class="tab active" data-tab="overview">Обзор</button>
-        <button class="tab" data-tab="cameras">Камеры</button>
-        <button class="tab" data-tab="discovery">Поиск камер</button>
-        <button class="tab" data-tab="panels">Панели</button>
-        <button class="tab" data-tab="network">Сеть</button>
-        <button class="tab" data-tab="settings">Экран</button>
-        <button class="tab" data-tab="integrations">Интеграции</button>
-      </nav>
-
       <section id="tab-overview" class="tab-page">
         <div class="section-heading"><div><h1>Состояние системы</h1><p class="muted">Текущее состояние WallVision</p></div><button id="refresh" class="secondary">Обновить</button></div>
         <div id="status-grid" class="stat-grid"></div>
@@ -168,7 +167,7 @@
       <section id="tab-settings" class="tab-page" hidden>
         <div class="section-heading"><div><h1>Экран</h1><p class="muted">Питание дисплея и параметры отображения</p></div></div>
         <div class="panel">
-          <div class="actions"><button id="screen-on">Включить экран</button><button id="screen-off" class="secondary">Выключить экран</button></div>
+          <div class="actions"><button id="screen-toggle" type="button" class="screen-state-on" aria-pressed="false">Выключить экран</button></div>
           <div class="actions"><button id="tv-show">Переключить ТВ на WallVision</button><button id="tv-return" class="secondary">Освободить HDMI-вход</button></div>
           <p class="muted">Для возврата должен быть ранее обнаружен активный внешний источник. WallVision отправляет HDMI-CEC Inactive Source; конкретный вход (например, ТВ-приставку) выбирает сам телевизор.</p>
           <form id="settings-form" class="form-grid settings-grid">
@@ -194,8 +193,7 @@
             </label>
             <div class="actions">
               <button id="monitor-brightness-save" type="button" disabled>Применить яркость</button>
-              <button id="monitor-power-on" type="button" disabled>Включить дисплей</button>
-              <button id="monitor-power-off" type="button" class="secondary" disabled>Выключить дисплей</button>
+              <button id="monitor-power-toggle" type="button" disabled>Выключить дисплей</button>
             </div>
           </div>
           <p class="muted">Эти параметры относятся к SPI/локальному дисплею и не заменяют HDMI-CEC или управление видеовыходом WallVision. Доступные функции определяются драйвером дисплея.</p>

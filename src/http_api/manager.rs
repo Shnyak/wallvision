@@ -5,11 +5,6 @@
 use axum::http::{header, HeaderName, HeaderValue};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
-/// Send the conventional site root to the Web Manager entry point.
-pub async fn root_redirect() -> Redirect {
-    Redirect::temporary("/manager/")
-}
-
 pub async fn index() -> Response {
     let mut response = Html(include_str!("../../web/manager/index.html")).into_response();
     let headers = response.headers_mut();
@@ -42,4 +37,9 @@ pub async fn app_css() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
         include_str!("../../web/manager/app.css"),
     )
+}
+
+/// Redirect the root URL to the Web Manager entry point.
+pub async fn root_redirect() -> Redirect {
+    Redirect::temporary("/manager/")
 }

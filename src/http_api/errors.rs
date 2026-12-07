@@ -66,7 +66,10 @@ impl IntoResponse for ApiError {
         let (status, message) = match &self {
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m.clone()),
-            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "invalid restart token".into()),
+            ApiError::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "Web Manager authentication required or password is incorrect".into(),
+            ),
             ApiError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m.clone()),
             ApiError::Conflict(m) => (StatusCode::CONFLICT, m.clone()),
             ApiError::CameraNotInActivePanel => {

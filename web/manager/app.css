@@ -49,3 +49,18 @@ details label{margin-top:8px}
 
 /* Persistent navigation in the application header. */
 .topbar{position:sticky;top:0;z-index:30;height:auto;min-height:68px;gap:14px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px}.manager-nav{flex:1 1 560px;min-width:0;margin:0;padding:0;overflow-x:auto;overflow-y:hidden}.manager-nav .tab{padding:9px 12px}.connection{white-space:nowrap}.screen-state-on{background:#246b50;color:#edfff6;border:1px solid #39966f}.screen-state-off{background:#71363d;color:#fff0f1;border:1px solid #a34f59}@media(max-width:650px){.topbar{align-items:flex-start;gap:8px}.manager-nav{order:3;flex-basis:100%;width:100%}.connection{margin-left:auto}}
+
+
+/* Web Manager authentication and nested administration navigation. */
+.header-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-left:auto}
+.admin-subnav{margin:0 0 14px;padding:0;overflow-x:auto}
+.discovery-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+.discovery-form>label.wide,.discovery-form>.wide{grid-column:1/-1}
+.discovery-form input[type="text"]{min-width:0}
+@media(max-width:650px){.header-actions{margin-left:auto}.discovery-form{grid-template-columns:1fr}}
+
+.discovery-bulk-actions{align-items:flex-end;margin:12px 0}
+.discovery-bulk-actions label{min-width:min(360px,100%)}
+.discovery-bulk-select{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.discovery-bulk-select input{width:auto}
+.discovery-bulk-select select{max-width:230px}

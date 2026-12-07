@@ -85,14 +85,17 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: Run Web Manager browser E2E
         run: node tests/web_manager_browser_e2e.js
-      - run: cargo fmt --check
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
       # Not -D warnings: the generated libav bindings carry a pile of them
       # that no amount of care here would remove, and a lint that cannot be
       # satisfied is one people learn to ignore.
       - run: cargo clippy --locked --all-targets
 
   build:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_packages == true
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]'))
     needs: test
     runs-on: ubuntu-24.04
     strategy:
@@ -113,3 +116,39 @@ jobs:
         run: ./scripts/build-deb.sh ${{ matrix.distro }} ${{ matrix.arch }}
       # Debian packages are the deployable artifacts. CI deliberately does
       # not build container images; the supported install path is the package.
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallvision-${{ matrix.distro }}-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]'))
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all architecture packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wallvision-*
+          path: dist
+          merge-multiple: true
+      - name: Publish WallVision 0.4.0 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v0.4.0 >/dev/null 2>&1; then
+            gh release upload v0.4.0 dist/*.deb --clobber
+          else
+            gh release create v0.4.0 dist/*.deb \\
+              --target "$GITHUB_SHA" \\
+              --title "WallVision 0.4.0" \\
+              --notes "WallVision 0.4.0: authenticated Web Manager, encrypted reusable camera/NVR credential profiles, unified ONVIF/RTSP discovery, administration improvements and factory reset. Debian packages are provided for Bookworm ARMHF, Bookworm ARM64 and Trixie ARM64."
+          fi

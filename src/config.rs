@@ -403,6 +403,27 @@ impl MatterSettings {
     }
 }
 
+/// A reusable set of camera/NVR credentials. Passwords are encrypted at rest.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameraCredentialProfile {
+    pub name: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+impl std::fmt::Debug for CameraCredentialProfile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CameraCredentialProfile")
+            .field("name", &self.name)
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 /// Top-level configuration document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Config {
@@ -416,6 +437,9 @@ pub struct Config {
     pub defaults: DefaultsConfig,
     #[serde(default)]
     pub matter: MatterSettings,
+    /// Named reusable camera/NVR credentials, encrypted in the persisted YAML.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub credential_profiles: HashMap<String, CameraCredentialProfile>,
 }
 
 impl Config {
@@ -445,7 +469,7 @@ impl Config {
         })?;
         let mut raw: Config = serde_yaml::from_str(&src)?;
         let mut migrated = false;
-        if !raw.feeds.is_empty() {
+        if !raw.feeds.is_empty() || !raw.credential_profiles.is_empty() {
             let key = secret_store::load_or_create_key(path).map_err(|error| {
                 ConfigError::Validation(format!("credential vault is unavailable: {error}"))
             })?;
@@ -463,6 +487,23 @@ impl Config {
                         })?;
                     *fullscreen = url;
                     migrated |= was_plaintext;
+                }
+            }
+            for profile in raw.credential_profiles.values_mut() {
+                if profile.password.starts_with("wv1:") {
+                    let (secret, _) =
+                        secret_store::decrypt_url(&profile.password, &key).map_err(|_| {
+                            ConfigError::Validation("credential vault authentication failed".into())
+                        })?;
+                    let (username, password): (String, String) = serde_json::from_str(&secret)
+                        .map_err(|_| {
+                            ConfigError::Validation("camera credential profile is invalid".into())
+                        })?;
+                    profile.username = username;
+                    profile.password = password;
+                } else {
+                    // Migrate any early/plaintext profile representation to encrypted storage.
+                    migrated = true;
                 }
             }
         }
@@ -508,7 +549,7 @@ impl Config {
     pub fn save_atomic(&self, path: &str) -> Result<(), ConfigError> {
         self.validate()?;
         let mut persisted = self.clone();
-        if !persisted.feeds.is_empty() {
+        if !persisted.feeds.is_empty() || !persisted.credential_profiles.is_empty() {
             let key = secret_store::load_or_create_key(path).map_err(|error| {
                 ConfigError::Validation(format!("credential vault is unavailable: {error}"))
             })?;
@@ -521,6 +562,19 @@ impl Config {
                         ConfigError::Validation("credential vault encryption failed".into())
                     })?;
                 }
+            }
+            for profile in persisted.credential_profiles.values_mut() {
+                let secret =
+                    serde_json::to_string(&(profile.username.clone(), profile.password.clone()))
+                        .map_err(|error| {
+                            ConfigError::Validation(format!(
+                                "camera credential serialization failed: {error}"
+                            ))
+                        })?;
+                profile.username.clear();
+                profile.password = secret_store::encrypt_url(&secret, &key).map_err(|_| {
+                    ConfigError::Validation("credential vault encryption failed".into())
+                })?;
             }
         }
         let yaml = serde_yaml::to_string(&persisted)?;
@@ -619,6 +673,22 @@ impl Config {
             if !ordered.insert(id.clone()) {
                 return Err(ConfigError::Validation(format!(
                     "defaults.panel_order contains duplicate panel {id:?}"
+                )));
+            }
+        }
+        for (id, profile) in &self.credential_profiles {
+            if id.is_empty()
+                || id.len() > 64
+                || !id
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+                || profile.name.trim().is_empty()
+                || profile.name.len() > 64
+                || profile.username.len() > 256
+                || profile.password.len() > 1024
+            {
+                return Err(ConfigError::Validation(format!(
+                    "invalid camera credential profile {id:?}"
                 )));
             }
         }
@@ -1038,6 +1108,48 @@ panels:
             std::fs::read_to_string(destination_path).unwrap(),
             "keep existing config"
         );
+    }
+
+    #[test]
+    fn reusable_camera_credentials_are_encrypted_and_included_in_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallvision.yaml");
+        let mut config = Config::from_yaml(SAMPLE).unwrap();
+        config.credential_profiles.insert(
+            "hikvision".into(),
+            CameraCredentialProfile {
+                name: "Hikvision".into(),
+                username: "operator".into(),
+                password: "camera-secret".into(),
+            },
+        );
+        config.save_atomic(path.to_str().unwrap()).unwrap();
+
+        let persisted = std::fs::read_to_string(&path).unwrap();
+        assert!(!persisted.contains("operator"));
+        assert!(!persisted.contains("camera-secret"));
+        assert!(persisted.contains("wv1:"));
+
+        let loaded = Config::load(path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.credential_profiles["hikvision"].username, "operator");
+        assert_eq!(
+            loaded.credential_profiles["hikvision"].password,
+            "camera-secret"
+        );
+
+        let backup =
+            Config::create_encrypted_backup(path.to_str().unwrap(), "a-long-backup-passphrase")
+                .unwrap();
+        let restored_dir = tempfile::tempdir().unwrap();
+        let restored_path = restored_dir.path().join("wallvision.yaml");
+        Config::restore_encrypted_backup(
+            restored_path.to_str().unwrap(),
+            &backup,
+            "a-long-backup-passphrase",
+        )
+        .unwrap();
+        let restored = Config::load(restored_path.to_str().unwrap()).unwrap();
+        assert_eq!(restored.credential_profiles, loaded.credential_profiles);
     }
 
     #[test]

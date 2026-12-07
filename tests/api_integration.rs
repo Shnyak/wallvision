@@ -126,6 +126,27 @@ fn request_with_origin(
     token: Option<&str>,
     origin: Option<&str>,
 ) -> Reply {
+    request_with_headers(method, path, body, token, origin, None)
+}
+
+fn request_with_cookie(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    cookie: &str,
+    origin: Option<&str>,
+) -> Reply {
+    request_with_headers(method, path, body, None, origin, Some(cookie))
+}
+
+fn request_with_headers(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    origin: Option<&str>,
+    cookie: Option<&str>,
+) -> Reply {
     let addr = server_addr();
     let mut stream = TcpStream::connect(&addr).expect("connect to headless server");
     stream
@@ -137,13 +158,16 @@ fn request_with_origin(
     let origin = origin
         .map(|value| format!("Origin: {value}\r\n"))
         .unwrap_or_default();
+    let cookie = cookie
+        .map(|value| format!("Cookie: {value}\r\n"))
+        .unwrap_or_default();
     let req = match body {
         Some(b) => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}Content-Type: application/json\r\n{authorization}Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{cookie}Content-Type: application/json\r\n{authorization}Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
             b.len()
         ),
         None => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{authorization}Connection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{cookie}{authorization}Connection: close\r\n\r\n"
         ),
     };
     stream.write_all(req.as_bytes()).expect("write request");
@@ -186,6 +210,7 @@ fn request_with_origin(
 struct Server {
     child: Child,
     cfg_path: PathBuf,
+    auth_path: PathBuf,
 }
 
 impl Drop for Server {
@@ -193,6 +218,7 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.cfg_path);
+        let _ = std::fs::remove_file(&self.auth_path);
     }
 }
 
@@ -205,6 +231,7 @@ fn bin_path() -> PathBuf {
 static PORT: OnceLock<u16> = OnceLock::new();
 /// Serialises panel/camera mutations that other tests could observe.
 static LOCK: Mutex<()> = Mutex::new(());
+static BROWSER_SESSION_COOKIE: OnceLock<String> = OnceLock::new();
 
 fn server_port() -> u16 {
     *PORT.get_or_init(|| {
@@ -244,12 +271,15 @@ fn start_server() {
         let cfg_path: PathBuf = dir.join(format!("wallvision-it-{}.yaml", std::process::id()));
         std::fs::write(&cfg_path, config_yaml()).unwrap();
 
+        let auth_path = cfg_path.with_extension("auth.json");
+        let _ = std::fs::remove_file(&auth_path);
         let log_path = cfg_path.with_extension("log");
         let log = std::fs::File::create(&log_path).unwrap();
         let child = Command::new(bin_path())
             .arg(&cfg_path)
             .env("WALLVISION_API_BIND", server_addr())
             .env("WALLVISION_RESTART_TOKEN", API_TOKEN)
+            .env("WALLVISION_AUTH_FILE", &auth_path)
             .env("RUST_LOG", "warn")
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log))
@@ -259,6 +289,7 @@ fn start_server() {
         let _server = Server {
             child,
             cfg_path: cfg_path.clone(),
+            auth_path: auth_path.clone(),
         };
         std::mem::forget(_server); // lives until process exit
 
@@ -283,39 +314,58 @@ fn start_server() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t00_manager_reads_are_public_but_camera_mutations_require_authorization() {
+fn t00_web_manager_requires_login_for_all_api_data() {
     start_server();
-    // Normal wall/Manager viewing must work after reboot without a master password.
+    // Data APIs are private until the first-run browser password is created.
     assert_eq!(
         request_without_token("GET", "/api/status", None).status,
-        200
+        401
     );
     assert_eq!(
         request_without_token("GET", "/api/cameras", None).status,
-        200
-    );
-    assert_ne!(
-        request_without_token("GET", "/api/cameras/yard/snapshot", None).status,
         401
     );
-    // A wrong Bearer token does not change the public read-only access model.
     assert_eq!(
         request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
-        200
-    );
-    // Same-origin browser requests do not bypass the master-session gate for camera writes.
-    let same_origin = format!("http://{}", server_addr());
-    assert_eq!(
-        request_with_origin(
-            "POST",
-            "/api/cameras",
-            Some(r#"{"name":"unauthorized","url":"rtsp://127.0.0.1:1/test"}"#),
-            None,
-            Some(&same_origin),
-        )
-        .status,
         401
     );
+
+    let same_origin = format!("http://{}", server_addr());
+    let setup_body = serde_json::json!({"password": "integration-password-2026"}).to_string();
+    let setup = request_with_origin(
+        "POST",
+        "/api/auth/setup",
+        Some(&setup_body),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(setup.status, 200, "first-run setup failed: {}", setup.body);
+    let cookie = setup
+        .headers
+        .get("set-cookie")
+        .expect("setup must create an HttpOnly session cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    BROWSER_SESSION_COOKIE
+        .set(cookie.clone())
+        .expect("browser session cookie should only be initialized once");
+
+    assert_eq!(
+        request_with_cookie("GET", "/api/status", None, &cookie, Some(&same_origin)).status,
+        200
+    );
+    assert_eq!(
+        request_with_cookie("GET", "/api/cameras", None, &cookie, Some(&same_origin)).status,
+        200
+    );
+    // Same-origin alone is not authentication; the browser session is required.
+    assert_eq!(
+        request_with_origin("GET", "/api/cameras", None, None, Some(&same_origin)).status,
+        401
+    );
+    // The dedicated service bearer token remains available to trusted automation.
     assert_eq!(request("GET", "/api/status", None).status, 200);
 }
 
@@ -652,18 +702,21 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         .is_some_and(|value| value.contains("wallvision-backup.wvb")));
     assert!(!export.raw_body.is_empty());
 
-    // A request without an API token or browser Origin is rejected.
+    // A request without a service token or authenticated browser session is rejected.
     let unauthenticated = request_without_token("POST", "/api/backup/export", Some(&export_body));
     assert_eq!(unauthenticated.status, 401);
 
-    // The Web Manager can export with its same-origin browser context and backup
-    // passphrase; this does not require the camera-configuration master session.
+    // The Web Manager can export with its authenticated same-origin browser session
+    // and independent backup passphrase.
     let same_origin = format!("http://{}", server_addr());
-    let browser_export = request_with_origin(
+    let session_cookie = BROWSER_SESSION_COOKIE
+        .get()
+        .expect("t00 should have established a browser session");
+    let browser_export = request_with_cookie(
         "POST",
         "/api/backup/export",
         Some(&export_body),
-        None,
+        session_cookie,
         Some(&same_origin),
     );
     assert_eq!(
@@ -741,11 +794,11 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         "backup_base64": encode_block(&export.raw_body)
     })
     .to_string();
-    let restored = request_with_origin(
+    let restored = request_with_cookie(
         "POST",
         "/api/backup/restore",
         Some(&restore_body),
-        None,
+        session_cookie,
         Some(&same_origin),
     );
     assert_eq!(restored.status, 200, "restore failed: {}", restored.body);

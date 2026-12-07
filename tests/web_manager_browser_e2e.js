@@ -214,6 +214,15 @@ async function main() {
       }) });
     });
 
+    await page.route("**/api/discovery/onvif", async (route) => {
+      if (route.request().method() === "POST") {
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [] })
+        });
+      }
+      return route.continue();
+    });
     await page.route("**/api/discovery/rtsp", async (route) => {
       if (route.request().method() === "POST") {
         rtspDiscoveryRequests.push(route.request().postDataJSON());
@@ -232,11 +241,18 @@ async function main() {
       }
       return route.continue();
     });
-    await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
+    await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
+    assert(page.url().endsWith("/manager/"), "root URL did not redirect to Web Manager");
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "First-run password creation form did not appear");
+    assert.equal(await page.locator("#manager").isVisible(), false);
+    await page.locator("#master-password").fill(masterPassword);
+    assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "new-password");
+    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#connection")?.textContent === "Подключено",
-      "Manager did not connect"
+      "Manager did not connect after first-run password creation"
     );
     assert.equal(await page.locator("#manager").isVisible(), true);
     assert.equal(await page.locator("#login").isVisible(), false);
@@ -247,10 +263,24 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator("#credential-name").fill("Test camera profile");
+    await page.locator("#credential-username").fill("operator");
+    await page.locator("#credential-password").fill("camera-profile-secret");
+    await page.locator("#camera-credential-form button[type='submit']").click();
+    await waitFor(page, () => document.querySelector("#camera-credential-list")?.textContent.includes("Test camera profile"),
+      "Reusable camera credential profile was not saved");
+    assert.equal((await page.locator("#camera-credential-list").textContent()).includes("camera-profile-secret"), false);
+    await page.locator('[data-tab="admin"]').click();
     await waitFor(page, () => document.querySelector("#logs-output")?.textContent !== "Загрузка журнала…",
-      "Web Manager log panel did not load");
+      "Web Manager log page did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    await page.locator('[data-admin-page="updates"]').click();
+    assert.equal(await page.locator("#update-check").isVisible(), true);
+    await page.locator('[data-admin-page="logs"]').click();
+    await page.locator('[data-tab="overview"]').click();
+    assert.equal(await page.locator("#logs-output").isVisible(), false);
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#screen-toggle").click();
     await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "true", "Screen toggle did not reflect the paused state");
@@ -285,16 +315,10 @@ async function main() {
     assert.equal(await page.locator("#network-password-wrap").isVisible(), true);
     await page.locator("#network-config-password").fill("browser-wpa3-secret");
     await page.locator("#network-config-submit").click();
-    await waitFor(page, () => !document.querySelector("#login").hidden,
-      "Protected network change did not request the master password");
-    assert.equal(await page.locator("#token").isVisible(), true);
-    await page.locator("#token").fill(serviceToken);
-    await page.locator("#master-password").fill(masterPassword);
-    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
-      "WPA3 network profile was not retried after master-password setup"
+      "WPA3 network profile was not retried inside the authenticated session"
     );
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
@@ -361,7 +385,7 @@ async function main() {
       "Camera Bridge deactivation did not complete");
     assert.equal(cameraBridgeDeactivateRequests.length, 1);
 
-    // A clean boot exposes the wall and Manager without asking for the master password.
+    // After first-run login, the wall and Manager remain available without repeated password prompts.
     await page.locator('[data-tab="cameras"]').click();
     await page.locator("#camera-add-toggle").click();
     await page.locator("#camera-name").fill("browser_cam");
@@ -445,7 +469,7 @@ async function main() {
     assert(maskedUrl.includes("password=••••••"));
     await page.locator("#camera-cancel").click();
 
-    // The session survives a browser reload; logout then makes camera writes ask again.
+    // The session survives a browser reload; explicit logout returns to the login form.
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitFor(
       page,
@@ -456,11 +480,17 @@ async function main() {
     await page.locator("#logout").click();
     await waitFor(
       page,
-      () => document.querySelector("#toast")?.textContent.includes("Разрешение на изменение камер заблокировано"),
-      "Logout did not finish"
+      () => !document.querySelector("#login").hidden && document.querySelector("#manager").hidden,
+      "Logout did not return to the login screen"
     );
+    assert.equal(await page.locator("#connection").textContent(), "Не подключено");
+    await page.locator("#master-password").fill(masterPassword);
+    assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "current-password");
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Login after logout did not restore the session");
 
-    // Backup export is intentionally independent of the camera master session.
+    // Backup export is available inside the authenticated Web Manager session.
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#backup-export-passphrase").fill(backupPassphrase);
     const downloadPromise = page.waitForEvent("download");
@@ -471,26 +501,16 @@ async function main() {
     assert(archive.subarray(0, 8).equals(Buffer.from("WVBACK1\0")));
     assert.equal(await page.locator("#backup-export-passphrase").inputValue(), "");
 
-    // Deleting a camera is a protected write, even from the same browser origin.
+    // Camera deletion is protected by the same Web Manager login as every other API operation.
     await page.locator('[data-tab="cameras"]').click();
     await page.locator('button.camera-delete[data-name="browser_cam"]').click();
-    await waitFor(page, () => !document.querySelector("#login").hidden, "Camera deletion did not request master password");
-    assert.equal(await page.locator("#token").isVisible(), false);
-    await page.locator("#master-password").fill(masterPassword);
-    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-list")?.textContent.includes("browser_cam"),
-      "Camera deletion did not complete"
+      "Camera deletion did not complete in the authenticated session"
     );
 
-    // Restore also works without a camera session and writes encrypted credentials back to disk.
-    await page.locator("#logout").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#toast")?.textContent.includes("Разрешение на изменение камер заблокировано"),
-      "Second logout did not finish"
-    );
+    // Restore is also authenticated and writes encrypted camera credentials back to disk.
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#backup-file").setInputFiles(backupPath);
     await page.locator("#backup-restore-passphrase").fill(backupPassphrase);
@@ -560,12 +580,29 @@ async function main() {
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.
     await page.locator('[data-tab="discovery"]').click();
-    await page.locator("#discover-rtsp").click();
-    await waitFor(page, () => document.querySelector("#rtsp-discovery-list")?.textContent.includes("192.168.1.30"),
-      "RTSP discovery result did not render");
+    await waitFor(page, () => document.querySelector("#discovery-subnet")?.value === "192.168.1.0/24",
+      "Primary discovery subnet was not derived from the selected network adapter");
+    assert.equal(await page.locator("#discovery-interface option").first().textContent(), "Все");
+    assert.equal(await page.locator("#discovery-additional-cidrs").inputValue(), "");
+    await page.locator("#discover-all").click();
+    await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
+      "Combined ONVIF/RTSP discovery result did not render");
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
-    await page.locator(".rtsp-candidate").first().click();
+    await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });
+    await page.locator(".discovery-device-select").first().check();
+    await page.locator("#discovery-add-selected").click();
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),
+      "Bulk camera import did not create the selected camera");
+    const persistedWithProfile = fs.readFileSync(configPath, "utf8");
+    assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
+    // Exercise RTSP handoff while the camera editor is already open. The
+    // discovery action must open/reset the editor, never toggle it closed.
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator("#camera-add-toggle").click();
+    assert.equal(await page.locator("#camera-form").isVisible(), true);
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
       && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
       "RTSP candidate was not transferred to the camera editor");
@@ -578,6 +615,60 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator("#manager").isVisible(), true);
     assert.equal(await page.locator('[data-tab="cameras"]').isVisible(), true);
+    // Forgotten-password recovery: reset from the login screen, verify that
+    // app configuration and credentials are cleared, then complete first-run setup again.
+    await page.locator("#logout").click();
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Login screen did not appear after logout");
+    assert.equal(await page.locator("#reset-show").isVisible(), true,
+      "forgotten-password reset button is not available on the login screen");
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Manager did not reconnect after the login-screen reset visibility check");
+    const staleSessionCookie = (await context.cookies()).find((cookie) => cookie.name === "wallvision_session");
+    assert(staleSessionCookie, "authenticated browser session cookie was not created");
+    // Simulate returning to the login screen without logging out on the server:
+    // the reset must revoke this still-valid session as well.
+    await page.evaluate(() => {
+      document.querySelector("#login").hidden = false;
+      document.querySelector("#manager").hidden = true;
+      document.querySelector("#manager-nav").hidden = true;
+      document.querySelector("#logout").hidden = true;
+      document.querySelector("#reset-show").hidden = false;
+    });
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Login screen did not appear for forgotten-password recovery");
+    assert.equal(await page.locator("#reset-show").isVisible(), true);
+    await page.locator("#reset-show").click();
+    await page.locator("#reset-confirmation").fill("reset");
+    await page.locator("#reset-submit").click();
+    await waitFor(page, () => document.querySelector("#login-error")?.textContent.includes("Сброс не выполнен"),
+      "Factory reset accepted an incorrect confirmation phrase");
+    const rejectedResetStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
+    assert.equal(rejectedResetStatus.configured, true, "incorrect confirmation removed the master password");
+    assert(fs.readFileSync(configPath, "utf8").includes("yard"), "incorrect confirmation changed application configuration");
+    await page.locator("#reset-confirmation").fill("СБРОСИТЬ WALLVISION");
+    await page.locator("#reset-submit").click();
+    await waitFor(page, () => document.querySelector("#auth-title")?.textContent === "Создание пароля WallVision",
+      "Factory reset did not return Web Manager to first-run password setup");
+    const resetAuthStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
+    assert.equal(resetAuthStatus.configured, false, "factory reset left the master password configured");
+    assert.equal(resetAuthStatus.session_valid, false, "factory reset did not invalidate the old browser session");
+    const staleSessionResponse = await fetch(baseUrl + "/api/status", {
+      headers: { Cookie: staleSessionCookie.name + "=" + staleSessionCookie.value }
+    });
+    assert.equal(staleSessionResponse.status, 401, "factory reset left the previous session authorized");
+    assert.equal(fs.existsSync(authPath), false, "factory reset did not remove the password record");
+    const resetConfig = fs.readFileSync(configPath, "utf8");
+    assert(!resetConfig.includes("yard"), "factory reset retained camera/panel configuration");
+    assert(!resetConfig.includes("credential_profiles"), "factory reset retained saved credential profiles");
+    await page.locator("#master-password").fill("browser-e2e-after-reset-password");
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Web Manager did not accept a new password after factory reset");
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камеры ещё не добавлены."),
+      "Factory reset did not clear the live camera list");
     assert.deepEqual(pageErrors, [], "browser reported uncaught JavaScript errors");
 
     console.log("Web Manager browser E2E passed");

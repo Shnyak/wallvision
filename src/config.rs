@@ -470,10 +470,9 @@ impl Config {
         let mut raw: Config = serde_yaml::from_str(&src)?;
         let mut migrated = false;
         if !raw.feeds.is_empty() || !raw.credential_profiles.is_empty() {
-            let key = secret_store::load_or_create_key(path)
-                .map_err(|error| {
-                    ConfigError::Validation(format!("credential vault is unavailable: {error}"))
-                })?;
+            let key = secret_store::load_or_create_key(path).map_err(|error| {
+                ConfigError::Validation(format!("credential vault is unavailable: {error}"))
+            })?;
             for feed in raw.feeds.values_mut() {
                 let (url, was_plaintext) =
                     secret_store::decrypt_url(&feed.url, &key).map_err(|_| {
@@ -492,12 +491,12 @@ impl Config {
             }
             for profile in raw.credential_profiles.values_mut() {
                 if profile.password.starts_with("wv1:") {
-                    let (secret, _) = secret_store::decrypt_url(&profile.password, &key)
-                        .map_err(|_| {
+                    let (secret, _) =
+                        secret_store::decrypt_url(&profile.password, &key).map_err(|_| {
                             ConfigError::Validation("credential vault authentication failed".into())
                         })?;
-                    let (username, password): (String, String) =
-                        serde_json::from_str(&secret).map_err(|_| {
+                    let (username, password): (String, String) = serde_json::from_str(&secret)
+                        .map_err(|_| {
                             ConfigError::Validation("camera credential profile is invalid".into())
                         })?;
                     profile.username = username;
@@ -551,8 +550,9 @@ impl Config {
         self.validate()?;
         let mut persisted = self.clone();
         if !persisted.feeds.is_empty() || !persisted.credential_profiles.is_empty() {
-            let key = secret_store::load_or_create_key(path)
-                .map_err(|error| ConfigError::Validation(format!("credential vault is unavailable: {error}")))?;
+            let key = secret_store::load_or_create_key(path).map_err(|error| {
+                ConfigError::Validation(format!("credential vault is unavailable: {error}"))
+            })?;
             for feed in persisted.feeds.values_mut() {
                 feed.url = secret_store::encrypt_url(&feed.url, &key).map_err(|_| {
                     ConfigError::Validation("credential vault encryption failed".into())
@@ -564,15 +564,13 @@ impl Config {
                 }
             }
             for profile in persisted.credential_profiles.values_mut() {
-                let secret = serde_json::to_string(&(
-                    profile.username.clone(),
-                    profile.password.clone(),
-                ))
-                .map_err(|error| {
-                    ConfigError::Validation(format!(
-                        "camera credential serialization failed: {error}"
-                    ))
-                })?;
+                let secret =
+                    serde_json::to_string(&(profile.username.clone(), profile.password.clone()))
+                        .map_err(|error| {
+                            ConfigError::Validation(format!(
+                                "camera credential serialization failed: {error}"
+                            ))
+                        })?;
                 profile.username.clear();
                 profile.password = secret_store::encrypt_url(&secret, &key).map_err(|_| {
                     ConfigError::Validation("credential vault encryption failed".into())
@@ -681,7 +679,9 @@ impl Config {
         for (id, profile) in &self.credential_profiles {
             if id.is_empty()
                 || id.len() > 64
-                || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+                || !id
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
                 || profile.name.trim().is_empty()
                 || profile.name.len() > 64
                 || profile.username.len() > 256
@@ -1132,10 +1132,14 @@ panels:
 
         let loaded = Config::load(path.to_str().unwrap()).unwrap();
         assert_eq!(loaded.credential_profiles["hikvision"].username, "operator");
-        assert_eq!(loaded.credential_profiles["hikvision"].password, "camera-secret");
+        assert_eq!(
+            loaded.credential_profiles["hikvision"].password,
+            "camera-secret"
+        );
 
-        let backup = Config::create_encrypted_backup(path.to_str().unwrap(), "a-long-backup-passphrase")
-            .unwrap();
+        let backup =
+            Config::create_encrypted_backup(path.to_str().unwrap(), "a-long-backup-passphrase")
+                .unwrap();
         let restored_dir = tempfile::tempdir().unwrap();
         let restored_path = restored_dir.path().join("wallvision.yaml");
         Config::restore_encrypted_backup(

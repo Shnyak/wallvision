@@ -46,10 +46,14 @@ fn summaries(config: &Config) -> Vec<CredentialProfileSummary> {
 
 fn validate_input(input: &CredentialProfileInput) -> Result<(), ApiError> {
     if input.name.trim().is_empty() || input.name.len() > 64 {
-        return Err(ApiError::bad_request("profile name must contain 1-64 characters"));
+        return Err(ApiError::bad_request(
+            "profile name must contain 1-64 characters",
+        ));
     }
     if input.username.len() > 256 || input.password.is_empty() || input.password.len() > 1024 {
-        return Err(ApiError::bad_request("username must be at most 256 characters and password must contain 1-1024 characters"));
+        return Err(ApiError::bad_request(
+            "username must be at most 256 characters and password must contain 1-1024 characters",
+        ));
     }
     Ok(())
 }
@@ -72,25 +76,40 @@ pub async fn create(
     validate_input(&input)?;
     let _guard = state.config_update_lock.lock().await;
     let mut candidate = state.config.read().await.clone();
-    if candidate.credential_profiles.values().any(|profile| profile.name.eq_ignore_ascii_case(input.name.trim())) {
-        return Err(ApiError::conflict("a credential profile with this name already exists"));
+    if candidate
+        .credential_profiles
+        .values()
+        .any(|profile| profile.name.eq_ignore_ascii_case(input.name.trim()))
+    {
+        return Err(ApiError::conflict(
+            "a credential profile with this name already exists",
+        ));
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
-    candidate.credential_profiles.insert(id.clone(), CameraCredentialProfile {
-        name: input.name.trim().to_string(),
-        username: input.username,
-        password: input.password,
-    });
+    candidate.credential_profiles.insert(
+        id.clone(),
+        CameraCredentialProfile {
+            name: input.name.trim().to_string(),
+            username: input.username,
+            password: input.password,
+        },
+    );
     candidate.validate()?;
     state.persist_config(&candidate)?;
     state.publish_config(candidate.clone()).await;
-    let profile = candidate.credential_profiles.get(&id).expect("profile inserted");
-    Ok((StatusCode::CREATED, Json(CredentialProfileSummary {
-        id,
-        name: profile.name.clone(),
-        username: profile.username.clone(),
-        has_password: true,
-    })))
+    let profile = candidate
+        .credential_profiles
+        .get(&id)
+        .expect("profile inserted");
+    Ok((
+        StatusCode::CREATED,
+        Json(CredentialProfileSummary {
+            id,
+            name: profile.name.clone(),
+            username: profile.username.clone(),
+            has_password: true,
+        }),
+    ))
 }
 
 pub async fn get(
@@ -100,14 +119,17 @@ pub async fn get(
 ) -> Result<axum::response::Response, ApiError> {
     authorize(&headers)?;
     let config = state.config.read().await;
-    let profile = config.credential_profiles.get(&id)
+    let profile = config
+        .credential_profiles
+        .get(&id)
         .ok_or_else(|| ApiError::not_found("credential profile not found"))?;
     let mut response = Json(serde_json::json!({
         "id": id,
         "name": profile.name,
         "username": profile.username,
         "password": profile.password
-    })).into_response();
+    }))
+    .into_response();
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, private"),
@@ -125,12 +147,20 @@ pub async fn update(
     validate_input(&input)?;
     let _guard = state.config_update_lock.lock().await;
     let mut candidate = state.config.read().await.clone();
-    if candidate.credential_profiles.iter().any(|(other_id, profile)| {
-        other_id != &id && profile.name.eq_ignore_ascii_case(input.name.trim())
-    }) {
-        return Err(ApiError::conflict("a credential profile with this name already exists"));
+    if candidate
+        .credential_profiles
+        .iter()
+        .any(|(other_id, profile)| {
+            other_id != &id && profile.name.eq_ignore_ascii_case(input.name.trim())
+        })
+    {
+        return Err(ApiError::conflict(
+            "a credential profile with this name already exists",
+        ));
     }
-    let profile = candidate.credential_profiles.get_mut(&id)
+    let profile = candidate
+        .credential_profiles
+        .get_mut(&id)
         .ok_or_else(|| ApiError::not_found("credential profile not found"))?;
     profile.name = input.name.trim().to_string();
     profile.username = input.username;
@@ -138,7 +168,10 @@ pub async fn update(
     candidate.validate()?;
     state.persist_config(&candidate)?;
     state.publish_config(candidate.clone()).await;
-    let profile = candidate.credential_profiles.get(&id).expect("profile updated");
+    let profile = candidate
+        .credential_profiles
+        .get(&id)
+        .expect("profile updated");
     Ok(Json(CredentialProfileSummary {
         id,
         name: profile.name.clone(),

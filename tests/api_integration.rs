@@ -317,8 +317,14 @@ fn start_server() {
 fn t00_web_manager_requires_login_for_all_api_data() {
     start_server();
     // Data APIs are private until the first-run browser password is created.
-    assert_eq!(request_without_token("GET", "/api/status", None).status, 401);
-    assert_eq!(request_without_token("GET", "/api/cameras", None).status, 401);
+    assert_eq!(
+        request_without_token("GET", "/api/status", None).status,
+        401
+    );
+    assert_eq!(
+        request_without_token("GET", "/api/cameras", None).status,
+        401
+    );
     assert_eq!(
         request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
         401

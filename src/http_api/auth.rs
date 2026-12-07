@@ -284,7 +284,10 @@ pub fn clear_master_password() -> Result<(), String> {
         Err(error) => return Err(format!("cannot remove master-password file: {error}")),
     }
     SESSIONS.lock().expect("session mutex poisoned").clear();
-    LOGIN_ATTEMPTS.lock().expect("login rate-limit mutex poisoned").clear();
+    LOGIN_ATTEMPTS
+        .lock()
+        .expect("login rate-limit mutex poisoned")
+        .clear();
     Ok(())
 }
 
@@ -435,8 +438,7 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
         && matches!(
             path.as_str(),
             "/api/auth/logout" | "/api/auth/login" | "/api/auth/setup" | "/api/auth/reset"
-        )
-    {
+        ) {
         None
     } else {
         touch_session(request.headers())
@@ -480,8 +482,7 @@ mod tests {
     use super::{
         clear_session, constant_time_eq, hex_decode, hex_encode, make_session,
         origin_is_same_origin, origin_matches, public_auth_route, public_manager_asset,
-        requires_master_session, same_origin_browser_request,
-        valid_session, SESSIONS,
+        requires_master_session, same_origin_browser_request, valid_session, SESSIONS,
     };
     use axum::http::{HeaderMap, HeaderValue, Method};
     use std::time::{Duration, Instant};
@@ -682,10 +683,7 @@ mod tests {
         );
         assert!(same_origin_browser_request(&headers));
         assert!(requires_master_session(&Method::POST, "/api/restart"));
-        assert!(requires_master_session(
-            &Method::POST,
-            "/api/backup/export"
-        ));
+        assert!(requires_master_session(&Method::POST, "/api/backup/export"));
         headers.insert(
             axum::http::header::ORIGIN,
             HeaderValue::from_static("https://attacker.example"),

@@ -174,7 +174,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/camera-credentials/:id",
-            get(camera_credentials::get).put(camera_credentials::update).delete(camera_credentials::delete),
+            get(camera_credentials::get)
+                .put(camera_credentials::update)
+                .delete(camera_credentials::delete),
         )
         // Cameras
         .route(

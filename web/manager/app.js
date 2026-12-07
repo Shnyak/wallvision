@@ -86,7 +86,7 @@
     $("master-password").minLength = 6;
     $("auth-title").textContent = authConfigured ? "Вход в WallVision" : "Создание пароля WallVision";
     $("auth-description").textContent = authConfigured
-      ? "Введите пароль для входа в Web Manager."
+      ? "Введите пароль"
       : "Придумайте пароль длиной не менее 6 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
     $("auth-submit").textContent = authConfigured ? "Войти" : "Создать пароль";
     $("reset-show").hidden = !authConfigured;

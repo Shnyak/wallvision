@@ -596,6 +596,12 @@ async function main() {
       "Bulk camera import did not create the selected camera");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
+    // Exercise RTSP handoff while the camera editor is already open. The
+    // discovery action must open/reset the editor, never toggle it closed.
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator("#camera-add-toggle").click();
+    assert.equal(await page.locator("#camera-form").isVisible(), true);
+    await page.locator('[data-tab="discovery"]').click();
     await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
       && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",

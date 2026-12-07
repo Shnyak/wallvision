@@ -557,6 +557,10 @@ mod tests {
     fn configuration_and_system_mutations_require_master_session() {
         for (method, path) in [
             (Method::POST, "/api/cameras"),
+            (Method::GET, "/api/camera-credentials"),
+            (Method::POST, "/api/camera-credentials"),
+            (Method::PUT, "/api/camera-credentials/profile-1"),
+            (Method::DELETE, "/api/camera-credentials/profile-1"),
             (Method::PUT, "/api/cameras/front"),
             (Method::DELETE, "/api/cameras/front"),
             (Method::POST, "/api/panels"),
@@ -595,7 +599,7 @@ mod tests {
     }
 
     #[test]
-    fn only_explicit_operational_writes_are_public() {
+    fn operational_discovery_and_playback_routes_still_require_web_login() {
         for path in [
             "/api/backup/export",
             "/api/backup/restore",
@@ -621,8 +625,8 @@ mod tests {
                 "expected explicit operational allowlist entry: POST {path}"
             );
             assert!(
-                !requires_master_session(&Method::POST, path),
-                "operational route should not require master session: POST {path}"
+                requires_master_session(&Method::POST, path),
+                "operational route must be protected by Web Manager login: POST {path}"
             );
         }
     }
@@ -645,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_and_read_only_routes_do_not_require_master_session() {
+    fn read_only_and_operational_routes_require_web_login() {
         for (method, path) in [
             (Method::GET, "/api/cameras"),
             (Method::GET, "/api/matter/admin/fabrics"),
@@ -661,8 +665,8 @@ mod tests {
             (Method::POST, "/api/panels/garage/activate"),
         ] {
             assert!(
-                !requires_master_session(&method, path),
-                "unexpected master-password requirement: {method} {path}"
+                requires_master_session(&method, path),
+                "Web Manager API route must require login: {method} {path}"
             );
         }
     }
@@ -680,7 +684,7 @@ mod tests {
         );
         assert!(same_origin_browser_request(&headers));
         assert!(requires_master_session(&Method::POST, "/api/restart"));
-        assert!(!requires_master_session(
+        assert!(requires_master_session(
             &Method::POST,
             "/api/backup/export"
         ));

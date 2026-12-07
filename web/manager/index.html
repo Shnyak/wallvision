@@ -171,35 +171,30 @@
       </section>
 
       <section id="tab-panels" class="tab-page" hidden>
-        <div class="section-heading"><div><h1>Панели</h1><p class="muted">Редактирование сетки, слотов и состава камер</p></div><button id="panel-add-toggle">Добавить панель</button></div>
-        <form id="panel-form" class="panel form-grid" hidden>
-          <label>ID панели<input id="panel-id" required pattern="[A-Za-z0-9_-]+" maxlength="48"></label>
-          <label>Название<input id="panel-name" required maxlength="80"></label>
-          <label class="wide">Сетка (слоты через пробел, точка — пустая ячейка)<textarea id="panel-layout" rows="5" spellcheck="false" placeholder="yard yard gate pool&#10;yard yard street ."></textarea></label>
-          <div class="wide grid-editor-wrap">
-            <div class="grid-editor-heading"><strong>Визуальный редактор сетки</strong><span class="muted">Выберите слот для каждой ячейки</span></div>
-            <div class="actions">
-              <button type="button" id="panel-grid-add-row" class="secondary">Добавить строку</button>
-              <button type="button" id="panel-grid-add-column" class="secondary">Добавить столбец</button>
-              <button type="button" id="panel-grid-remove-row" class="secondary">Убрать нижнюю строку</button>
-              <button type="button" id="panel-grid-remove-column" class="secondary">Убрать правый столбец</button>
+        <div id="panel-list-view">
+          <div class="section-heading"><div><h1>Панели</h1><p class="muted">Созданные раскладки видеостены</p></div><button id="panel-add-toggle" type="button">Добавить панель</button></div>
+          <div id="panel-list" class="list"></div>
+        </div>
+        <section id="panel-editor-view" class="panel panel-editor-view" hidden>
+          <div class="section-heading"><div><h1 id="panel-editor-title">Новая панель</h1><p class="muted">Выберите раскладку и назначьте камеры ячейкам</p></div></div>
+          <form id="panel-form" class="form-grid">
+            <label class="wide">ID панели <input id="panel-id" readonly aria-readonly="true"><small>Создаётся автоматически. Нужен программе для внутренней идентификации.</small></label>
+            <label class="wide">Название панели <input id="panel-name" required maxlength="80" placeholder="Например, Дом · Первый этаж"></label>
+            <div class="wide">
+              <div class="grid-editor-heading"><strong>Раскладка</strong><span class="muted">Выберите количество строк и столбцов</span></div>
+              <div id="panel-layout-presets" class="panel-layout-presets" aria-label="Готовые раскладки"></div>
             </div>
-            <div id="panel-grid-editor" class="panel-grid-editor"></div>
-            <p class="muted">Список слотов берётся из JSON ниже. Сначала добавьте slot и feeds, затем назначайте его ячейкам.</p>
-          </div>
-          <div class="wide viewport-editor-wrap">
-            <div class="grid-editor-heading"><strong>Слоты и камеры</strong><span class="muted">Создайте слот и отметьте камеры, которые в нём показывать</span></div>
-            <div class="actions"><button type="button" id="panel-viewport-add" class="secondary">Добавить слот</button></div>
-            <div id="panel-viewport-editor" class="viewport-editor"></div>
-            <details class="wide">
-              <summary>Расширенный JSON (для ручной настройки)</summary>
-              <label>Слоты и камеры<textarea id="panel-viewports" rows="7" spellcheck="false" placeholder='[{"slot":"yard","feeds":["yard"]},{"slot":"gate","feeds":["gate"]}]'></textarea></label>
-            </details>
-          <div class="wide"><div class="muted">Предпросмотр сетки</div><div id="panel-preview" class="panel-preview"></div></div>
-          <div class="actions wide"><button id="panel-submit" type="submit">Сохранить панель</button><button type="button" id="panel-cancel" class="secondary">Отмена</button></div>
-          <p id="panel-error" class="error wide"></p>
-        </form>
-        <div id="panel-list" class="list"></div>
+            <div class="wide">
+              <div class="grid-editor-heading"><strong>Расположение камер</strong><span class="muted">Нажмите на ячейку, чтобы выбрать камеру</span></div>
+              <div id="panel-visual-grid" class="panel-visual-grid"></div>
+            </div>
+            <textarea id="panel-layout" hidden aria-hidden="true"></textarea>
+            <textarea id="panel-viewports" hidden aria-hidden="true"></textarea>
+            <div id="panel-grid-editor" hidden></div><div id="panel-viewport-editor" hidden></div><div id="panel-preview" hidden></div>
+            <div class="actions wide"><button id="panel-submit" type="submit">Сохранить панель</button><button type="button" id="panel-cancel" class="secondary">Отмена</button></div>
+            <p id="panel-error" class="error wide" role="alert"></p>
+          </form>
+        </section>
       </section>
 
       <section id="tab-settings" class="tab-page" hidden>

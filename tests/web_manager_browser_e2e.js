@@ -401,44 +401,110 @@ async function main() {
     );
     assert.equal(await page.locator("#login").isVisible(), false);
 
-    // Panel editor rejects dangling slot and camera references before sending an API write.
+    // Snapshot responses must render an image in the camera card, not only a toast.
+    const snapshotPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZ8AAAAASUVORK5CYII=",
+      "base64"
+    );
+    await page.route("**/api/cameras/yard/snapshot", (route) => route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: snapshotPng
+    }));
+    await page.locator('button.camera-snapshot[data-name="yard"]').click();
+    await waitFor(page, () => {
+      const image = document.querySelector('.camera-preview[data-camera="yard"] img');
+      return image && image.complete && image.naturalWidth === 1;
+    }, "Camera snapshot was acknowledged but no visible image was rendered");
+    assert.equal(await page.locator('.camera-preview[data-camera="yard"] img').getAttribute("title"),
+      "Нажмите, чтобы открыть снимок в полном размере");
+    await page.unroute("**/api/cameras/yard/snapshot");
+
+    // The panel editor is visual: technical ID is generated, layout is selected,
+    // and each cell is assigned directly from the existing camera list.
     await page.locator('[data-tab="panels"]').click();
     await page.locator("#panel-add-toggle").click();
-    await page.locator("#panel-id").fill("browser_panel");
-    await page.locator("#panel-name").fill("Browser Panel");
-    await page.locator("#panel-layout").fill("slot_1");
-    await page.locator("#panel-viewport-add").click();
-    await page.locator("#panel-form details summary").click();
-    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["missing_camera"]}]');
+    const generatedPanelId = await page.locator("#panel-id").inputValue();
+    assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
+    assert.equal(await page.locator("#panel-id").isEditable(), false);
+    await page.locator("#panel-name").fill("Панель первого этажа");
+    await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).click();
+    await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
+    await page.locator("#panel-visual-grid select").selectOption("yard");
+    await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
+    await page.locator("#panel-visual-grid select").selectOption("browser_cam");
     await page.locator("#panel-submit").click();
     await waitFor(
       page,
-      () => document.querySelector("#panel-error")?.textContent.includes("неизвестную камеру"),
-      "Panel editor accepted an unknown camera reference"
+      () => document.querySelector("#panel-editor-view").hidden
+        && document.querySelector("#panel-list")?.textContent.includes("Панель первого этажа"),
+      "Visual panel with selected cameras was not saved"
     );
-    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["yard"]},{"slot":"slot_1","feeds":["browser_cam"]}]');
+    const savedPanel = await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      return response.json();
+    }, generatedPanelId);
+    assert.equal(savedPanel.name, "Панель первого этажа");
+    assert.equal(savedPanel.viewports.length, 2);
+    assert.deepEqual(savedPanel.viewports.map((viewport) => viewport.feeds[0]).sort(), ["browser_cam", "yard"]);
+    await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
+    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden,
+      "Panel edit view did not open");
+    assert.equal(await page.locator("#panel-name").inputValue(), "Панель первого этажа");
+    assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "1×2");
+    // Editing a legacy viewport with multiple rotation feeds must not discard
+    // its secondary feeds when the visual editor is saved.
+    await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      const panel = await response.json();
+      panel.viewports[0].feeds = ["yard", "browser_cam"];
+      const update = await fetch("/api/panels/" + encodeURIComponent(id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(panel)
+      });
+      if (!update.ok) throw new Error("Could not prepare multi-feed panel fixture");
+    }, generatedPanelId);
+    // Return to the panel list before reopening the editor with the updated legacy fixture.
+    await page.locator("#panel-cancel").click();
+    await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
+    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden);
     await page.locator("#panel-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#panel-error")?.textContent.includes("указан несколько раз"),
-      "Panel editor accepted duplicate slot IDs"
-    );
-    await page.locator("#panel-viewports").fill('[{"slot":"slot_1","feeds":["yard"]}]');
-    await page.locator("#panel-layout").fill("missing_slot");
-    await page.locator("#panel-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#panel-error")?.textContent.includes("не создан слот"),
-      "Panel editor accepted an unknown grid slot"
-    );
-    await page.locator("#panel-layout").fill("slot_1");
-    await page.locator("#panel-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#panel-form").hidden
-        && document.querySelector("#panel-list")?.textContent.includes("Browser Panel"),
-      "Valid panel with camera and slot references was not saved"
-    );
+    await waitFor(page, () => document.querySelector("#panel-editor-view").hidden,
+      "Visual editor did not save edited multi-feed panel");
+    const preservedPanel = await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      return response.json();
+    }, generatedPanelId);
+    assert.deepEqual(preservedPanel.viewports[0].feeds, ["yard", "browser_cam"],
+      "Visual editor discarded secondary rotation feeds");
+
+    // Release browser_cam from the panel before testing camera deletion; the API
+    // correctly protects cameras that are still referenced by a panel.
+    await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      const panel = await response.json();
+      const releasedSlots = panel.viewports
+        .filter((viewport) => (viewport.feeds || []).includes("browser_cam"))
+        .filter((viewport) => (viewport.feeds || []).filter((camera) => camera !== "browser_cam").length === 0)
+        .map((viewport) => viewport.slot);
+      panel.viewports = panel.viewports
+        .map((viewport) => ({
+          ...viewport,
+          feeds: (viewport.feeds || []).filter((camera) => camera !== "browser_cam")
+        }))
+        .filter((viewport) => viewport.feeds.length > 0);
+      panel.layout = panel.layout.split("\n").map((row) =>
+        row.split(/\s+/).map((slot) => releasedSlots.includes(slot) ? "." : slot).join(" ")
+      ).join("\n");
+      const update = await fetch("/api/panels/" + encodeURIComponent(id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(panel)
+      });
+      if (!update.ok) throw new Error("Could not release camera from panel fixture: " +
+        update.status + " " + await update.text());
+    }, generatedPanelId);
 
     // Query-string credentials are masked in the editor and retained on an unchanged edit.
     // The panel editor is a separate tab, so return to Cameras before opening its edit control.
@@ -500,6 +566,16 @@ async function main() {
     const archive = fs.readFileSync(backupPath);
     assert(archive.subarray(0, 8).equals(Buffer.from("WVBACK1\0")));
     assert.equal(await page.locator("#backup-export-passphrase").inputValue(), "");
+
+    // A camera referenced by a panel must remain protected. Remove the test panel
+    // first, then verify that the authenticated session can delete the camera.
+    await page.locator('[data-tab="panels"]').click();
+    const panelRemoval = await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id), { method: "DELETE" });
+      return { status: response.status, body: await response.text() };
+    }, generatedPanelId);
+    assert.equal(panelRemoval.status, 200,
+      "Test panel could not be removed before camera deletion: " + panelRemoval.body);
 
     // Camera deletion is protected by the same Web Manager login as every other API operation.
     await page.locator('[data-tab="cameras"]').click();

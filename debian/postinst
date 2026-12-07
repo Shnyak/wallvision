@@ -25,6 +25,10 @@ configure)
     # install -d does not repair ownership or mode when the directory already exists.
     chown "$WV_USER:$WV_USER" /var/lib/wallvision
     chmod 0700 /var/lib/wallvision
+    # Keep privileged updater state outside the service account credential vault.
+    install -d -m 0755 -o root -g root /var/lib/wallvision-update
+    chown root:root /var/lib/wallvision-update
+    chmod 0755 /var/lib/wallvision-update
     # Preserve an existing device key; repair only its owner and restrictive mode.
     WV_CREDENTIAL_KEY=/var/lib/wallvision/credentials.key
     if [ -e "$WV_CREDENTIAL_KEY" ] || [ -L "$WV_CREDENTIAL_KEY" ]; then

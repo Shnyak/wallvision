@@ -1,3 +1,11 @@
+wallvision (0.3.8-1) unstable; urgency=medium
+
+  * Integrate Raspberry Pi monitor display controls, boot screen and touchscreen UI.
+  * Add configurable monitor idle timeout and touch-to-wake behavior.
+  * Keep physical monitor power independent from HDMI camera-wall output.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 07 Dec 2026 09:07:00 +0300
+
 wallvision (0.3.7-1) unstable; urgency=medium
 
   * Establish a clean-install WallVision package identity.

@@ -126,7 +126,7 @@
     var options = '<option value="">Не использовать набор</option>' + cameraCredentialProfiles.map(function (profile) {
       return '<option value="' + escapeAttr(profile.id) + '">' + escapeHtml(profile.name + (profile.username ? " · " + profile.username : "")) + '</option>';
     }).join("");
-    ["camera-credential-profile", "nvr-credential-profile"].forEach(function (id) {
+    ["camera-credential-profile", "nvr-credential-profile", "discovery-credential-profile"].forEach(function (id) {
       var select = $(id);
       if (!select) return;
       var previous = select.value;
@@ -1536,21 +1536,38 @@
         var protocolInfo = [device.onvif ? "ONVIF" : null, rtspInfo || (device.rtsp.length ? "RTSP" : null)].filter(Boolean).join(" · ");
         var sourceInfo = device.rtsp.map(function (item) { return item.server; }).filter(Boolean).join(", ");
         var candidates = [];
+        device.allCandidates = [];
         device.rtsp.forEach(function (item, rtspIndex) {
           (item.candidates || []).forEach(function (candidate, candidateIndex) {
+            var globalCandidateIndex = device.allCandidates.length;
+            device.allCandidates.push({ uri: candidate.uri, label: candidate.label, port: item.port });
             candidates.push('<button type="button" class="secondary discovery-add-stream" data-device-index="' + deviceIndex +
               '" data-rtsp-index="' + rtspIndex + '" data-candidate-index="' + candidateIndex + '">' +
               escapeHtml(candidate.label) + '</button>');
           });
         });
+        var bulkOptions = device.allCandidates.map(function (candidate, candidateIndex) {
+          return '<option value="' + candidateIndex + '">' + escapeHtml(candidate.label + " · порт " + candidate.port) + '</option>';
+        }).join("");
+        var bulkSelector = bulkOptions
+          ? '<label class="discovery-bulk-select"><input type="checkbox" class="discovery-device-select" data-device-index="' + deviceIndex + '"> Добавить в группу <select class="discovery-stream-select" data-device-index="' + deviceIndex + '">' + bulkOptions + '</select></label>'
+          : '';
         return '<article class="list-item"><div><strong>' + escapeHtml(device.host) + '</strong><small>' +
           escapeHtml(device.vendor || "Производитель не определён") + '</small><small>' +
           escapeHtml(protocolInfo || "Ответ устройства получен") + '</small>' +
           (sourceInfo ? '<small>' + escapeHtml(sourceInfo) + '</small>' : '') +
           (device.onvif && device.onvif.scopes ? '<small>' + escapeHtml(device.onvif.scopes) + '</small>' : '') +
-          '</div><div class="actions">' + candidates.join("") +
+          '</div><div class="actions">' + bulkSelector + candidates.join("") +
           '<button type="button" class="secondary discovery-configure" data-device-index="' + deviceIndex + '">Настроить</button></div></article>';
       }).join("") || '<p class="muted">Устройства не найдены. Проверьте VLAN, multicast и дополнительные подсети.</p>';
+      var bulkButton = $("discovery-add-selected");
+      var updateBulkButton = function () {
+        bulkButton.disabled = !document.querySelector(".discovery-device-select:checked");
+      };
+      Array.prototype.forEach.call(document.querySelectorAll(".discovery-device-select"), function (checkbox) {
+        checkbox.addEventListener("change", updateBulkButton);
+      });
+      updateBulkButton();
       Array.prototype.forEach.call(document.querySelectorAll(".discovery-add-stream"), function (streamButton) {
         streamButton.addEventListener("click", function () {
           var device = devices[Number(streamButton.dataset.deviceIndex)];
@@ -1596,6 +1613,48 @@
       $("rtsp-discovery-status").textContent = "Ошибка поиска: " + (error.message || String(error));
     } finally {
       button.disabled = false;
+    }
+  });
+  $("discovery-add-selected").addEventListener("click", async function () {
+    var selected = Array.prototype.slice.call(document.querySelectorAll(".discovery-device-select:checked"));
+    if (!selected.length) return;
+    var button = this;
+    button.disabled = true;
+    $("rtsp-discovery-status").textContent = "Добавляю выбранные камеры…";
+    try {
+      var credentials = { username: "", password: "" };
+      var profileId = $("discovery-credential-profile").value;
+      if (profileId) credentials = await api("/api/camera-credentials/" + encodeURIComponent(profileId));
+      var added = 0;
+      var failures = [];
+      for (var index = 0; index < selected.length; index += 1) {
+        var deviceIndex = Number(selected[index].dataset.deviceIndex);
+        var device = window.wallvisionDiscoveryDevices[deviceIndex];
+        var streamSelect = document.querySelector('.discovery-stream-select[data-device-index="' + deviceIndex + '"]');
+        var candidate = device.allCandidates[Number(streamSelect.value)];
+        var name = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + candidate.port;
+        try {
+          var url = applyRtspCredentials(candidate.uri, credentials.username || "", credentials.password || "");
+          await api("/api/cameras", {
+            method: "POST",
+            body: JSON.stringify({ name: name, url: url, fullscreen_url: null, decoder: "auto" })
+          });
+          added += 1;
+        } catch (error) {
+          failures.push(device.host + ": " + error.message);
+        }
+      }
+      await loadCameras();
+      await loadStatus();
+      $("rtsp-discovery-status").textContent = "Добавлено камер: " + added + ". Ошибок: " + failures.length +
+        (failures.length ? " · " + failures.join("; ") : "");
+      if (failures.length) toast("Добавлено " + added + " камер; не удалось добавить " + failures.length + ". Подробности в результатах поиска.", true);
+      else toast("Групповое добавление завершено: " + added + " камер.");
+    } catch (error) {
+      $("rtsp-discovery-status").textContent = "Групповое добавление не выполнено: " + error.message;
+      toast(error.message, true);
+    } finally {
+      button.disabled = !document.querySelector(".discovery-device-select:checked");
     }
   });
   $("nvr-discover").addEventListener("click", async function () {

@@ -417,7 +417,9 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    let refreshed_session = if method == Method::POST && path == "/api/auth/logout" {
+    let refreshed_session = if method == Method::POST
+        && matches!(path.as_str(), "/api/auth/logout" | "/api/auth/login" | "/api/auth/setup")
+    {
         None
     } else {
         touch_session(request.headers())

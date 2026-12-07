@@ -507,7 +507,7 @@
       });
       layout.push(tokens.join(" "));
     });
-    $("panel-layout").value = layout.join("\\n");
+    $("panel-layout").value = layout.join("\n");
     $("panel-viewports").value = JSON.stringify(viewports);
   };
   var renderPanelPresets = function () {
@@ -584,8 +584,8 @@
     }
   };
   var loadPanelIntoEditor = function (panel) {
-    var rows = String(panel.layout || "").split(/\\r?\\n/).map(function (line) {
-      return line.trim().split(/\\s+/).filter(Boolean);
+    var rows = String(panel.layout || "").split(/\r?\n/).map(function (line) {
+      return line.trim().split(/\s+/).filter(Boolean);
     }).filter(function (row) { return row.length; });
     panelGridRows = Math.max(1, Math.min(16, rows.length || 1));
     panelGridCols = Math.max(1, Math.min(16, rows.length ? Math.max.apply(null, rows.map(function (row) { return row.length; })) : 1));

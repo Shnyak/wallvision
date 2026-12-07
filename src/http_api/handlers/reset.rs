@@ -41,6 +41,10 @@ pub async fn reset_configuration(
 
     let _config_guard = state.config_update_lock.lock().await;
     let empty = Config::default();
+
+    // Remove the password first. If persisting the empty configuration then
+    // fails, a reload still allows first-run setup without losing the old YAML.
+    auth::clear_master_password().map_err(ApiError::Internal)?;
     state.persist_config(&empty)?;
 
     // Stop decoders and clear the live camera/panel registries before
@@ -54,7 +58,6 @@ pub async fn reset_configuration(
     *state.wall_state.write().await = WallState::default();
     state.publish_config(empty).await;
 
-    auth::clear_master_password().map_err(ApiError::Internal)?;
     let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
 
     Ok(Json(serde_json::json!({

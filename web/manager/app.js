@@ -615,12 +615,21 @@
       return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен" && !!device.mac;
     });
     var discoverySelect = $("discovery-interface");
-    var previousDiscovery = discoverySelect.value;
-    discoverySelect.innerHTML = '<option value="">По таблице маршрутизации</option>' + configurable.map(function (device) {
+    var previousDiscovery = discoverySelect.value || "all";
+    var discoveryInterfaces = networkDevices.filter(function (device) {
+      return (device.addresses || []).some(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\/\\d+$/.test(address); });
+    });
+    discoverySelect.innerHTML = '<option value="all">Все</option>' + discoveryInterfaces.map(function (device) {
+      var ips = (device.addresses || []).filter(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); }).join(", ");
       return '<option value="' + escapeAttr(device.interface) + '">' +
-        escapeHtml(device.interface + " · " + device.kind) + '</option>';
+        escapeHtml(device.interface + " · " + ips) + '</option>';
     }).join("");
-    if (configurable.some(function (device) { return device.interface === previousDiscovery; })) discoverySelect.value = previousDiscovery;
+    if (previousDiscovery === "all" || discoveryInterfaces.some(function (device) { return device.interface === previousDiscovery; })) {
+      discoverySelect.value = previousDiscovery;
+    } else {
+      discoverySelect.value = "all";
+    }
+    updateDiscoverySubnet();
     ["nat-ingress", "nat-egress"].forEach(function (id) {
       var select = $(id);
       var previous = select.value;
@@ -739,7 +748,33 @@
     $("network-config-form").scrollIntoView({ behavior: "smooth", block: "start" });
   };
   var parseNetworkList = function (value) {
-    return value.split(/[,\n]/).map(function (item) { return item.trim(); }).filter(Boolean);
+    return value.split(/[,\\n]/).map(function (item) { return item.trim(); }).filter(Boolean);
+  };
+  var cidrFromAddress = function (address) {
+    var match = String(address || "").match(/^(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})\\/(\\d{1,2})$/);
+    if (!match) return null;
+    var octets = match[1].split(".").map(Number);
+    var prefix = Number(match[2]);
+    if (octets.some(function (part) { return part < 0 || part > 255; }) || prefix < 1 || prefix > 32) return null;
+    var value = (((octets[0] << 24) >>> 0) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+    var mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+    var network = (value & mask) >>> 0;
+    return [network >>> 24, (network >>> 16) & 255, (network >>> 8) & 255, network & 255].join(".") + "/" + prefix;
+  };
+  var updateDiscoverySubnet = function () {
+    var selected = $("discovery-interface").value || "all";
+    var devices = networkDevices.filter(function (device) {
+      return (device.addresses || []).some(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\/\\d+$/.test(address); });
+    });
+    if (selected !== "all") devices = devices.filter(function (device) { return device.interface === selected; });
+    var cidrs = [];
+    devices.forEach(function (device) {
+      (device.addresses || []).forEach(function (address) {
+        var cidr = cidrFromAddress(address);
+        if (cidr && cidrs.indexOf(cidr) < 0) cidrs.push(cidr);
+      });
+    });
+    $("discovery-subnet").value = cidrs.join(", ");
   };
   var parseNetworkRoutes = function (value) {
     return value.split(/[\n;]/).map(function (line) { return line.trim(); }).filter(Boolean).map(function (line) {

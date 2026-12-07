@@ -1597,7 +1597,11 @@
           var device = devices[Number(streamButton.dataset.deviceIndex)];
           var rtsp = device.rtsp[Number(streamButton.dataset.rtspIndex)];
           var candidate = rtsp.candidates[Number(streamButton.dataset.candidateIndex)];
-          $("camera-add-toggle").click();
+          // Open the editor idempotently: clicking the toggle could close it when
+          // a previous edit left the form visible.
+          if (!$("camera-form").hidden) $("camera-cancel").click();
+          $("camera-form").reset();
+          editingCamera = null;
           $("camera-name").value = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_" + rtsp.port;
           $("camera-name").readOnly = false;
           $("camera-url").value = candidate.uri;
@@ -1606,6 +1610,7 @@
           $("camera-credential-profile").value = "";
           $("camera-fullscreen").value = "";
           $("camera-submit").textContent = "Сохранить камеру";
+          $("camera-form").hidden = false;
           document.querySelector('#manager-nav [data-tab="cameras"]').click();
           $("camera-form").scrollIntoView({ behavior: "auto", block: "start" });
           toast("Предварительный RTSP URL подставлен. Выберите сохранённый набор учётных данных или введите их вручную.");

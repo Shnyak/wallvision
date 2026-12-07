@@ -313,6 +313,7 @@ async function main() {
 
     // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
     // silently select wlan0 or mutate any NetworkManager profile.
+    await page.locator('[data-tab="network"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");
     assert.equal(await page.locator("#bridge-camera-mac").inputValue(), "02:00:00:00:50:01");

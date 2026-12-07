@@ -262,6 +262,14 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await page.locator('[data-tab="cameras"]').click();
+    await page.locator("#credential-name").fill("Test camera profile");
+    await page.locator("#credential-username").fill("operator");
+    await page.locator("#credential-password").fill("camera-profile-secret");
+    await page.locator("#camera-credential-form button[type='submit']").click();
+    await waitFor(page, () => document.querySelector("#camera-credential-list")?.textContent.includes("Test camera profile"),
+      "Reusable camera credential profile was not saved");
+    assert.equal((await page.locator("#camera-credential-list").textContent()).includes("camera-profile-secret"), false);
     await page.locator('[data-tab="admin"]').click();
     await waitFor(page, () => document.querySelector("#logs-output")?.textContent !== "Загрузка журнала…",
       "Web Manager log page did not load");
@@ -575,6 +583,13 @@ async function main() {
       "Combined ONVIF/RTSP discovery result did not render");
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
+    await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });
+    await page.locator(".discovery-device-select").first().check();
+    await page.locator("#discovery-add-selected").click();
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),
+      "Bulk camera import did not create the selected camera");
+    const persistedWithProfile = fs.readFileSync(configPath, "utf8");
+    assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
     await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
       && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",

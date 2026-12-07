@@ -29,11 +29,13 @@ CONTENT = WIDTH - NAV
 BG, PANEL, NAV_BG = (20, 27, 38), (31, 42, 57), (13, 19, 29)
 ACCENT, WHITE, MUTED = (50, 155, 220), (235, 241, 247), (150, 165, 180)
 PAGE = "home"
-STATUS, PANELS, CAMERAS, DISPLAY = {}, [], [], {}
+STATUS, PANELS, CAMERAS, DISPLAY, SETTINGS = {}, [], [], {}, {}
 MESSAGE = ""
 MESSAGE_AT = 0.0
 SCROLL = 0
 PRESSED = None
+LAST_ACTIVITY = time.monotonic()
+DISPLAY_ASLEEP = False
 
 try:
     FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 15)
@@ -58,12 +60,13 @@ def api(path, method="GET", payload=None):
 
 
 def refresh():
-    global STATUS, PANELS, CAMERAS, DISPLAY
+    global STATUS, PANELS, CAMERAS, DISPLAY, SETTINGS
     STATUS = api("/api/status")
     panel_data = api("/api/panels")
     PANELS = panel_data.get("panels", [])
     CAMERAS = api("/api/cameras")
     DISPLAY = api("/api/monitor/display")
+    SETTINGS = api("/api/settings")
 
 
 def notify(message):
@@ -165,12 +168,13 @@ def render():
         button(d, (8, 220, CONTENT//2-4, 264), "ДИСПЛЕЙ ВКЛ")
         button(d, (CONTENT//2+4, 220, CONTENT-8, 264), "ДИСПЛЕЙ ВЫКЛ")
         button(d, (8, 274, CONTENT-8, 312), "ОБНОВИТЬ")
-    # Compact vertical navigation.
+    # Five navigation tabs plus a dedicated always-visible power button.
     d.rectangle((CONTENT, 0, WIDTH, HEIGHT), fill=NAV_BG)
     for i, (name, label) in enumerate((("home","ДОМ"),("panels","ПАН"),("cameras","КАМ"),
                                        ("system","СИС"),("display","ЭКР"))):
-        y = 4 + i*63
-        button(d, (CONTENT+3, y, WIDTH-3, y+57), label, PAGE == name)
+        y = 2 + i*51
+        button(d, (CONTENT+3, y, WIDTH-3, y+46), label, PAGE == name)
+    button(d, (CONTENT+3, HEIGHT-55, WIDTH-3, HEIGHT-3), "ВЫКЛ ЭКРАН")
     if MESSAGE and time.monotonic() - MESSAGE_AT < 4:
         d.rectangle((5, HEIGHT-19, CONTENT-5, HEIGHT-2), fill=BG)
         d.text((8, HEIGHT-18), MESSAGE, font=SMALL, fill=ACCENT)
@@ -188,10 +192,29 @@ def map_touch(x, y):
 
 
 def handle_touch(raw_x, raw_y):
-    global PAGE, SCROLL
+    global PAGE, SCROLL, LAST_ACTIVITY, DISPLAY_ASLEEP
+    LAST_ACTIVITY = time.monotonic()
     x, y = map_touch(raw_x, raw_y)
+    # First touch after blanking wakes the panel only; it must not trigger an
+    # underlying control accidentally.
+    if DISPLAY_ASLEEP:
+        try:
+            DISPLAY = api("/api/monitor/display", "PUT", {"powered": True})
+            DISPLAY_ASLEEP = False
+            notify("Дисплей включён")
+            render()
+        except Exception as error:
+            notify("Не удалось включить дисплей: " + str(error))
+        return
     if x >= CONTENT:
-        PAGE = ["home", "panels", "cameras", "system", "display"][min(4, y//63)]
+        if y >= HEIGHT-58:
+            try:
+                DISPLAY = api("/api/monitor/display", "PUT", {"powered": False})
+                DISPLAY_ASLEEP = True
+            except Exception as error:
+                notify("Не удалось выключить дисплей: " + str(error))
+            return
+        PAGE = ["home", "panels", "cameras", "system", "display"][min(4, y//51)]
         SCROLL = 0
         refresh()
         return
@@ -251,7 +274,10 @@ def main():
     if not os.path.exists(FB) or not os.path.exists(TOUCH):
         raise SystemExit("SPI framebuffer or touchscreen input is absent")
     refresh()
-    render()
+    DISPLAY_ASLEEP = DISPLAY.get("powered") is False
+    LAST_ACTIVITY = time.monotonic()
+    if not DISPLAY_ASLEEP:
+        render()
     fd = os.open(TOUCH, os.O_RDONLY | os.O_NONBLOCK)
     event_format = "<llHHi"
     event_size = struct.calcsize(event_format)
@@ -284,13 +310,24 @@ def main():
                             notify(error)
                             render()
             now = time.monotonic()
+            idle_timeout = int(SETTINGS.get("monitor_idle_timeout_seconds", 300) or 0)
+            if (not DISPLAY_ASLEEP and idle_timeout > 0
+                    and now - LAST_ACTIVITY >= idle_timeout
+                    and DISPLAY.get("power_supported")):
+                try:
+                    DISPLAY = api("/api/monitor/display", "PUT", {"powered": False})
+                    DISPLAY_ASLEEP = True
+                except Exception as error:
+                    notify("Автовыключение: " + str(error))
             if now - last_refresh >= 5:
                 try:
                     refresh()
-                    render()
+                    if not DISPLAY_ASLEEP:
+                        render()
                 except Exception as error:
                     notify("API: " + str(error))
-                    render()
+                    if not DISPLAY_ASLEEP:
+                        render()
                 last_refresh = now
             time.sleep(0.01)
     finally:

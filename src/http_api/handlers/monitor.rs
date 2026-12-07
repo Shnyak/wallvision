@@ -70,23 +70,32 @@ fn percent(value: u64, maximum: u64) -> Option<u8> {
 
 fn status_snapshot() -> MonitorDisplayStatus {
     let backlight = first_backlight();
-    let brightness = backlight.as_ref().and_then(|path| read_number(&path.join("brightness")));
-    let maximum = backlight.as_ref().and_then(|path| read_number(&path.join("max_brightness")));
+    let brightness = backlight
+        .as_ref()
+        .and_then(|path| read_number(&path.join("brightness")));
+    let maximum = backlight
+        .as_ref()
+        .and_then(|path| read_number(&path.join("max_brightness")));
     let bl_power_path = backlight.as_ref().map(|path| path.join("bl_power"));
     let bl_power = bl_power_path.as_ref().and_then(|path| read_number(path));
     let blank_path = framebuffer_blank_path();
     let blank = read_number(&blank_path);
     let power_supported = bl_power.is_some() || blank.is_some();
-    let powered = bl_power.map(|value| value == 0)
+    let powered = bl_power
+        .map(|value| value == 0)
         .or_else(|| blank.map(|value| value == 0))
         .or_else(|| brightness.zip(maximum).map(|(value, _)| value > 0));
     let available = backlight.is_some() || blank.is_some();
 
     MonitorDisplayStatus {
         available,
-        backlight_device: backlight.as_ref().and_then(|path| path.file_name())
+        backlight_device: backlight
+            .as_ref()
+            .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().into_owned()),
-        brightness_percent: brightness.zip(maximum).and_then(|(value, max)| percent(value, max)),
+        brightness_percent: brightness
+            .zip(maximum)
+            .and_then(|(value, max)| percent(value, max)),
         brightness,
         max_brightness: maximum,
         brightness_supported: brightness.is_some() && maximum.unwrap_or(0) > 0,
@@ -96,7 +105,8 @@ fn status_snapshot() -> MonitorDisplayStatus {
         message: if available {
             "Физический дисплей обнаружен.".into()
         } else {
-            "Управляемый backlight или framebuffer blank не обнаружен; HDMI/KMS управляется отдельно.".into()
+            "Управляемый backlight или framebuffer blank не обнаружен; HDMI/KMS управляется отдельно."
+                .into()
         },
     }
 }
@@ -112,24 +122,33 @@ pub async fn set_display(
     Json(patch): Json<MonitorDisplayPatch>,
 ) -> Result<Json<MonitorDisplayStatus>, ApiError> {
     if patch.brightness_percent.is_none() && patch.powered.is_none() {
-        return Err(ApiError::bad_request("Укажите brightness_percent и/или powered."));
+        return Err(ApiError::bad_request(
+            "Укажите brightness_percent и/или powered.",
+        ));
     }
 
     if let Some(value) = patch.brightness_percent {
+        if value > 100 {
+            return Err(ApiError::bad_request("brightness_percent должен быть от 0 до 100."));
+        }
         let path = first_backlight().ok_or_else(|| {
             ApiError::Unavailable("Backlight этого дисплея не обнаружен.".into())
         })?;
         let maximum = read_number(&path.join("max_brightness"))
             .filter(|maximum| *maximum > 0)
-            .ok_or_else(|| ApiError::Unavailable("Не удалось определить max_brightness.".into()))?;
+            .ok_or_else(|| {
+                ApiError::Unavailable("Не удалось определить max_brightness.".into())
+            })?;
         let raw = (maximum.saturating_mul(value as u64) + 50) / 100;
-        fs::write(path.join("brightness"), raw.to_string())
-            .map_err(|error| ApiError::Unavailable(format!("Не удалось изменить яркость: {error}")))?;
+        fs::write(path.join("brightness"), raw.to_string()).map_err(|error| {
+            ApiError::Unavailable(format!("Не удалось изменить яркость: {error}"))
+        })?;
     }
 
     if let Some(powered) = patch.powered {
         let backlight_power = first_backlight().map(|path| path.join("bl_power"));
-        let target = backlight_power.filter(|path| path.exists())
+        let target = backlight_power
+            .filter(|path| path.exists())
             .unwrap_or_else(framebuffer_blank_path);
         if !target.exists() {
             return Err(ApiError::Unavailable(
@@ -137,10 +156,19 @@ pub async fn set_display(
             ));
         }
         let value = if target.file_name().is_some_and(|name| name == "bl_power") {
-            if powered { "0" } else { "4" }
-        } else if powered { "0" } else { "1" };
-        fs::write(&target, value)
-            .map_err(|error| ApiError::Unavailable(format!("Не удалось изменить питание дисплея: {error}")))?;
+            if powered {
+                "0"
+            } else {
+                "4"
+            }
+        } else if powered {
+            "0"
+        } else {
+            "1"
+        };
+        fs::write(&target, value).map_err(|error| {
+            ApiError::Unavailable(format!("Не удалось изменить питание дисплея: {error}"))
+        })?;
     }
 
     Ok(Json(status_snapshot()))

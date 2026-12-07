@@ -233,10 +233,16 @@ async function main() {
       return route.continue();
     });
     await page.goto(baseUrl + "/manager", { waitUntil: "domcontentloaded" });
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "First-run password creation form did not appear");
+    assert.equal(await page.locator("#manager").isVisible(), false);
+    await page.locator("#master-password").fill(masterPassword);
+    assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "new-password");
+    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#connection")?.textContent === "Подключено",
-      "Manager did not connect"
+      "Manager did not connect after first-run password creation"
     );
     assert.equal(await page.locator("#manager").isVisible(), true);
     assert.equal(await page.locator("#login").isVisible(), false);
@@ -247,10 +253,12 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await page.locator('[data-tab="admin"]').click();
     await waitFor(page, () => document.querySelector("#logs-output")?.textContent !== "Загрузка журнала…",
-      "Web Manager log panel did not load");
+      "Web Manager log page did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    await page.locator('[data-tab="overview"]').click();
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#screen-toggle").click();
     await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "true", "Screen toggle did not reflect the paused state");
@@ -285,16 +293,10 @@ async function main() {
     assert.equal(await page.locator("#network-password-wrap").isVisible(), true);
     await page.locator("#network-config-password").fill("browser-wpa3-secret");
     await page.locator("#network-config-submit").click();
-    await waitFor(page, () => !document.querySelector("#login").hidden,
-      "Protected network change did not request the master password");
-    assert.equal(await page.locator("#token").isVisible(), true);
-    await page.locator("#token").fill(serviceToken);
-    await page.locator("#master-password").fill(masterPassword);
-    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
-      "WPA3 network profile was not retried after master-password setup"
+      "WPA3 network profile was not retried inside the authenticated session"
     );
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");

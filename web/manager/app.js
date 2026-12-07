@@ -17,18 +17,25 @@
     options.headers = Object.assign({}, options.headers || {});
     if (options.body && !options.headers["Content-Type"]) options.headers["Content-Type"] = "application/json";
     options.credentials = "same-origin";
-    var response = await fetch(path, options);
+    var sendRequest = async function () {
+      try {
+        return await fetch(path, options);
+      } catch (error) {
+        throw new Error("Не удалось связаться с WallVision. Проверьте подключение к устройству.\\nEnglish: " + (error.message || String(error)));
+      }
+    };
+    var response = await sendRequest();
     if (response.status === 401) {
       cameraSession = false;
       if (!(await ensureCameraAuthorization())) {
-        throw new Error("Для выполнения операции требуется мастер-пароль.");
+        throw new Error("Для выполнения операции требуется вход в Web Manager.\\nEnglish: authentication is required.");
       }
       // Retry the exact request once after login. A second 401 is a real
       // authorization failure and must not reopen an endless login loop.
-      response = await fetch(path, options);
+      response = await sendRequest();
       if (response.status === 401) {
         cameraSession = false;
-        throw new Error("Сессия мастер-пароля не принята сервером. Войдите повторно.");
+        throw new Error("Сервер отклонил сессию. Войдите в Web Manager повторно.\\nEnglish: the server rejected the session.");
       }
     }
     var type = response.headers.get("content-type") || "";
@@ -1200,7 +1207,7 @@
       } else {
         await connect();
       }
-    } catch (error) { showError("login-error", error); }
+    } catch (error) { showError("login-error", new Error(error.message || String(error))); }
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
   $("network-refresh").addEventListener("click", function () { loadNetwork().catch(function (e) { toast(e.message, true); }); });
@@ -1405,7 +1412,7 @@
       if (!response.ok) {
         var error = {};
         try { error = await response.json(); } catch (_) {}
-        throw new Error(error.error || error.message || ("HTTP " + response.status));
+        var englishError = error.error || error.message || ("HTTP " + response.status);\n        throw new Error(error.error_ru ? error.error_ru + "\\nEnglish: " + englishError : "Ошибка создания резервной копии. Подробности: " + englishError + "\\nEnglish: " + englishError);
       }
       var blob = await response.blob();
       var objectUrl = URL.createObjectURL(blob);

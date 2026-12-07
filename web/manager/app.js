@@ -1827,6 +1827,7 @@
     panelGridRows = 1;
     panelGridCols = 1;
     panelGridCameras = [[null]];
+    panelExtraFeedsBySlot = {};
     renderPanelPresets();
     renderVisualPanelGrid();
     syncPanelPayloadFields();

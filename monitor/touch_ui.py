@@ -60,12 +60,13 @@ def api(path, method="GET", payload=None):
 
 
 def refresh():
-    global STATUS, PANELS, CAMERAS, DISPLAY, SETTINGS
+    global STATUS, PANELS, CAMERAS, DISPLAY, SETTINGS, DISPLAY_ASLEEP
     STATUS = api("/api/status")
     panel_data = api("/api/panels")
     PANELS = panel_data.get("panels", [])
     CAMERAS = api("/api/cameras")
     DISPLAY = api("/api/monitor/display")
+    DISPLAY_ASLEEP = DISPLAY.get("powered") is False
     SETTINGS = api("/api/settings")
 
 

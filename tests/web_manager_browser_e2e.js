@@ -243,6 +243,11 @@ async function main() {
     assert.equal(await page.locator("#manager-nav").isVisible(), true);
     assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
     assert.equal(await page.locator("#screen-toggle").isVisible(), true);
+    const initialScreenState = await page.locator("#screen-toggle").getAttribute("aria-pressed");
+    await page.locator("#screen-toggle").click();
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") !== "" + initialScreenState + "", "Screen toggle did not reflect the paused state");
+    await page.locator("#screen-toggle").click();
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "" + initialScreenState + "", "Screen toggle did not return to the original state");
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),

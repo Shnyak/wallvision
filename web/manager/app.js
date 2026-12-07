@@ -25,13 +25,16 @@
       }
     };
     var response = await sendRequest();
+    if (response.status === 401 && cameraSession) {
+      // Retry once before prompting; this also handles a transient upstream 401.
+      response = await sendRequest();
+    }
     if (response.status === 401) {
       cameraSession = false;
       if (!(await ensureCameraAuthorization())) {
         throw new Error("Для выполнения операции требуется вход в Web Manager.\nEnglish: authentication is required.");
       }
-      // Retry the exact request once after login. A second 401 is a real
-      // authorization failure and must not reopen an endless login loop.
+      // Retry the exact request once after the user signs in again.
       response = await sendRequest();
       if (response.status === 401) {
         cameraSession = false;

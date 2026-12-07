@@ -926,6 +926,7 @@
     var s = await api("/api/settings");
     $("rotation").value = s.rotation_interval;
     $("fullscreen-timeout").value = s.fullscreen_timeout;
+    $("monitor-idle-timeout").value = s.monitor_idle_timeout_seconds == null ? 300 : s.monitor_idle_timeout_seconds;
     $("spacing").value = s.spacing;
     $("hardware-decoder-limit").value = s.hardware_decoder_limit;
     $("screen-boot-mode").value = s.screen_boot_mode || "restore";
@@ -1211,6 +1212,7 @@
     var patch = {
       rotation_interval: Number($("rotation").value),
       fullscreen_timeout: Number($("fullscreen-timeout").value),
+      monitor_idle_timeout_seconds: Number($("monitor-idle-timeout").value),
       spacing: Number($("spacing").value),
       hardware_decoder_limit: Number($("hardware-decoder-limit").value),
       screen_boot_mode: $("screen-boot-mode").value,

@@ -120,8 +120,42 @@
     if (automatic) $("login-error").textContent = "Сессия завершена после часа бездействия. Войдите снова.";
     else toast("Вы вышли из Web Manager.");
   };
+  var loadCameraCredentials = async function () {
+    var profiles = await api("/api/camera-credentials");
+    cameraCredentialProfiles = profiles || [];
+    var options = '<option value="">Не использовать набор</option>' + cameraCredentialProfiles.map(function (profile) {
+      return '<option value="' + escapeAttr(profile.id) + '">' + escapeHtml(profile.name + (profile.username ? " · " + profile.username : "")) + '</option>';
+    }).join("");
+    ["camera-credential-profile", "nvr-credential-profile"].forEach(function (id) {
+      var select = $(id);
+      if (!select) return;
+      var previous = select.value;
+      select.innerHTML = options;
+      if (cameraCredentialProfiles.some(function (profile) { return profile.id === previous; })) select.value = previous;
+    });
+    $("camera-credential-list").innerHTML = cameraCredentialProfiles.map(function (profile) {
+      return '<article class="list-item"><div><strong>' + escapeHtml(profile.name) + '</strong><small>Логин: ' +
+        escapeHtml(profile.username || "не задан") + ' · пароль хранится зашифрованным</small></div><div class="actions">' +
+        '<button type="button" class="secondary credential-use" data-id="' + escapeAttr(profile.id) + '">Использовать</button>' +
+        '<button type="button" class="danger credential-delete" data-id="' + escapeAttr(profile.id) + '">Удалить</button></div></article>';
+    }).join("") || '<p class="muted">Сохранённых наборов пока нет.</p>';
+    return cameraCredentialProfiles;
+  };
+  var applyCredentialProfile = async function (id, target) {
+    if (!id) return;
+    try {
+      var profile = await api("/api/camera-credentials/" + encodeURIComponent(id));
+      var usernameId = target === "nvr" ? "nvr-username" : "camera-username";
+      var passwordId = target === "nvr" ? "nvr-password" : "camera-password";
+      $(usernameId).value = profile.username || "";
+      $(passwordId).value = profile.password || "";
+      toast("Учётные данные набора «" + profile.name + "» подставлены.");
+    } catch (error) {
+      toast("Не удалось получить сохранённые учётные данные: " + error.message, true);
+    }
+  };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin()]);
+    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadUpdateStatus(), loadLogs(), loadMatterSettings(), loadMatterAdmin(), loadCameraCredentials()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -1203,6 +1237,51 @@
     }
   });
   $("logout").addEventListener("click", function () { logout(false); });
+  $("camera-credential-profile").addEventListener("change", function () {
+    applyCredentialProfile(this.value, "camera");
+  });
+  $("nvr-credential-profile").addEventListener("change", function () {
+    applyCredentialProfile(this.value, "nvr");
+  });
+  $("camera-credential-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    $("credential-error").textContent = "";
+    try {
+      await api("/api/camera-credentials", {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("credential-name").value.trim(),
+          username: $("credential-username").value.trim(),
+          password: $("credential-password").value
+        })
+      });
+      $("camera-credential-form").reset();
+      await loadCameraCredentials();
+      toast("Набор учётных данных сохранён в зашифрованном виде.");
+    } catch (error) {
+      showError("credential-error", error);
+    } finally {
+      $("credential-password").value = "";
+    }
+  });
+  $("camera-credential-list").addEventListener("click", async function (event) {
+    var useButton = event.target.closest(".credential-use");
+    if (useButton) {
+      $("camera-credential-profile").value = useButton.dataset.id;
+      await applyCredentialProfile(useButton.dataset.id, "camera");
+      $("camera-add-toggle").click();
+      return;
+    }
+    var deleteButton = event.target.closest(".credential-delete");
+    if (deleteButton) {
+      if (!window.confirm("Удалить сохранённый набор учётных данных? Уже добавленные камеры не изменятся.")) return;
+      try {
+        await api("/api/camera-credentials/" + encodeURIComponent(deleteButton.dataset.id), { method: "DELETE" });
+        await loadCameraCredentials();
+        toast("Набор удалён.");
+      } catch (error) { toast(error.message, true); }
+    }
+  });
   $("camera-add-toggle").addEventListener("click", function () {
     editingCamera = null;
     $("camera-form").reset();

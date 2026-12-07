@@ -2,6 +2,7 @@
   "use strict";
   var authConfigured = false;
   var cameraSession = false;
+  var screenIsOff = false;
   var pendingCameraAuthorization = null;
   var editingCamera = null;
   var editingPanel = null;
@@ -50,6 +51,7 @@
   var connect = async function () {
     $("login").hidden = true;
     $("manager").hidden = false;
+    $("manager-nav").hidden = false;
     $("connection").textContent = "Подключено";
     $("connection").classList.add("online");
     await refreshAll();
@@ -94,6 +96,12 @@
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
+    screenIsOff = !!s.screen_off;
+    var screenToggle = $("screen-toggle");
+    screenToggle.textContent = screenIsOff ? "Включить экран" : "Выключить экран";
+    screenToggle.classList.toggle("screen-state-off", screenIsOff);
+    screenToggle.classList.toggle("screen-state-on", !screenIsOff);
+    screenToggle.setAttribute("aria-pressed", screenIsOff ? "true" : "false");
     $("host-restart").hidden = !s.restart_available;
     var items = [
       ["Версия", s.software_version], ["Сборка", s.software_build_date || "—"],
@@ -943,15 +951,30 @@
     $("monitor-brightness-save").disabled = !display.brightness_supported;
     $("monitor-brightness").value = display.brightness_percent == null ? 100 : display.brightness_percent;
     $("monitor-brightness-value").textContent = display.brightness_percent == null ? "не поддерживается" : display.brightness_percent + "%";
-    $("monitor-power-on").disabled = !display.power_supported;
-    $("monitor-power-off").disabled = !display.power_supported;
-    if (display.powered === false) $("monitor-display-status").textContent += " Питание выключено.";
+    var powerToggle = $("monitor-power-toggle");
+    powerToggle.disabled = !display.power_supported || display.powered == null;
+    powerToggle.textContent = display.powered === false ? "Включить дисплей" : "Выключить дисплей";
+    powerToggle.classList.toggle("screen-state-off", display.powered === false);
+    powerToggle.classList.toggle("screen-state-on", display.powered === true);
+    powerToggle.setAttribute("aria-pressed", display.powered === false ? "true" : "false");
+    if (!display.power_supported) $("monitor-display-status").textContent += " Переключение питания этим драйвером не поддерживается.";
+    else if (display.powered === false) $("monitor-display-status").textContent += " Подсветка выключена.";
   };
   var setMonitorDisplay = async function (patch) {
     try {
-      await api("/api/monitor/display", { method: "PUT", body: JSON.stringify(patch) });
+      var result = await api("/api/monitor/display", { method: "PUT", body: JSON.stringify(patch) });
+      if (result && typeof result.powered === "boolean") {
+        $("monitor-power-toggle").textContent = result.powered ? "Выключить дисплей" : "Включить дисплей";
+        $("monitor-power-toggle").classList.toggle("screen-state-off", !result.powered);
+        $("monitor-power-toggle").classList.toggle("screen-state-on", result.powered);
+        $("monitor-power-toggle").setAttribute("aria-pressed", result.powered ? "false" : "true");
+      }
       await loadMonitorDisplay();
-      toast("Настройки физического дисплея применены.");
+      if (patch.powered != null && result.powered !== patch.powered) {
+        toast("Драйвер не подтвердил переключение физического дисплея.", true);
+      } else {
+        toast(patch.powered == null ? "Яркость физического дисплея применена." : (patch.powered ? "Дисплей включён." : "Дисплей выключен."));
+      }
     } catch (error) { toast(error.message || String(error), true); }
   };
   var loadMatterSettings = async function () {
@@ -1185,8 +1208,15 @@
       await loadCameras(); await loadStatus(); toast("Камера сохранена.");
     } catch (error) { showError("camera-error", error); }
   });
-  $("screen-on").addEventListener("click", async function () { try { await api("/api/resume", { method: "POST" }); await loadStatus(); toast("Экран включён."); } catch (e) { toast(e.message, true); } });
-  $("screen-off").addEventListener("click", async function () { try { await api("/api/pause", { method: "POST" }); await loadStatus(); toast("Экран выключен."); } catch (e) { toast(e.message, true); } });
+  $("screen-toggle").addEventListener("click", async function () {
+    this.disabled = true;
+    try {
+      await api(screenIsOff ? "/api/resume" : "/api/pause", { method: "POST" });
+      await loadStatus();
+      toast(screenIsOff ? "Экран включён." : "Экран выключен.");
+    } catch (error) { toast(error.message || String(error), true); }
+    finally { this.disabled = false; }
+  });
   $("tv-show").addEventListener("click", async function () {
     this.disabled = true;
     try { await api("/api/tv/show", { method: "POST" }); toast("Запрос HDMI-CEC на выбор WallVision отправлен."); }
@@ -1205,8 +1235,10 @@
   $("monitor-brightness-save").addEventListener("click", function () {
     setMonitorDisplay({ brightness_percent: Number($("monitor-brightness").value) });
   });
-  $("monitor-power-on").addEventListener("click", function () { setMonitorDisplay({ powered: true }); });
-  $("monitor-power-off").addEventListener("click", function () { setMonitorDisplay({ powered: false }); });
+  $("monitor-power-toggle").addEventListener("click", function () {
+    var turnOn = this.getAttribute("aria-pressed") === "true";
+    setMonitorDisplay({ powered: turnOn });
+  });
   $("settings-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var patch = {

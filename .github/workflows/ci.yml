@@ -93,7 +93,9 @@ jobs:
       - run: cargo clippy --locked --all-targets
 
   build:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_packages == true
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]'))
     needs: test
     runs-on: ubuntu-24.04
     strategy:
@@ -114,3 +116,10 @@ jobs:
         run: ./scripts/build-deb.sh ${{ matrix.distro }} ${{ matrix.arch }}
       # Debian packages are the deployable artifacts. CI deliberately does
       # not build container images; the supported install path is the package.
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallvision-${{ matrix.distro }}-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 30

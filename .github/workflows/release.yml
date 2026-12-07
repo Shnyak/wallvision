@@ -11,16 +11,22 @@ on:
         required: true
         type: string
         default: 'v0.3.7'
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+    branches: ["main"]
 
-# Declared per job rather than here: only the jobs that publish need more than
-# to read the repository.
 permissions:
   contents: read
 
 jobs:
-  test:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  release_guard:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
+    outputs:
+      publish: ${{ steps.guard.outputs.publish }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,10 +48,30 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Skip automatic build when this version is already released
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_run" ] && gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Version $RELEASE_TAG already has a release; no duplicate publication."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: release_guard
+    if: needs.release_guard.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.release_tag || github.ref }}
       - name: Install what the crate builds against
         run: |
-          # Use the same reachable-mirror selection as the regular CI workflow.
-          # The default Azure mirror and archive.ubuntu.com were unreachable in recent runs.
           MIRROR=""
           for candidate in \
             https://mirrors.edge.kernel.org/ubuntu \
@@ -76,9 +102,6 @@ jobs:
           sh -n debian/prerm
           sh -n scripts/build-deb.sh
           node --check web/manager/app.js
-      # Panel-manager tests share process-wide singleton state. Keep the
-      # release gate consistent with ci.yml so parallel test execution cannot
-      # make the result nondeterministic.
       - name: Run unit tests serially
         run: cargo test --locked -- --test-threads=1
       - name: Run native-pipeline unit tests serially
@@ -87,9 +110,9 @@ jobs:
       - run: cargo clippy --locked --all-targets
 
   deb:
-    needs: test
+    needs: [release_guard, test]
+    if: needs.release_guard.outputs.publish == 'true' && needs.test.result == 'success'
     runs-on: ubuntu-24.04
-    if: needs.test.result == 'success'
     strategy:
       matrix:
         include:
@@ -103,41 +126,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.release_tag || github.ref }}
-      - name: Resolve release version
-        id: release
+      - name: Check the versions against the release version
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.release_guard.outputs.version }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-            tag="v$version"
-          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            tag="$RELEASE_TAG"
-            version="${tag#v}"
-          else
-            tag="$GITHUB_REF_NAME"
-            version="${tag#v}"
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Check the versions against the tag
-        run: |
-          tag="${{ steps.release.outputs.version }}"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$version" != "$tag" ]; then
-            echo "Cargo.toml version $version does not match tag $tag" >&2
+          if [ "$version" != "$RELEASE_VERSION" ]; then
+            echo "Cargo.toml version $version does not match release version $RELEASE_VERSION" >&2
             exit 1
           fi
           changelog=$(sed -n '1s/^wallvision (\(.*\)-[^-]*).*/\1/p' debian/changelog)
-          if [ "$changelog" != "$tag" ]; then
-            echo "debian/changelog version $changelog does not match tag $tag" >&2
+          if [ "$changelog" != "$RELEASE_VERSION" ]; then
+            echo "debian/changelog version $changelog does not match release version $RELEASE_VERSION" >&2
             exit 1
           fi
       - name: Record source build date
-        run: |
-          build_date="$(git log -1 --format=%cI)"
-          echo "WALLVISION_BUILD_DATE=$build_date" >> "$GITHUB_ENV"
-          echo "WALLVISION_BUILD_DATE=$build_date" >> "$GITHUB_ENV"
+        run: echo "WALLVISION_BUILD_DATE=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
       - name: Cross-build the package without Docker
         run: ./scripts/build-deb.sh ${{ matrix.distro }} ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
@@ -146,8 +150,8 @@ jobs:
           path: dist/*.deb
 
   publish:
-    needs: deb
-    if: needs.deb.result == 'success'
+    needs: [release_guard, deb]
+    if: needs.release_guard.outputs.publish == 'true' && needs.deb.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -155,42 +159,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.release_tag || github.ref }}
-      - name: Resolve release version
-        id: release
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-            tag="v$version"
-          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            tag="$RELEASE_TAG"
-            version="${tag#v}"
-          else
-            tag="$GITHUB_REF_NAME"
-            version="${tag#v}"
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
           pattern: deb-*
           merge-multiple: true
           path: dist
-      - name: Generate SHA256 manifest for bootstrap installs
+      - name: Generate SHA256 manifest
         run: |
           cd dist
           sha256sum *.deb > SHA256SUMS
-      - name: Create or complete the release
+      - name: Create tag and publish release, or complete a manually created tag release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release_guard.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          tag="${{ steps.release.outputs.tag }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/*.deb dist/SHA256SUMS --clobber
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              echo "Release was published by another run; leaving the existing version untouched."
+              exit 0
+            fi
+            if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+              gh release create "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS --verify-tag --generate-notes
+            else
+              gh release create "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS --target "$TESTED_SHA" --generate-notes
+            fi
+          elif gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS --clobber
           else
-            gh release create "$tag" dist/*.deb dist/SHA256SUMS --generate-notes || {
-              echo "Release may have been created by the parallel tag workflow; uploading assets"
-              gh release upload "$tag" dist/*.deb --clobber
-            }
+            gh release create "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS --generate-notes
           fi

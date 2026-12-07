@@ -76,6 +76,11 @@
   };
   var configureCameraAuthPrompt = function () {
     $("master-password").value = "";
+    $("master-password").type = "password";
+    $("password-visibility").classList.add("is-hidden");
+    $("password-visibility").setAttribute("aria-label", "Показать пароль");
+    $("password-visibility").setAttribute("aria-pressed", "false");
+    $("login-form").hidden = false;
     $("login-error").textContent = "";
     $("master-password").autocomplete = authConfigured ? "current-password" : "new-password";
     $("master-password").minLength = 6;
@@ -115,15 +120,28 @@
       showError("login-error", new Error("Не удалось проверить авторизацию WallVision. Проверьте подключение к устройству.\nEnglish: " + (error.message || String(error))));
     }
   };
-  $("reset-show").addEventListener("click", function () {
+  $("password-visibility").addEventListener("click", function () {
+    var visible = $("master-password").type === "password";
+    $("master-password").type = visible ? "text" : "password";
+    $("password-visibility").classList.toggle("is-hidden", !visible);
+    $("password-visibility").setAttribute("aria-label", visible ? "Скрыть пароль" : "Показать пароль");
+    $("password-visibility").setAttribute("aria-pressed", visible ? "true" : "false");
+    $("master-password").focus();
+  });
+  $("reset-show").addEventListener("click", function (event) {
+    event.preventDefault();
+    $("login-form").hidden = true;
     $("reset-form").hidden = false;
     $("reset-show").hidden = true;
+    $("login-error").textContent = "";
     $("reset-confirmation").focus();
   });
   $("reset-cancel").addEventListener("click", function () {
     $("reset-form").reset();
     $("reset-form").hidden = true;
+    $("login-form").hidden = false;
     $("reset-show").hidden = false;
+    $("login-error").textContent = "";
   });
   $("reset-form").addEventListener("submit", async function (event) {
     event.preventDefault();

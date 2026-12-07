@@ -76,6 +76,7 @@
   };
   var configureCameraAuthPrompt = function () {
     $("master-password").value = "";
+    $("login-error").textContent = "";
     $("master-password").autocomplete = authConfigured ? "current-password" : "new-password";
     $("master-password").minLength = 6;
     $("auth-title").textContent = authConfigured ? "Вход в WallVision" : "Создание пароля WallVision";
@@ -1321,9 +1322,9 @@
   $("camera-credential-list").addEventListener("click", async function (event) {
     var useButton = event.target.closest(".credential-use");
     if (useButton) {
+      $("camera-add-toggle").click();
       $("camera-credential-profile").value = useButton.dataset.id;
       await applyCredentialProfile(useButton.dataset.id, "camera");
-      $("camera-add-toggle").click();
       return;
     }
     var deleteButton = event.target.closest(".credential-delete");
@@ -1666,6 +1667,7 @@
           failures.push(device.host + ": " + error.message);
         }
       }
+      selected.forEach(function (checkbox) { checkbox.checked = false; });
       await loadCameras();
       await loadStatus();
       $("rtsp-discovery-status").textContent = "Добавлено камер: " + added + ". Ошибок: " + failures.length +
@@ -2158,7 +2160,7 @@
     }
   });
   initializeAuth();
-  ["pointerdown", "keydown", "touchstart", "mousemove"].forEach(function (eventName) {
+  ["pointerdown", "keydown", "touchstart", "mousemove", "wheel", "scroll"].forEach(function (eventName) {
     document.addEventListener(eventName, armIdleLogout, { passive: true });
   });
   Array.prototype.forEach.call(document.querySelectorAll("#manager-nav [data-tab]"), function (button) {

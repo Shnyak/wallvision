@@ -33,7 +33,7 @@
     if (!response.ok) {
       var englishError = (body && body.error) || (body && body.message) || ("HTTP " + response.status);
       var russianError = body && body.error_ru;
-      throw new Error(russianError ? russianError + "\\nEnglish: " + englishError : "Ошибка запроса. Подробности (English): " + englishError);
+      throw new Error(russianError ? russianError + "\nEnglish: " + englishError : "Ошибка запроса. Подробности (English): " + englishError);
     }
     return body;
   };

@@ -1,6 +1,6 @@
 [package]
 name = "wallvision"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "WallVision camera wall with HTTP REST API, panels and dynamic configuration"
 license = "GPL-3.0-or-later"
@@ -35,7 +35,7 @@ thiserror = "1"
 tokio = { version = "1", features = ["full", "signal", "sync"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.1", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 yaml-rust2 = { version = "0.13", optional = true }
 rustix = { version = "1", features = ["event"], optional = true }
@@ -53,12 +53,6 @@ env_logger = { version = "0.11", optional = true }
 # rs-matter uses embassy-time with the integrated queue by default. WallVision
 # runs it on Tokio/futures-lite, so select the executor-independent queue.
 embassy-time = { version = "=0.5.1", optional = true, features = ["generic-queue-8"] }
-
-[features]
-default = []
-hw = ["dep:drm", "native-pipeline"]
-native-pipeline = ["dep:drm", "dep:yaml-rust2", "dep:rustix", "dep:fontdue"]
-matter = ["dep:rs-matter", "dep:rand", "dep:static_cell", "dep:futures-lite", "dep:env_logger", "dep:embassy-time", "dep:qrcodegen-no-heap", "dep:matter-controller"]
 
 [dependencies.drm]
 version = "0.15"

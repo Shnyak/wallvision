@@ -652,6 +652,8 @@ async function main() {
     await page.locator("#reset-show").click();
     assert.equal(await page.locator("#login-form").isVisible(), false,
       "login form remained visible while reset confirmation was open");
+    assert.equal(await page.locator("#reset-show").isVisible(), false,
+      "settings reset link remained visible inside the reset view");
     assert.equal(await page.locator("#reset-submit").isVisible(), true);
     await page.locator("#reset-cancel").click();
     assert.equal(await page.locator("#login-form").isVisible(), true,

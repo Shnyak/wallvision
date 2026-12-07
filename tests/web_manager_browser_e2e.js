@@ -252,11 +252,10 @@ async function main() {
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
     await page.locator('[data-tab="settings"]').click();
-    const initialScreenState = await page.locator("#screen-toggle").getAttribute("aria-pressed");
     await page.locator("#screen-toggle").click();
-    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") !== "" + initialScreenState + "", "Screen toggle did not reflect the paused state");
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "true", "Screen toggle did not reflect the paused state");
     await page.locator("#screen-toggle").click();
-    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "" + initialScreenState + "", "Screen toggle did not return to the original state");
+    await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "false", "Screen toggle did not return to the original state");
     await page.locator('[data-tab="overview"]').click();
 
 

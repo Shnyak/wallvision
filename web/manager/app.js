@@ -1190,7 +1190,7 @@
     $("login-error").textContent = "";
     var password = $("master-password").value;
     var isSetup = !authConfigured;
-    if (password.length < 6 || !/^[\\x20-\\x7E]{6,}$/.test(password)) {
+    if (password.length < 6 || !/^[\x20-\x7E]{6,}$/.test(password)) {
       showError("login-error", new Error("Пароль должен содержать не менее 6 символов в английской раскладке."));
       return;
     }

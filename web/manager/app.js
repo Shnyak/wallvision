@@ -282,7 +282,7 @@
   var loadCameras = async function () {
     var cameras = await api("/api/cameras");
     panelCameraNames = cameras.map(function (camera) { return camera.name; });
-    if (!$("panel-form").hidden) renderViewportEditor();
+    if (!$("panel-editor-view").hidden) renderVisualPanelGrid();
     var cameraPanelReferences = {};
     try {
       var panelList = await api("/api/panels");

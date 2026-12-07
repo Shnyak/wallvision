@@ -77,3 +77,5 @@ details label{margin-top:8px}
 
 /* Keep hidden auth views hidden despite form display rules. */
 #login-form[hidden],#reset-form[hidden]{display:none!important}
+
+.reset-link[hidden]{display:none!important}

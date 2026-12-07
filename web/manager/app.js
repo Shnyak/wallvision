@@ -1322,9 +1322,10 @@
   $("camera-credential-list").addEventListener("click", async function (event) {
     var useButton = event.target.closest(".credential-use");
     if (useButton) {
-      $("camera-add-toggle").click();
+      if ($("camera-form").hidden) $("camera-add-toggle").click();
       $("camera-credential-profile").value = useButton.dataset.id;
       await applyCredentialProfile(useButton.dataset.id, "camera");
+      $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     var deleteButton = event.target.closest(".credential-delete");

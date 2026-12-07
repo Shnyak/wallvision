@@ -488,6 +488,8 @@
   var panelGridRows = 1;
   var panelGridCols = 1;
   var panelGridCameras = [[null]];
+  // Preserve secondary rotation feeds when editing a legacy multi-feed viewport.
+  var panelExtraFeedsBySlot = {};
   var makePanelId = function () {
     var random = window.crypto && window.crypto.randomUUID
       ? window.crypto.randomUUID().replace(/-/g, "").slice(0, 16)
@@ -503,7 +505,7 @@
         if (!cameraName) { tokens.push("."); return; }
         var slot = "cell_" + (rowIndex + 1) + "_" + (colIndex + 1);
         tokens.push(slot);
-        viewports.push({ slot: slot, feeds: [cameraName] });
+        viewports.push({ slot: slot, feeds: [cameraName].concat(panelExtraFeedsBySlot[slot] || []) });
       });
       layout.push(tokens.join(" "));
     });
@@ -524,7 +526,13 @@
           return function () {
             panelGridRows = r;
             panelGridCols = c;
-            panelGridCameras = Array.from({ length: r }, function () { return Array(c).fill(null); });
+            var previousGrid = panelGridCameras;
+        panelGridCameras = Array.from({ length: r }, function (_, rowIndex) {
+          return Array.from({ length: c }, function (_, colIndex) {
+            return previousGrid[rowIndex] && previousGrid[rowIndex][colIndex]
+              ? previousGrid[rowIndex][colIndex] : null;
+          });
+        });
             renderPanelPresets();
             renderVisualPanelGrid();
             syncPanelPayloadFields();
@@ -590,8 +598,11 @@
     panelGridRows = Math.max(1, Math.min(16, rows.length || 1));
     panelGridCols = Math.max(1, Math.min(16, rows.length ? Math.max.apply(null, rows.map(function (row) { return row.length; })) : 1));
     var cameraBySlot = {};
+    panelExtraFeedsBySlot = {};
     (panel.viewports || []).forEach(function (viewport) {
-      cameraBySlot[viewport.slot] = Array.isArray(viewport.feeds) && viewport.feeds.length ? viewport.feeds[0] : null;
+      var feeds = Array.isArray(viewport.feeds) ? viewport.feeds : [];
+      cameraBySlot[viewport.slot] = feeds.length ? feeds[0] : null;
+      if (feeds.length > 1) panelExtraFeedsBySlot[viewport.slot] = feeds.slice(1);
     });
     panelGridCameras = Array.from({ length: panelGridRows }, function (_, rowIndex) {
       return Array.from({ length: panelGridCols }, function (_, colIndex) {

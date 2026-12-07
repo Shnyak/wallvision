@@ -502,6 +502,9 @@ impl Config {
                         })?;
                     profile.username = username;
                     profile.password = password;
+                } else {
+                    // Migrate any early/plaintext profile representation to encrypted storage.
+                    migrated = true;
                 }
             }
         }

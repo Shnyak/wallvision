@@ -270,6 +270,7 @@ def handle_touch(raw_x, raw_y):
 
 
 def main():
+    global DISPLAY, DISPLAY_ASLEEP, LAST_ACTIVITY, SETTINGS
     if not TOKEN:
         raise SystemExit("WALLVISION_RESTART_TOKEN is not available; touchscreen UI disabled")
     if not os.path.exists(FB) or not os.path.exists(TOUCH):

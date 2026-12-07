@@ -105,7 +105,7 @@
     } catch (error) {
       $("manager").hidden = true;
       $("connection").textContent = "Нет связи";
-      showError("login-error", new Error("Не удалось проверить авторизацию WallVision. Проверьте подключение к устройству.\\nEnglish: " + (error.message || String(error))));
+      showError("login-error", new Error("Не удалось проверить авторизацию WallVision. Проверьте подключение к устройству.\nEnglish: " + (error.message || String(error))));
     }
   };
   var armIdleLogout = function () {
@@ -310,8 +310,8 @@
             try { snapshotError = await response.json(); } catch (_) {}
             var englishSnapshotError = snapshotError.error || snapshotError.message || ("HTTP " + response.status);
             throw new Error(snapshotError.error_ru
-              ? snapshotError.error_ru + "\\nEnglish: " + englishSnapshotError
-              : "Не удалось получить снимок камеры. Подробности: " + englishSnapshotError + "\\nEnglish: " + englishSnapshotError);
+              ? snapshotError.error_ru + "\nEnglish: " + englishSnapshotError
+              : "Не удалось получить снимок камеры. Подробности: " + englishSnapshotError + "\nEnglish: " + englishSnapshotError);
           }
           var imageUrl = URL.createObjectURL(await response.blob());
           var image = document.createElement("img");
@@ -1214,7 +1214,7 @@
       } else {
         await connect();
       }
-    } catch (error) { showError("login-error", new Error("Ошибка входа в Web Manager.\\nEnglish: " + (error.message || String(error)))); }
+    } catch (error) { showError("login-error", new Error("Ошибка входа в Web Manager.\nEnglish: " + (error.message || String(error)))); }
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
   $("network-refresh").addEventListener("click", function () { loadNetwork().catch(function (e) { toast(e.message, true); }); });
@@ -1435,7 +1435,7 @@
       window.setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
       $("backup-message").textContent = "Зашифрованная резервная копия скачана. Храните её и парольную фразу отдельно.";
     } catch (error) {
-      $("backup-message").textContent = "Не удалось создать копию: " + (error.message || String(error)) + "\\nEnglish: " + (error.message || String(error));
+      $("backup-message").textContent = "Не удалось создать копию: " + (error.message || String(error)) + "\nEnglish: " + (error.message || String(error));
     } finally {
       $("backup-export-passphrase").value = "";
     }

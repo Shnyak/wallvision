@@ -658,7 +658,14 @@ async function main() {
     await waitFor(page, () => !document.querySelector("#login").hidden,
       "Login screen did not appear after logout");
     assert.equal(await page.locator("#reset-show").isVisible(), true,
-      "forgotten-password reset button is not available on the login screen");
+      "settings reset link is not available on the login screen");
+    assert.equal(await page.locator("#reset-confirmation").isVisible(), false,
+      "reset confirmation must be hidden before choosing settings reset");
+    await page.locator("#password-visibility").click();
+    assert.equal(await page.locator("#master-password").getAttribute("type"), "text");
+    assert.equal(await page.locator("#password-visibility").getAttribute("aria-label"), "Скрыть пароль");
+    await page.locator("#password-visibility").click();
+    assert.equal(await page.locator("#master-password").getAttribute("type"), "password");
     await page.locator("#master-password").fill(masterPassword);
     await page.locator("#auth-submit").click();
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
@@ -673,10 +680,22 @@ async function main() {
       document.querySelector("#manager-nav").hidden = true;
       document.querySelector("#logout").hidden = true;
       document.querySelector("#reset-show").hidden = false;
+      document.querySelector("#login-form").hidden = false;
+      document.querySelector("#reset-form").hidden = true;
     });
     await waitFor(page, () => !document.querySelector("#login").hidden,
       "Login screen did not appear for forgotten-password recovery");
     assert.equal(await page.locator("#reset-show").isVisible(), true);
+    await page.locator("#reset-show").click();
+    assert.equal(await page.locator("#login-form").isVisible(), false,
+      "login form remained visible while reset confirmation was open");
+    assert.equal(await page.locator("#reset-show").isVisible(), false,
+      "settings reset link remained visible inside the reset view");
+    assert.equal(await page.locator("#reset-submit").isVisible(), true);
+    await page.locator("#reset-cancel").click();
+    assert.equal(await page.locator("#login-form").isVisible(), true,
+      "cancel did not return to the login form");
+    assert.equal(await page.locator("#reset-confirmation").isVisible(), false);
     await page.locator("#reset-show").click();
     await page.locator("#reset-confirmation").fill("reset");
     await page.locator("#reset-submit").click();
@@ -685,7 +704,7 @@ async function main() {
     const rejectedResetStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
     assert.equal(rejectedResetStatus.configured, true, "incorrect confirmation removed the master password");
     assert(fs.readFileSync(configPath, "utf8").includes("yard"), "incorrect confirmation changed application configuration");
-    await page.locator("#reset-confirmation").fill("СБРОСИТЬ WALLVISION");
+    await page.locator("#reset-confirmation").fill("WV");
     await page.locator("#reset-submit").click();
     await waitFor(page, () => document.querySelector("#auth-title")?.textContent === "Создание пароля WallVision",
       "Factory reset did not return Web Manager to first-run password setup");

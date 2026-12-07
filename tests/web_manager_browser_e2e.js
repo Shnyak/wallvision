@@ -465,6 +465,8 @@ async function main() {
       });
       if (!update.ok) throw new Error("Could not prepare multi-feed panel fixture");
     }, generatedPanelId);
+    // Return to the panel list before reopening the editor with the updated legacy fixture.
+    await page.locator("#panel-cancel").click();
     await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
     await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden);
     await page.locator("#panel-submit").click();

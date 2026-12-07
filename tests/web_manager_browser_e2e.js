@@ -401,6 +401,25 @@ async function main() {
     );
     assert.equal(await page.locator("#login").isVisible(), false);
 
+    // Snapshot responses must render an image in the camera card, not only a toast.
+    const snapshotPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZ8AAAAASUVORK5CYII=",
+      "base64"
+    );
+    await page.route("**/api/cameras/yard/snapshot", (route) => route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: snapshotPng
+    }));
+    await page.locator('button.camera-snapshot[data-name="yard"]').click();
+    await waitFor(page, () => {
+      const image = document.querySelector('.camera-preview[data-camera="yard"] img');
+      return image && image.complete && image.naturalWidth === 1;
+    }, "Camera snapshot was acknowledged but no visible image was rendered");
+    assert.equal(await page.locator('.camera-preview[data-camera="yard"] img').getAttribute("title"),
+      "Нажмите, чтобы открыть снимок в полном размере");
+    await page.unroute("**/api/cameras/yard/snapshot");
+
     // The panel editor is visual: technical ID is generated, layout is selected,
     // and each cell is assigned directly from the existing camera list.
     await page.locator('[data-tab="panels"]').click();

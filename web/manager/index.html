@@ -25,19 +25,21 @@
   <main class="shell">
     <section id="login" class="panel login-panel" hidden>
       <h1 id="auth-title">Вход в WallVision</h1>
-      <p id="auth-description" class="muted">Введите пароль для входа в Web Manager.</p>
+      <p id="auth-description" class="muted">Введите пароль</p>
       <form id="login-form">
-        <label for="master-password">Пароль WallVision</label>
-        <input id="master-password" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required>
+        <div class="password-field">
+          <input id="master-password" name="password" type="password" aria-label="Пароль" placeholder="Пароль" autocomplete="current-password" minlength="6" maxlength="1024" required>
+          <button id="password-visibility" class="password-visibility is-hidden" type="button" aria-label="Показать пароль" aria-pressed="false"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button>
+        </div>
         <button id="auth-submit" type="submit">Войти</button>
       </form>
-      <button id="reset-show" class="secondary" type="button" hidden>Забыли пароль? Сбросить настройки</button>
+      <a id="reset-show" class="link-button reset-link" href="#" hidden>Сброс настроек</a>
       <form id="reset-form" class="reset-form" hidden>
         <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся.</p>
-        <label for="reset-confirmation">Для подтверждения введите: СБРОСИТЬ WALLVISION</label>
+        <label for="reset-confirmation">Для подтверждения введите: WV</label>
         <input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required>
         <div class="actions">
-          <button id="reset-submit" class="danger" type="submit">Сбросить настройки</button>
+          <button id="reset-submit" class="danger" type="submit">Сбросить</button>
           <button id="reset-cancel" class="secondary" type="button">Отмена</button>
         </div>
       </form>

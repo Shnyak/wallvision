@@ -1210,10 +1210,11 @@
   });
   $("screen-toggle").addEventListener("click", async function () {
     this.disabled = true;
+    var turnOn = screenIsOff;
     try {
-      await api(screenIsOff ? "/api/resume" : "/api/pause", { method: "POST" });
+      await api(turnOn ? "/api/resume" : "/api/pause", { method: "POST" });
       await loadStatus();
-      toast(screenIsOff ? "Экран включён." : "Экран выключен.");
+      toast(turnOn ? "Экран включён." : "Экран выключен.");
     } catch (error) { toast(error.message || String(error), true); }
     finally { this.disabled = false; }
   });

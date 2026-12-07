@@ -49,6 +49,10 @@ override_dh_auto_install:
 		debian/wallvision/usr/bin/wallvision-native
 	install -D -m 0644 examples/wallvision.yaml \
 		debian/wallvision/usr/share/wallvision/wallvision.yaml
+	install -D -m 0755 monitor/boot_screen.py \
+		debian/wallvision/usr/lib/wallvision/monitor/boot_screen.py
+	install -D -m 0644 debian/wallvision-backlight.rules \
+		debian/wallvision/usr/lib/udev/rules.d/90-wallvision-backlight.rules
 	install -D -m 0644 debian/wallvision-update-helper.py \
 		debian/wallvision/usr/lib/wallvision/update-helper.py
 	install -D -m 0644 debian/wallvision-update.service \

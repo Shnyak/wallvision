@@ -163,11 +163,11 @@ fn request_with_headers(
         .unwrap_or_default();
     let req = match body {
         Some(b) => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}Content-Type: application/json\r\n{authorization}Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{cookie}Content-Type: application/json\r\n{authorization}Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
             b.len()
         ),
         None => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{authorization}Connection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{origin}{cookie}{authorization}Connection: close\r\n\r\n"
         ),
     };
     stream.write_all(req.as_bytes()).expect("write request");

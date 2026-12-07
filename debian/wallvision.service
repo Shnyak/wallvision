@@ -13,7 +13,7 @@ StartLimitIntervalSec=0
 Type=simple
 User=wallvision
 Group=wallvision
-SupplementaryGroups=video render
+SupplementaryGroups=video render input
 # The config path is the positional CLI argument; there is no --config flag.
 ExecStartPre=-/usr/bin/python3 /usr/lib/wallvision/monitor/boot_screen.py
 ExecStart=/usr/bin/wallvision /etc/wallvision/wallvision.yaml
@@ -43,6 +43,9 @@ AmbientCapabilities=CAP_SYS_BOOT
 EnvironmentFile=-/etc/wallvision/restart.env
 ReadWritePaths=/etc/wallvision /var/lib/wallvision /sys/class/backlight /sys/class/graphics
 DeviceAllow=char-drm rw
+# Optional local SPI display and ADS7846 touchscreen.
+DeviceAllow=/dev/fb1 rw
+DeviceAllow=/dev/input/event0 r
 DeviceAllow=char-video4linux rw
 # The media node beside the decoder, which is its own device class rather than
 # part of video4linux: H.265 on a Pi 4 or Pi 5 is stateless and driven through

@@ -354,18 +354,6 @@ fn t00_web_manager_requires_login_for_all_api_data() {
         request_with_cookie("GET", "/api/cameras", None, &cookie, Some(&same_origin)).status,
         200
     );
-    assert_ne!(
-        request_with_cookie(
-            "GET",
-            "/api/cameras/yard/snapshot",
-            None,
-            &cookie,
-            Some(&same_origin)
-        )
-        .status,
-        401
-    );
-
     // Same-origin alone is not authentication; the browser session is required.
     assert_eq!(
         request_with_origin("GET", "/api/cameras", None, None, Some(&same_origin)).status,

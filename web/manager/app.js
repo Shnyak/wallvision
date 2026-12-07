@@ -360,12 +360,24 @@
           var image = document.createElement("img");
           image.className = "camera-snapshot-image";
           image.alt = "Снимок камеры " + button.dataset.name;
+          image.title = "Нажмите, чтобы открыть снимок в полном размере";
           image.src = imageUrl;
+          image.addEventListener("click", function () {
+            window.open(imageUrl, "_blank", "noopener,noreferrer");
+          });
+          if (!preview && card) {
+            preview = document.createElement("div");
+            preview.className = "camera-preview";
+            preview.dataset.camera = button.dataset.name;
+            var actions = card.querySelector(".actions");
+            card.insertBefore(preview, actions || null);
+          }
           if (preview) {
             var oldImage = preview.querySelector("img");
             if (oldImage && oldImage.dataset.objectUrl) URL.revokeObjectURL(oldImage.dataset.objectUrl);
             image.dataset.objectUrl = imageUrl;
             preview.replaceChildren(image);
+            preview.scrollIntoView({ behavior: "smooth", block: "nearest" });
           } else {
             URL.revokeObjectURL(imageUrl);
           }

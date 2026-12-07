@@ -615,6 +615,29 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator("#manager").isVisible(), true);
     assert.equal(await page.locator('[data-tab="cameras"]').isVisible(), true);
+    // Forgotten-password recovery: reset from the login screen, verify that
+    // app configuration and credentials are cleared, then complete first-run setup again.
+    await page.locator("#logout").click();
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Login screen did not appear after logout");
+    assert.equal(await page.locator("#reset-show").isVisible(), true);
+    await page.locator("#reset-show").click();
+    await page.locator("#reset-confirmation").fill("СБРОСИТЬ WALLVISION");
+    await page.locator("#reset-submit").click();
+    await waitFor(page, () => document.querySelector("#auth-title")?.textContent === "Создание пароля WallVision",
+      "Factory reset did not return Web Manager to first-run password setup");
+    const resetAuthStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
+    assert.equal(resetAuthStatus.configured, false, "factory reset left the master password configured");
+    assert.equal(fs.existsSync(authPath), false, "factory reset did not remove the password record");
+    const resetConfig = fs.readFileSync(configPath, "utf8");
+    assert(!resetConfig.includes("yard"), "factory reset retained camera/panel configuration");
+    assert(!resetConfig.includes("credential_profiles"), "factory reset retained saved credential profiles");
+    await page.locator("#master-password").fill("browser-e2e-after-reset-password");
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Web Manager did not accept a new password after factory reset");
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камеры ещё не добавлены."),
+      "Factory reset did not clear the live camera list");
     assert.deepEqual(pageErrors, [], "browser reported uncaught JavaScript errors");
 
     console.log("Web Manager browser E2E passed");

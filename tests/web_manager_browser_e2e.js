@@ -617,6 +617,15 @@ async function main() {
     assert.equal(await page.locator('[data-tab="cameras"]').isVisible(), true);
     // Forgotten-password recovery: reset from the login screen, verify that
     // app configuration and credentials are cleared, then complete first-run setup again.
+    await page.locator("#logout").click();
+    await waitFor(page, () => !document.querySelector("#login").hidden,
+      "Login screen did not appear after logout");
+    assert.equal(await page.locator("#reset-show").isVisible(), true,
+      "forgotten-password reset button is not available on the login screen");
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Manager did not reconnect after the login-screen reset visibility check");
     const staleSessionCookie = (await context.cookies()).find((cookie) => cookie.name === "wallvision_session");
     assert(staleSessionCookie, "authenticated browser session cookie was not created");
     // Simulate returning to the login screen without logging out on the server:

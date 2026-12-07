@@ -494,9 +494,9 @@ async function main() {
           feeds: (viewport.feeds || []).filter((camera) => camera !== "browser_cam")
         }))
         .filter((viewport) => viewport.feeds.length > 0);
-      panel.layout = panel.layout.split("\\n").map((row) =>
-        row.split(/\\s+/).map((slot) => releasedSlots.includes(slot) ? "." : slot).join(" ")
-      ).join("\\n");
+      panel.layout = panel.layout.split("\n").map((row) =>
+        row.split(/\s+/).map((slot) => releasedSlots.includes(slot) ? "." : slot).join(" ")
+      ).join("\n");
       const update = await fetch("/api/panels/" + encodeURIComponent(id), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

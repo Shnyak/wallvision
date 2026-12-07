@@ -58,3 +58,9 @@ details label{margin-top:8px}
 .discovery-form>label.wide,.discovery-form>.wide{grid-column:1/-1}
 .discovery-form input[type="text"]{min-width:0}
 @media(max-width:650px){.header-actions{margin-left:auto}.discovery-form{grid-template-columns:1fr}}
+
+.discovery-bulk-actions{align-items:flex-end;margin:12px 0}
+.discovery-bulk-actions label{min-width:min(360px,100%)}
+.discovery-bulk-select{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.discovery-bulk-select input{width:auto}
+.discovery-bulk-select select{max-width:230px}

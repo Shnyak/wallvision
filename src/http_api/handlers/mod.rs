@@ -4,6 +4,7 @@
 //! Endpoint handlers grouped by resource.
 
 pub mod backup;
+pub mod camera_credentials;
 pub mod cameras;
 pub mod control;
 pub mod discovery;

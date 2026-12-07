@@ -236,7 +236,9 @@ impl SettingsPatch {
                 .unwrap_or_else(|| base.background.clone()),
             rotation_interval: self.rotation_interval.unwrap_or(base.rotation_interval),
             fullscreen_timeout: self.fullscreen_timeout.unwrap_or(base.fullscreen_timeout),
-            monitor_idle_timeout_seconds: self.monitor_idle_timeout_seconds.unwrap_or(base.monitor_idle_timeout_seconds),
+            monitor_idle_timeout_seconds: self
+                .monitor_idle_timeout_seconds
+                .unwrap_or(base.monitor_idle_timeout_seconds),
         }
     }
 }

@@ -99,15 +99,12 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04
     strategy:
-      # Both architectures, because they disagree: every libav struct offset
-      # differs between them, and a 32-bit build has caught mistakes a 64-bit
-      # one accepted.
+      # RegMon02 targets Raspberry Pi OS Trixie 64-bit (ARM64). Keep package
+      # builds focused on the deployment target during current development.
+      # Bookworm compatibility remains covered by the shared tests and can be
+      # added back to this matrix when legacy packages are needed.
       matrix:
         include:
-          - distro: bookworm
-            arch: armhf
-          - distro: bookworm
-            arch: arm64
           - distro: trixie
             arch: arm64
     steps:
@@ -150,5 +147,5 @@ jobs:
             gh release create v0.4.0 dist/*.deb \\
               --target "$GITHUB_SHA" \\
               --title "WallVision 0.4.0" \\
-              --notes "WallVision 0.4.0: authenticated Web Manager, encrypted reusable camera/NVR credential profiles, unified ONVIF/RTSP discovery, administration improvements and factory reset. Debian packages are provided for Bookworm ARMHF, Bookworm ARM64 and Trixie ARM64."
+              --notes "WallVision 0.4.0: authenticated Web Manager, encrypted reusable camera/NVR credential profiles, unified ONVIF/RTSP discovery, administration improvements and factory reset. Debian package is provided for Trixie ARM64."
           fi

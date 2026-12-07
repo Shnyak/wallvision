@@ -214,6 +214,15 @@ async function main() {
       }) });
     });
 
+    await page.route("**/api/discovery/onvif", async (route) => {
+      if (route.request().method() === "POST") {
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [] })
+        });
+      }
+      return route.continue();
+    });
     await page.route("**/api/discovery/rtsp", async (route) => {
       if (route.request().method() === "POST") {
         rtspDiscoveryRequests.push(route.request().postDataJSON());
@@ -561,12 +570,16 @@ async function main() {
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.
     await page.locator('[data-tab="discovery"]').click();
-    await page.locator("#discover-rtsp").click();
-    await waitFor(page, () => document.querySelector("#rtsp-discovery-list")?.textContent.includes("192.168.1.30"),
-      "RTSP discovery result did not render");
+    await waitFor(page, () => document.querySelector("#discovery-subnet")?.value === "192.168.1.0/24",
+      "Primary discovery subnet was not derived from the selected network adapter");
+    assert.equal(await page.locator("#discovery-interface option").first().textContent(), "Все");
+    assert.equal(await page.locator("#discovery-additional-cidrs").inputValue(), "");
+    await page.locator("#discover-all").click();
+    await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
+      "Combined ONVIF/RTSP discovery result did not render");
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
-    await page.locator(".rtsp-candidate").first().click();
+    await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
       && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
       "RTSP candidate was not transferred to the camera editor");

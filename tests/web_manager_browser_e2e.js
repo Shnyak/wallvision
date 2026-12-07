@@ -455,7 +455,7 @@ async function main() {
     assert(maskedUrl.includes("password=••••••"));
     await page.locator("#camera-cancel").click();
 
-    // The session survives a browser reload; logout then makes camera writes ask again.
+    // The session survives a browser reload; explicit logout returns to the login form.
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitFor(
       page,
@@ -466,11 +466,17 @@ async function main() {
     await page.locator("#logout").click();
     await waitFor(
       page,
-      () => document.querySelector("#toast")?.textContent.includes("Разрешение на изменение камер заблокировано"),
-      "Logout did not finish"
+      () => !document.querySelector("#login").hidden && document.querySelector("#manager").hidden,
+      "Logout did not return to the login screen"
     );
+    assert.equal(await page.locator("#connection").textContent(), "Не подключено");
+    await page.locator("#master-password").fill(masterPassword);
+    assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "current-password");
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
+      "Login after logout did not restore the session");
 
-    // Backup export is intentionally independent of the camera master session.
+    // Backup export is available inside the authenticated Web Manager session.
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#backup-export-passphrase").fill(backupPassphrase);
     const downloadPromise = page.waitForEvent("download");
@@ -481,26 +487,16 @@ async function main() {
     assert(archive.subarray(0, 8).equals(Buffer.from("WVBACK1\0")));
     assert.equal(await page.locator("#backup-export-passphrase").inputValue(), "");
 
-    // Deleting a camera is a protected write, even from the same browser origin.
+    // Camera deletion is protected by the same Web Manager login as every other API operation.
     await page.locator('[data-tab="cameras"]').click();
     await page.locator('button.camera-delete[data-name="browser_cam"]').click();
-    await waitFor(page, () => !document.querySelector("#login").hidden, "Camera deletion did not request master password");
-    assert.equal(await page.locator("#token").isVisible(), false);
-    await page.locator("#master-password").fill(masterPassword);
-    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-list")?.textContent.includes("browser_cam"),
-      "Camera deletion did not complete"
+      "Camera deletion did not complete in the authenticated session"
     );
 
-    // Restore also works without a camera session and writes encrypted credentials back to disk.
-    await page.locator("#logout").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#toast")?.textContent.includes("Разрешение на изменение камер заблокировано"),
-      "Second logout did not finish"
-    );
+    // Restore is also authenticated and writes encrypted camera credentials back to disk.
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#backup-file").setInputFiles(backupPath);
     await page.locator("#backup-restore-passphrase").fill(backupPassphrase);

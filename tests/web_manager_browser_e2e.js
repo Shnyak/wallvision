@@ -433,8 +433,30 @@ async function main() {
       "Panel edit view did not open");
     assert.equal(await page.locator("#panel-name").inputValue(), "Панель первого этажа");
     assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "1×2");
-    await page.locator("#panel-cancel").click();
-    assert.equal(await page.locator("#panel-list-view").isVisible(), true);
+    // Editing a legacy viewport with multiple rotation feeds must not discard
+    // its secondary feeds when the visual editor is saved.
+    await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      const panel = await response.json();
+      panel.viewports[0].feeds = ["yard", "browser_cam"];
+      const update = await fetch("/api/panels/" + encodeURIComponent(id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(panel)
+      });
+      if (!update.ok) throw new Error("Could not prepare multi-feed panel fixture");
+    }, generatedPanelId);
+    await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
+    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden);
+    await page.locator("#panel-submit").click();
+    await waitFor(page, () => document.querySelector("#panel-editor-view").hidden,
+      "Visual editor did not save edited multi-feed panel");
+    const preservedPanel = await page.evaluate(async (id) => {
+      const response = await fetch("/api/panels/" + encodeURIComponent(id));
+      return response.json();
+    }, generatedPanelId);
+    assert.deepEqual(preservedPanel.viewports[0].feeds, ["yard", "browser_cam"],
+      "Visual editor discarded secondary rotation feeds");
 
     // Query-string credentials are masked in the editor and retained on an unchanged edit.
     // The panel editor is a separate tab, so return to Cameras before opening its edit control.

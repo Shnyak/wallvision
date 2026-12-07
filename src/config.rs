@@ -403,6 +403,27 @@ impl MatterSettings {
     }
 }
 
+/// A reusable set of camera/NVR credentials. Passwords are encrypted at rest.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameraCredentialProfile {
+    pub name: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+impl std::fmt::Debug for CameraCredentialProfile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CameraCredentialProfile")
+            .field("name", &self.name)
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 /// Top-level configuration document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Config {
@@ -416,6 +437,9 @@ pub struct Config {
     pub defaults: DefaultsConfig,
     #[serde(default)]
     pub matter: MatterSettings,
+    /// Named reusable camera/NVR credentials, encrypted in the persisted YAML.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub credential_profiles: HashMap<String, CameraCredentialProfile>,
 }
 
 impl Config {
@@ -445,9 +469,9 @@ impl Config {
         })?;
         let mut raw: Config = serde_yaml::from_str(&src)?;
         let mut migrated = false;
-        if !raw.feeds.is_empty() {
+        if !raw.feeds.is_empty() || !raw.credential_profiles.is_empty() {
             let key = secret_store::load_or_create_key(path)
-                .map_err(|_| ConfigError::Validation("credential vault is unavailable".into()))?;
+                .map_err(|error| ConfigError::Validation(format!("credential vault is unavailable: {error}")))?;
             for feed in raw.feeds.values_mut() {
                 let (url, was_plaintext) =
                     secret_store::decrypt_url(&feed.url, &key).map_err(|_| {
@@ -462,6 +486,16 @@ impl Config {
                         })?;
                     *fullscreen = url;
                     migrated |= was_plaintext;
+                }
+            }
+            for profile in raw.credential_profiles.values_mut() {
+                if profile.password.starts_with("wv1:") {
+                    let (secret, _) = secret_store::decrypt_url(&profile.password, &key)
+                        .map_err(|_| ConfigError::Validation("credential vault authentication failed".into()))?;
+                    let (username, password): (String, String) = serde_json::from_str(&secret)
+                        .map_err(|_| ConfigError::Validation("camera credential profile is invalid".into()))?;
+                    profile.username = username;
+                    profile.password = password;
                 }
             }
         }
@@ -507,9 +541,9 @@ impl Config {
     pub fn save_atomic(&self, path: &str) -> Result<(), ConfigError> {
         self.validate()?;
         let mut persisted = self.clone();
-        if !persisted.feeds.is_empty() {
+        if !persisted.feeds.is_empty() || !persisted.credential_profiles.is_empty() {
             let key = secret_store::load_or_create_key(path)
-                .map_err(|_| ConfigError::Validation("credential vault is unavailable".into()))?;
+                .map_err(|error| ConfigError::Validation(format!("credential vault is unavailable: {error}")))?;
             for feed in persisted.feeds.values_mut() {
                 feed.url = secret_store::encrypt_url(&feed.url, &key).map_err(|_| {
                     ConfigError::Validation("credential vault encryption failed".into())
@@ -519,6 +553,14 @@ impl Config {
                         ConfigError::Validation("credential vault encryption failed".into())
                     })?;
                 }
+            }
+            for profile in persisted.credential_profiles.values_mut() {
+                let secret = serde_json::to_string(&(profile.username.clone(), profile.password.clone()))
+                    .map_err(|error| ConfigError::Validation(format!("camera credential serialization failed: {error}")))?;
+                profile.username.clear();
+                profile.password = secret_store::encrypt_url(&secret, &key).map_err(|_| {
+                    ConfigError::Validation("credential vault encryption failed".into())
+                })?;
             }
         }
         let yaml = serde_yaml::to_string(&persisted)?;
@@ -618,6 +660,18 @@ impl Config {
                 return Err(ConfigError::Validation(format!(
                     "defaults.panel_order contains duplicate panel {id:?}"
                 )));
+            }
+        }
+        for (id, profile) in &self.credential_profiles {
+            if id.is_empty()
+                || id.len() > 64
+                || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
+                || profile.name.trim().is_empty()
+                || profile.name.len() > 64
+                || profile.username.len() > 256
+                || profile.password.len() > 1024
+            {
+                return Err(ConfigError::Validation(format!("invalid camera credential profile {id:?}")));
             }
         }
         self.matter.validate()?;

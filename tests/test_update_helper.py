@@ -111,5 +111,12 @@ class UpdateHelperTests(unittest.TestCase):
         )
 
 
+    def test_updater_state_is_separate_from_credential_vault(self):
+        self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-update"))
+        self.assertNotEqual(helper.STATE_DIR, Path("/var/lib/wallvision"))
+        self.assertEqual(helper.STATUS_PATH.parent, helper.STATE_DIR)
+        self.assertEqual(helper.LOG_PATH.parent, helper.STATE_DIR)
+
+
 if __name__ == "__main__":
     unittest.main()

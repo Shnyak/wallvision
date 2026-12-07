@@ -1,0 +1,5 @@
+# Allow the dedicated WallVision service account (supplementary group video)
+# to control backlight and framebuffer blank attributes exposed by the kernel.
+SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
+SUBSYSTEM=="backlight", ATTR{bl_power}=="*", RUN+="/bin/chgrp video /sys%p/bl_power", RUN+="/bin/chmod 0664 /sys%p/bl_power"
+SUBSYSTEM=="graphics", KERNEL=="fb*", RUN+="/bin/chgrp video /sys%p/blank", RUN+="/bin/chmod 0664 /sys%p/blank"

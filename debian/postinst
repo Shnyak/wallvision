@@ -25,6 +25,12 @@ configure)
     # NetworkManager accepts persistent keyfiles only in its root-owned system-connections directory.
     install -d -m 0700 -o root -g root /etc/NetworkManager/system-connections
 
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules || true
+        udevadm trigger --subsystem-match=backlight || true
+        udevadm trigger --subsystem-match=graphics || true
+    fi
+
     if [ -d /run/systemd/system ]; then
         WV_RESTART_ENV=/etc/wallvision/restart.env
         if [ -L "$WV_RESTART_ENV" ]; then

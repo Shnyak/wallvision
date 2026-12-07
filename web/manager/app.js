@@ -526,11 +526,13 @@
           return function () {
             panelGridRows = r;
             panelGridCols = c;
-            var previousGrid = panelGridCameras;
+            var previousCameras = [];
+        panelGridCameras.forEach(function (row) {
+          row.forEach(function (cameraName) { previousCameras.push(cameraName); });
+        });
         panelGridCameras = Array.from({ length: r }, function (_, rowIndex) {
           return Array.from({ length: c }, function (_, colIndex) {
-            return previousGrid[rowIndex] && previousGrid[rowIndex][colIndex]
-              ? previousGrid[rowIndex][colIndex] : null;
+            return previousCameras[rowIndex * c + colIndex] || null;
           });
         });
             renderPanelPresets();

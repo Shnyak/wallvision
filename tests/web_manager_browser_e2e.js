@@ -276,7 +276,11 @@ async function main() {
       "Web Manager log page did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    await page.locator('[data-admin-page="updates"]').click();
+    assert.equal(await page.locator("#update-check").isVisible(), true);
+    await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
+    assert.equal(await page.locator("#logs-output").isVisible(), false);
     await page.locator('[data-tab="settings"]').click();
     await page.locator("#screen-toggle").click();
     await waitFor(page, () => document.querySelector("#screen-toggle")?.getAttribute("aria-pressed") === "true", "Screen toggle did not reflect the paused state");
@@ -381,7 +385,7 @@ async function main() {
       "Camera Bridge deactivation did not complete");
     assert.equal(cameraBridgeDeactivateRequests.length, 1);
 
-    // A clean boot exposes the wall and Manager without asking for the master password.
+    // After first-run login, the wall and Manager remain available without repeated password prompts.
     await page.locator('[data-tab="cameras"]').click();
     await page.locator("#camera-add-toggle").click();
     await page.locator("#camera-name").fill("browser_cam");

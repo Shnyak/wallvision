@@ -1,3 +1,11 @@
+wallvision (0.3.9-1) unstable; urgency=medium
+
+  * Allow clean first-run installations without configured cameras or panels.
+  * Start the Web Manager with an empty configuration and activate the first panel when created.
+  * Keep the native renderer idle until a panel is configured.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 07 Dec 2026 08:00:00 +0300
+
 wallvision (0.3.8-1) unstable; urgency=medium
 
   * Integrate Raspberry Pi monitor display controls, boot screen and touchscreen UI.

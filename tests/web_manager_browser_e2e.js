@@ -628,6 +628,7 @@ async function main() {
       "Factory reset did not return Web Manager to first-run password setup");
     const resetAuthStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
     assert.equal(resetAuthStatus.configured, false, "factory reset left the master password configured");
+    assert.equal(resetAuthStatus.session_valid, false, "factory reset did not invalidate the old browser session");
     assert.equal(fs.existsSync(authPath), false, "factory reset did not remove the password record");
     const resetConfig = fs.readFileSync(configPath, "utf8");
     assert(!resetConfig.includes("yard"), "factory reset retained camera/panel configuration");

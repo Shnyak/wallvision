@@ -31,6 +31,16 @@
         <input id="master-password" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required>
         <button id="auth-submit" type="submit">Войти</button>
       </form>
+      <button id="reset-show" class="secondary" type="button" hidden>Забыли пароль? Сбросить настройки</button>
+      <form id="reset-form" class="reset-form" hidden>
+        <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся.</p>
+        <label for="reset-confirmation">Для подтверждения введите: СБРОСИТЬ WALLVISION</label>
+        <input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required>
+        <div class="actions">
+          <button id="reset-submit" class="danger" type="submit">Сбросить настройки</button>
+          <button id="reset-cancel" class="secondary" type="button">Отмена</button>
+        </div>
+      </form>
       <p id="login-error" class="error" role="alert"></p>
     </section>
 

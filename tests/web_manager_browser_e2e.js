@@ -409,7 +409,7 @@ async function main() {
     assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
     assert.equal(await page.locator("#panel-id").isEditable(), false);
     await page.locator("#panel-name").fill("Панель первого этажа");
-    await page.locator("#panel-layout-presets .panel-preset").filter({ hasText: "1×2" }).click();
+    await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
     await page.locator("#panel-visual-grid select").selectOption("yard");
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();

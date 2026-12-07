@@ -1471,7 +1471,6 @@
     $("rtsp-discovery-status").textContent = "Выполняется поиск…";
     $("discovery-list").textContent = "";
     try {
-      await loadNetwork();
       var selectedInterface = $("discovery-interface").value || "all";
       var mainCidrs = parseNetworkList($("discovery-subnet").value);
       var extraCidrs = parseNetworkList($("discovery-additional-cidrs").value);

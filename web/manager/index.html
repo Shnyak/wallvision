@@ -18,21 +18,19 @@
       <button class="tab" data-tab="network">Сеть</button>
       <button class="tab" data-tab="settings">Экран</button>
       <button class="tab" data-tab="integrations">Интеграции</button>
+      <button class="tab" data-tab="admin">Администрирование</button>
     </nav>
-    <div id="connection" class="connection">Не подключено</div>
+    <div class="header-actions"><div id="connection" class="connection">Не подключено</div><button id="logout" class="secondary" type="button" hidden>Выйти</button></div>
   </header>
   <main class="shell">
     <section id="login" class="panel login-panel" hidden>
       <h1 id="auth-title">Вход в WallVision</h1>
-      <p id="auth-description" class="muted">Введите мастер-пароль для управления видеостеной.</p>
+      <p id="auth-description" class="muted">Введите пароль для входа в Web Manager.</p>
       <form id="login-form">
-        <label id="bootstrap-label" for="token" hidden>Одноразовый токен первичной настройки</label>
-        <input id="token" type="password" autocomplete="off" hidden>
-        <label for="master-password">Мастер-пароль</label>
-        <input id="master-password" type="password" autocomplete="current-password" minlength="12" required>
+        <label for="master-password">Пароль WallVision</label>
+        <input id="master-password" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required>
         <button id="auth-submit" type="submit">Войти</button>
       </form>
-      <div class="actions"><button id="auth-cancel" class="secondary" type="button">Отмена</button></div>
       <p id="login-error" class="error" role="alert"></p>
     </section>
 
@@ -50,23 +48,35 @@
           </div>
           <p id="decoder-status-empty" class="muted">Данные о декодерах ещё не получены.</p>
         </section>
-        <section class="panel system-tools">
-          <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
-          <div class="actions">
-            <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>
-            <button id="logs-refresh" class="secondary" type="button">Обновить журнал</button>
+      </section>
+
+      <section id="tab-admin" class="tab-page" hidden>
+        <div class="section-heading"><div><h1>Администрирование</h1><p class="muted">Журналы, обновление и обслуживание Raspberry Pi</p></div></div>
+        <nav class="tabs admin-subnav" aria-label="Инструменты администрирования">
+          <button class="tab active" type="button" data-admin-page="logs">Журнал WallVision</button>
+          <button class="tab" type="button" data-admin-page="updates">Обновление и обслуживание</button>
+        </nav>
+        <section id="admin-page-logs" class="admin-page">
+          <div class="panel system-tools">
+            <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
+            <div class="actions">
+              <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>
+              <button id="logs-refresh" class="secondary" type="button">Обновить журнал</button>
+            </div>
+            <pre id="logs-output" class="update-log">Загрузка журнала…</pre>
           </div>
-          <pre id="logs-output" class="update-log">Загрузка журнала…</pre>
         </section>
-        <section class="panel system-tools">
-          <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и перезапуск системы</p></div></div>
-          <div class="actions">
-            <button id="update-check" class="secondary" type="button">Проверить обновления</button>
-            <button id="update-install" type="button" disabled>Установить обновление</button>
-            <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
+        <section id="admin-page-updates" class="admin-page" hidden>
+          <div class="panel system-tools">
+            <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и обслуживание Raspberry Pi</p></div></div>
+            <div class="actions">
+              <button id="update-check" class="secondary" type="button">Проверить обновления</button>
+              <button id="update-install" type="button" disabled>Установить обновление</button>
+              <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
+            </div>
+            <p id="update-message" class="muted">Проверка обновлений выполняется вручную.</p>
+            <pre id="update-log" class="update-log" hidden></pre>
           </div>
-          <p id="update-message" class="muted">Проверка обновлений выполняется вручную.</p>
-          <pre id="update-log" class="update-log" hidden></pre>
         </section>
       </section>
 
@@ -77,32 +87,47 @@
           <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
           <label>Логин RTSP<input id="camera-username" autocomplete="off"></label>
           <label>Пароль RTSP<input id="camera-password" type="password" autocomplete="new-password"></label>
+          <label class="wide">Сохранённые учётные данные<select id="camera-credential-profile"><option value="">Не использовать набор</option></select></label>
           <p class="muted wide">Логин и пароль будут добавлены к RTSP URL при сохранении. При изменении камеры для замены учётных данных заполните оба поля; пустые поля сохраняют текущий пароль.</p>
           <label class="wide">URL основного потока для fullscreen (необязательно)<input id="camera-fullscreen" type="text" placeholder="rtsp://..."></label>
           <label>Декодер<select id="camera-decoder"><option value="auto">Автоматически</option><option value="hardware">Аппаратный</option><option value="software">Программный</option></select></label>
           <div class="actions wide"><button id="camera-submit" type="submit">Сохранить камеру</button><button type="button" id="camera-cancel" class="secondary">Отмена</button></div>
           <p id="camera-error" class="error wide"></p>
         </form>
+        <section class="panel" id="camera-credentials-panel">
+          <h2>Учётные данные камер</h2>
+          <p class="muted">Сохранённые зашифрованные наборы логина и пароля для быстрого добавления камер и видеорегистраторов</p>
+          <form id="camera-credential-form" class="form-grid">
+            <label>Название набора<input id="credential-name" maxlength="64" required placeholder="Например, Hikvision"></label>
+            <label>Логин<input id="credential-username" maxlength="256" autocomplete="username" required></label>
+            <label>Пароль<input id="credential-password" type="password" maxlength="1024" autocomplete="new-password" required></label>
+            <div class="actions"><button type="submit">Сохранить набор</button></div>
+            <p id="credential-error" class="error wide" role="alert"></p>
+          </form>
+          <div id="camera-credential-list" class="list"></div>
+        </section>
         <div id="camera-list" class="list"></div>
       </section>
 
       <section id="tab-discovery" class="tab-page" hidden>
-        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">ONVIF WS-Discovery и ограниченный RTSP TCP scan по выбранным CIDR. Поиск выполняется только по запросу.</p></div><div class="actions"><button id="discover-onvif">Найти ONVIF</button><button id="discover-rtsp" class="secondary">Найти RTSP</button></div></div>
-        <div class="panel form-grid">
-          <label>Сетевой адаптер<select id="discovery-interface"><option value="">По таблице маршрутизации</option></select></label>
-          <label>Основная подсеть (необязательно)<input id="discovery-subnet" placeholder="192.168.1.0/24"></label>
-          <label class="wide">Дополнительные CIDR (по одному или через запятую)<textarea id="discovery-additional-cidrs" rows="2" placeholder="192.168.2.0/24, 10.10.0.0/16"></textarea></label>
-          <label>Логин ONVIF (необязательно)<input id="discovery-username" autocomplete="off"></label>
-          <label>Пароль ONVIF (необязательно)<input id="discovery-password" type="password" autocomplete="new-password"></label>
-          <p id="discovery-status" class="muted wide">Поиск отправляется через выбранный адаптер. Основная и дополнительные CIDR задают объединённый фильтр ответов.</p>
+        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">Единый поиск ONVIF и RTSP в выбранных сетях</p></div></div>
+        <div class="panel form-grid discovery-form">
+          <label>Сетевой адаптер<select id="discovery-interface"><option value="all">Все</option></select></label>
+          <label>Основная подсеть<input id="discovery-subnet" placeholder="Заполняется автоматически"></label>
+          <label>Дополнительная подсеть<input id="discovery-additional-cidrs" type="text" placeholder="Например: 192.168.2.0/24, 10.10.0.0/16"></label>
+          <div class="actions wide"><button id="discover-all" type="button">Найти</button></div>
+          <p id="discovery-status" class="muted wide">Поиск выполняется одновременно по ONVIF и RTSP. Диапазон по умолчанию определяется по выбранному адаптеру.</p>
         </div>
-        <div id="discovery-list" class="list"></div>
-         <div class="panel">
-           <h2>RTSP-устройства</h2>
-           <p id="rtsp-discovery-status" class="muted">Проверка выбранных IPv4 CIDR и стандартных RTSP-портов. Авторизация не перебирается.</p>
-           <div id="rtsp-discovery-list" class="list"></div>
-         </div>
-        <div class="panel nvr-panel">
+        <section class="panel">
+          <h2>Найденные устройства</h2>
+          <p id="rtsp-discovery-status" class="muted">Результаты ONVIF и RTSP будут объединены по IP-адресу. Авторизация не перебирается.</p>
+          <div class="actions discovery-bulk-actions">
+            <label>Учётные данные для группового добавления<select id="discovery-credential-profile"><option value="">Без сохранённого набора</option></select></label>
+            <button id="discovery-add-selected" type="button" disabled>Добавить выбранные</button>
+          </div>
+          <div id="discovery-list" class="list"></div>
+        </section>
+        <div id="nvr-panel" class="panel nvr-panel">
           <div class="section-heading">
             <div>
               <h2>Потоки камеры / видеорегистратора</h2>
@@ -115,8 +140,9 @@
             <label>HTTP-порт<input id="nvr-http-port" type="number" min="1" max="65535" value="80"></label>
             <label>RTSP-порт<input id="nvr-rtsp-port" type="number" min="1" max="65535" value="554"></label>
             <label>Производитель<select id="nvr-vendor"><option value="auto">Автоопределение</option><option value="hikvision">Hikvision</option><option value="dahua">Dahua</option></select></label>
-            <label>Логин<input id="nvr-username" autocomplete="off"></label>
-            <label>Пароль<input id="nvr-password" type="password" autocomplete="new-password"></label>
+            <label>Сохранённый набор<select id="nvr-credential-profile"><option value="">Не использовать набор</option></select></label>
+            <label>Логин<input id="nvr-username" autocomplete="username"></label>
+            <label>Пароль<input id="nvr-password" type="password" autocomplete="current-password"></label>
             <p id="nvr-status" class="muted wide" aria-live="polite">Введите адрес регистратора и учётные данные. Для неподдерживаемых моделей доступен ручной шаблон канала.</p>
           </div>
           <div id="nvr-channel-list" class="list"></div>

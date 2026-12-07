@@ -17,6 +17,7 @@ use crate::http_api::state::AppState;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .route("/", get(manager::root_redirect))
         // Portable backups are encrypted with an independent backup passphrase.
         .route(
             "/api/backup/export",

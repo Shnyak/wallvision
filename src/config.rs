@@ -430,7 +430,7 @@ impl Config {
             cfg.display.startup_panel = cfg.defaults.panel.clone();
         }
         cfg.validate()?;
-        if cfg.display.startup_panel.is_none() {
+        if cfg.display.startup_panel.is_none() && !cfg.panels.is_empty() {
             cfg.display.startup_panel = Some(cfg.initial_panel());
         }
         Ok(cfg)
@@ -587,11 +587,6 @@ impl Config {
                 self.display.hardware_decoder_limit
             )));
         }
-        if self.panels.is_empty() {
-            return Err(ConfigError::Validation(
-                "at least one panel must be defined".into(),
-            ));
-        }
         self.display.validate()?;
         let feed_names: Vec<String> = self.feeds.keys().cloned().collect();
         for p in self.panels.values() {
@@ -720,6 +715,15 @@ defaults:
         assert!(!debug.contains("operator"));
         assert!(!debug.contains("secret"));
         assert!(debug.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn accepts_empty_first_run_configuration_without_inventing_a_panel() {
+        let cfg = Config::from_yaml("# Fresh installation\\nmatter:\\n  enabled: false\\n").unwrap();
+        assert!(cfg.feeds.is_empty());
+        assert!(cfg.panels.is_empty());
+        assert!(cfg.display.startup_panel.is_none());
+        assert!(cfg.initial_panel().is_empty());
     }
 
     #[test]

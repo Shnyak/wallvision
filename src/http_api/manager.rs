@@ -3,7 +3,7 @@
 //! Camera configuration mutations require a master-password session; ordinary viewing is password-free.
 
 use axum::http::{header, HeaderName, HeaderValue};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 
 pub async fn index() -> Response {
     let mut response = Html(include_str!("../../web/manager/index.html")).into_response();
@@ -37,4 +37,9 @@ pub async fn app_css() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
         include_str!("../../web/manager/app.css"),
     )
+}
+
+/// Redirect the root URL to the Web Manager entry point.
+pub async fn root_redirect() -> Redirect {
+    Redirect::temporary("/manager/")
 }

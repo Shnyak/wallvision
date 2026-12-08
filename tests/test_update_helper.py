@@ -167,14 +167,13 @@ class UpdateHelperTests(unittest.TestCase):
         source_thread.start()
         original_connect = helper.socket.create_connection
 
-        def bound_connect(host_port, timeout=None, source_address=None):
-            requests.append((host_port[1], "wlan1"))
-            return original_connect(host_port, timeout=timeout, source_address=source_address)
+        def fake_bound_socket(host, port, timeout, interface):
+            requests.append((port, interface))
+            return original_connect((host, port), timeout=timeout)
 
         try:
             request = urllib.request.Request("http://127.0.0.1:%d/start" % source.server_port)
-            with patch.object(helper, "_bound_socket", side_effect=lambda host, port, timeout, iface:
-                              bound_connect((host, port), timeout)):
+            with patch.object(helper, "_bound_socket", side_effect=fake_bound_socket):
                 with helper.open_update_url(request, 3, "wlan1") as response:
                     self.assertEqual(response.read(), b"asset")
             self.assertEqual([port for port, _iface in requests],

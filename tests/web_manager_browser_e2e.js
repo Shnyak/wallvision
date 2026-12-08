@@ -127,6 +127,10 @@ async function main() {
               ssid: null, wifi_signal: null, wifi_security: null,
               addresses: [], gateway: null, routes: []
             }, {
+              interface: "lo", kind: "loopback", state: "connected",
+              connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
+              addresses: ["127.0.0.1/8"], gateway: null, routes: []
+            }, {
               interface: "wlan1", kind: "wifi", state: "disconnected",
               connection: null, mac: "02:00:00:00:50:02", driver: "test",
               ssid: null, wifi_signal: null, wifi_security: null,
@@ -378,6 +382,15 @@ async function main() {
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload");
     await page.locator('[data-tab="network"]').click();
+    await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
+      "Network adapter IP address was not displayed");
+    assert(!document.querySelector("#network-devices").textContent.includes("/24"),
+      "Network device IP should not expose the subnet mask");
+    assert(!document.querySelector("#network-devices").textContent.includes("lo"),
+      "Loopback must not appear in the user-facing network inventory");
+    assert(!Array.from(document.querySelectorAll("#discovery-interface option")).some((option) => option.value === "lo"),
+      "Loopback must not be selectable for camera discovery");
+    assert(!document.querySelector("#discovery-interface").selectedOptions[0].textContent.includes("/24"));
     await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === false,
       "Confirmed Camera Bridge state was not restored in Manager");
     await page.locator("#bridge-deactivate").click();
@@ -673,6 +686,11 @@ async function main() {
     await page.locator("#discover-all").click();
     await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
       "Combined ONVIF/RTSP discovery result did not render");
+    await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),
+      "Discovery did not finish with an explicit Готово status");
+    assert.match(document.querySelector("#discovery-progress").textContent, /ONVIF: 1\/1 интерфейсов/);
+    assert.match(document.querySelector("#discovery-progress").textContent, /RTSP: завершён/);
+    assert.match(document.querySelector("#discovery-progress").textContent, /прошло \d{2}:\d{2}/);
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
     await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });

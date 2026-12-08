@@ -56,7 +56,7 @@
     window.setTimeout(function () { $("toast").className = "toast"; }, 3500);
   };
   var showError = function (id, error) { $(id).textContent = error.message || String(error); };
-  var formatNetworkAddress = function (value) { return String(value || "").replace(/\\/\\d{1,3}$/, ""); };
+  var formatNetworkAddress = function (value) { return String(value || "").replace(/\/\d{1,3}$/, ""); };
   var applyRtspCredentials = function (rawUrl, username, password) {
     if (!username && !password) return rawUrl;
     var parsed = new URL(rawUrl);

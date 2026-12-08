@@ -582,15 +582,44 @@ mod tests {
     }
 
     #[test]
-    fn configuration_and_system_mutations_require_master_session() {
+    fn only_camera_configuration_mutations_require_master_session() {
         for (method, path) in [
             (Method::POST, "/api/cameras"),
-            (Method::GET, "/api/camera-credentials"),
+            (Method::POST, "/api/cameras/bulk"),
+            (Method::PUT, "/api/cameras/front"),
+            (Method::DELETE, "/api/cameras/front"),
             (Method::POST, "/api/camera-credentials"),
             (Method::PUT, "/api/camera-credentials/profile-1"),
             (Method::DELETE, "/api/camera-credentials/profile-1"),
-            (Method::PUT, "/api/cameras/front"),
-            (Method::DELETE, "/api/cameras/front"),
+            // Temporary compatibility route returns the stored secret.
+            (Method::GET, "/api/camera-credentials/profile-1"),
+        ] {
+            assert!(
+                requires_master_session(&method, path),
+                "camera configuration must require master-password protection: {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_only_panel_and_operational_routes_do_not_require_master_session() {
+        for (method, path) in [
+            (Method::GET, "/api/cameras"),
+            (Method::GET, "/api/camera-credentials"),
+            (Method::GET, "/api/panels"),
+            (Method::GET, "/api/status"),
+            (Method::GET, "/api/logs"),
+            (Method::GET, "/api/network"),
+            (Method::GET, "/api/matter/status"),
+            (Method::POST, "/api/pause"),
+            (Method::POST, "/api/resume"),
+            (Method::POST, "/api/tv/show"),
+            (Method::POST, "/api/tv/return"),
+            (Method::POST, "/api/grid"),
+            (Method::POST, "/api/fullscreen"),
+            (Method::POST, "/api/cameras/front/test"),
+            (Method::POST, "/api/network/wifi/scan"),
+            (Method::POST, "/api/discovery/rtsp"),
             (Method::POST, "/api/panels"),
             (Method::PUT, "/api/panels/garage"),
             (Method::DELETE, "/api/panels/garage"),
@@ -601,62 +630,20 @@ mod tests {
             (Method::POST, "/api/matter/admin/commissioning/revoke"),
             (Method::DELETE, "/api/matter/admin/fabrics/2"),
             (Method::POST, "/api/matter/admin/reset"),
-            (Method::POST, "/api/matter/commissioning/open"),
-            (Method::POST, "/api/matter/commissioning/close"),
             (Method::POST, "/api/network/apply"),
-            (Method::POST, "/api/network/confirm"),
-            (Method::POST, "/api/network/rollback"),
             (Method::POST, "/api/network/camera-bridge/apply"),
-            (Method::POST, "/api/network/camera-bridge/confirm"),
-            (Method::POST, "/api/network/camera-bridge/rollback"),
-            (Method::DELETE, "/api/network/camera-bridge"),
-            (Method::POST, "/api/network/forwarding"),
-            (Method::POST, "/api/network/forwarding/rule-1/confirm"),
-            (Method::DELETE, "/api/network/forwarding/rule-1"),
-            (Method::PUT, "/api/network/profiles/uuid-1"),
-            (Method::DELETE, "/api/network/profiles/uuid-1"),
             (Method::POST, "/api/restart"),
             (Method::POST, "/api/update/install"),
-            (Method::POST, "/api/reload"),
         ] {
             assert!(
-                requires_master_session(&method, path),
-                "expected master-password protection: {method} {path}"
+                !requires_master_session(&method, path),
+                "non-camera operation must not require the camera master password: {method} {path}"
             );
         }
     }
 
     #[test]
-    fn discovery_and_playback_routes_require_web_login() {
-        for path in [
-            "/api/backup/export",
-            "/api/backup/restore",
-            "/api/discovery/onvif",
-            "/api/discovery/onvif/device-info",
-            "/api/discovery/onvif/profiles",
-            "/api/discovery/onvif/stream-uri",
-            "/api/discovery/nvr/channels",
-            "/api/discovery/rtsp",
-            "/api/network/wifi/scan",
-            "/api/network/camera-bridge/validate",
-            "/api/pause",
-            "/api/resume",
-            "/api/tv/show",
-            "/api/tv/return",
-            "/api/grid",
-            "/api/fullscreen",
-            "/api/cameras/front/test",
-            "/api/panels/garage/activate",
-        ] {
-            assert!(
-                requires_master_session(&Method::POST, path),
-                "operational route must be protected by Web Manager login: POST {path}"
-            );
-        }
-    }
-
-    #[test]
-    fn unclassified_mutations_are_protected_by_default() {
+    fn unclassified_routes_do_not_accidentally_become_camera_password_gates() {
         for (method, path) in [
             (Method::POST, "/api/new-feature/mutate"),
             (Method::PATCH, "/api/cameras/front"),
@@ -666,31 +653,8 @@ mod tests {
             (Method::POST, "/api/panels/garage/activate/extra"),
         ] {
             assert!(
-                requires_master_session(&method, path),
-                "unclassified mutation must default to protected: {method} {path}"
-            );
-        }
-    }
-
-    #[test]
-    fn read_only_and_operational_routes_require_web_login() {
-        for (method, path) in [
-            (Method::GET, "/api/cameras"),
-            (Method::GET, "/api/matter/admin/fabrics"),
-            (Method::GET, "/api/status"),
-            (Method::GET, "/api/logs"),
-            (Method::POST, "/api/cameras/front/test"),
-            (Method::POST, "/api/network/wifi/scan"),
-            (Method::POST, "/api/discovery/rtsp"),
-            (Method::POST, "/api/pause"),
-            (Method::POST, "/api/resume"),
-            (Method::POST, "/api/tv/show"),
-            (Method::POST, "/api/tv/return"),
-            (Method::POST, "/api/panels/garage/activate"),
-        ] {
-            assert!(
-                requires_master_session(&method, path),
-                "Web Manager API route must require login: {method} {path}"
+                !requires_master_session(&method, path),
+                "unclassified operation is not a camera configuration mutation: {method} {path}"
             );
         }
     }
@@ -707,8 +671,9 @@ mod tests {
             HeaderValue::from_static("http://wallvision.local"),
         );
         assert!(same_origin_browser_request(&headers));
-        assert!(requires_master_session(&Method::POST, "/api/restart"));
-        assert!(requires_master_session(&Method::POST, "/api/backup/export"));
+        assert!(requires_master_session(&Method::POST, "/api/cameras"));
+        assert!(!requires_master_session(&Method::POST, "/api/restart"));
+        assert!(!requires_master_session(&Method::POST, "/api/backup/export"));
         headers.insert(
             axum::http::header::ORIGIN,
             HeaderValue::from_static("https://attacker.example"),

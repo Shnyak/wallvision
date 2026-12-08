@@ -433,19 +433,23 @@ fn requires_master_session(method: &Method, path: &str) -> bool {
         return false;
     }
 
-    match (method, path) {
-        (&Method::POST, "/api/cameras" | "/api/cameras/bulk") => true,
-        (&Method::POST, "/api/camera-credentials") => true,
-        (&Method::PUT | &Method::DELETE, _) => {
-            single_path_segment(path, "/api/cameras/")
-                || single_path_segment(path, "/api/camera-credentials/")
-        }
-        // The legacy explicit profile-read endpoint returns the secret and is
-        // therefore still session-gated until it is replaced by server-side
-        // credential-profile application.
-        (&Method::GET, _) => single_path_segment(path, "/api/camera-credentials/"),
-        _ => false,
+    if *method == Method::POST
+        && matches!(path, "/api/cameras" | "/api/cameras/bulk" | "/api/camera-credentials")
+    {
+        return true;
     }
+
+    if (*method == Method::PUT || *method == Method::DELETE)
+        && (single_path_segment(path, "/api/cameras/")
+            || single_path_segment(path, "/api/camera-credentials/"))
+    {
+        return true;
+    }
+
+    // The legacy explicit profile-read endpoint returns the secret and is
+    // therefore still session-gated until it is replaced by server-side
+    // credential-profile application.
+    *method == Method::GET && single_path_segment(path, "/api/camera-credentials/")
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {

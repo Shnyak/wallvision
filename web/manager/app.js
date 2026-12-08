@@ -2272,23 +2272,26 @@
     return "rtsp://" + userInfo + host + ":" + port + streamPath;
   };
 
-  var addNvrCamera = function (channel, stream, streamPath, channelName) {
+  var addNvrCamera = function (channel, mainPath, subPath, channelName) {
     var host = $("nvr-host").value.trim();
-    var safeHost = host.replace(/[^0-9A-Za-z_-]+/g, "_");
-    var url = buildNvrRtspUrl(streamPath);
+    var mainUrl = mainPath ? buildNvrRtspUrl(mainPath) : "";
+    var subUrl = subPath ? buildNvrRtspUrl(subPath) : "";
+    if (!mainUrl) throw new Error("У канала отсутствует основной поток. Добавление отменено.");
     document.querySelector('[data-tab="cameras"]').click();
     if (!$("camera-form").hidden) $("camera-cancel").click();
     $("camera-add-toggle").click();
     $("camera-id").value = makeCameraId();
     $("camera-name").value = channelName && channelName.trim()
       ? channelName.trim()
-      : "Камера " + host + " · канал " + channel + " · " + (stream === "sub" ? "дополнительный" : "основной");
+      : "Камера " + host + " · канал " + channel;
     $("camera-name").readOnly = false;
-    $("camera-url").value = url;
-    $("camera-fullscreen").value = "";
+    $("camera-url").value = mainUrl;
+    $("camera-fullscreen").value = subUrl || "";
     $("camera-submit").textContent = "Сохранить камеру";
     $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
-    toast("RTSP URL подставлен. Проверьте его и сохраните камеру.");
+    toast(subUrl
+      ? "Подставлены основной и дополнительный потоки. Проверьте URL и сохраните камеру."
+      : "Основной поток подставлен. Дополнительный поток отсутствует; камера будет добавлена без него.");
   };
 
   $("nvr-discover").addEventListener("click", async function () {
@@ -2319,9 +2322,8 @@
           (channel.source_ip ? '<small>IP камеры: ' + escapeHtml(channel.source_ip) + '</small>' : '') +
           '</div><div class="actions">' +
           '<button type="button" class="secondary nvr-add-stream" data-channel="' + channel.channel +
-          '" data-stream="main" data-name="' + escapeAttr(channel.name) + '" data-path="' + escapeAttr(channel.main_stream_path) + '">Основной поток</button>' +
-          '<button type="button" class="secondary nvr-add-stream" data-channel="' + channel.channel +
-          '" data-stream="sub" data-name="' + escapeAttr(channel.name) + '" data-path="' + escapeAttr(channel.sub_stream_path) + '">Дополнительный</button>' +
+          '" data-name="' + escapeAttr(channel.name) + '" data-main-path="' + escapeAttr(channel.main_stream_path || "") +
+          '" data-sub-path="' + escapeAttr(channel.sub_stream_path || "") + '">Добавить камеру и оба потока</button>' +
           '</div></article>';
       }).join("");
       Array.prototype.forEach.call(document.querySelectorAll(".nvr-add-stream"), function (streamButton) {
@@ -2329,8 +2331,8 @@
           try {
             addNvrCamera(
               Number(streamButton.dataset.channel),
-              streamButton.dataset.stream,
-              streamButton.dataset.path,
+              streamButton.dataset.mainPath,
+              streamButton.dataset.subPath,
               streamButton.dataset.name
             );
           } catch (error) {
@@ -2354,14 +2356,21 @@
       $("nvr-status").textContent = "Номер канала должен быть от 1 до 64.";
       return;
     }
-    var streamPath;
+    var mainPath, subPath;
     if (vendor === "hikvision") {
-      streamPath = "/Streaming/Channels/" + (channel * 100 + (stream === "sub" ? 2 : 1));
+      mainPath = "/Streaming/Channels/" + (channel * 100 + 1);
+      subPath = "/Streaming/Channels/" + (channel * 100 + 2);
     } else {
-      streamPath = "/cam/realmonitor?channel=" + channel + "&subtype=" + (stream === "sub" ? 1 : 0);
+      mainPath = "/cam/realmonitor?channel=" + channel + "&subtype=0";
+      subPath = "/cam/realmonitor?channel=" + channel + "&subtype=1";
+    }
+    if (stream === "sub") {
+      // The selected stream is retained as the secondary only when the main
+      // path is unavailable; the paired main path remains the camera source.
+      stream = "main";
     }
     try {
-      addNvrCamera(channel, stream, streamPath);
+      addNvrCamera(channel, mainPath, subPath);
     } catch (error) {
       $("nvr-status").textContent = error.message || String(error);
     }

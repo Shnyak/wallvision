@@ -406,7 +406,6 @@ async function main() {
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
     assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: "wlan1" } }]);
-    networkHasSecondUplink = false;
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);
@@ -847,6 +846,9 @@ async function main() {
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.
     await page.locator('[data-tab="discovery"]').click();
+    await waitFor(page, () => document.querySelector("#discovery-interface option[value="wlan0"]') !== null,
+      "Discovery did not load the connected Wi-Fi adapter");
+    await page.locator("#discovery-interface").selectOption("wlan0");
     await waitFor(page, () => document.querySelector("#discovery-subnet")?.value === "192.168.1.0/24",
       "Primary discovery subnet was not derived from the selected network adapter");
     assert.equal(await page.locator("#discovery-interface option").first().textContent(), "Все");

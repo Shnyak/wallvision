@@ -56,6 +56,7 @@
     window.setTimeout(function () { $("toast").className = "toast"; }, 3500);
   };
   var showError = function (id, error) { $(id).textContent = error.message || String(error); };
+  var formatNetworkAddress = function (value) { return String(value || "").replace(/\\/\\d{1,3}$/, ""); };
   var applyRtspCredentials = function (rawUrl, username, password) {
     if (!username && !password) return rawUrl;
     var parsed = new URL(rawUrl);
@@ -679,7 +680,7 @@
     discoverySelect.innerHTML = '<option value="all">Все</option>' + discoveryInterfaces.map(function (device) {
       var ips = (device.addresses || []).filter(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }).join(", ");
       return '<option value="' + escapeAttr(device.interface) + '">' +
-        escapeHtml(device.interface + " · " + ips) + '</option>';
+        escapeHtml(device.interface + " · " + ips.split(", ").map(formatNetworkAddress).join(", ")) + '</option>';
     }).join("");
     if (previousDiscovery === "all" || discoveryInterfaces.some(function (device) { return device.interface === previousDiscovery; })) {
       discoverySelect.value = previousDiscovery;
@@ -748,7 +749,7 @@
         (device.ssid ? '<small>SSID: ' + escapeHtml(device.ssid) + '</small>' : '') +
         (device.wifi_signal != null ? '<small>Сигнал Wi-Fi: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
         (device.wifi_security ? '<small>Защита Wi-Fi: ' + escapeHtml(device.wifi_security) + '</small>' : '') +
-        '<small>IP: ' + escapeHtml((device.addresses || []).join(", ") || "—") + '</small>' +
+        '<small>IP: ' + escapeHtml((device.addresses || []).map(formatNetworkAddress).join(", ") || "—") + '</small>' +
         '<small>Шлюз: ' + escapeHtml(device.gateway || "—") + '</small>' +
         (device.routes || []).slice(0, 8).map(function (route) {
           return '<small>Маршрут ' + escapeHtml(route.family + " " + route.destination) +

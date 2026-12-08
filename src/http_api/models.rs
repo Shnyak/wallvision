@@ -372,6 +372,8 @@ mod tests {
     #[test]
     fn camera_dto_roundtrip() {
         let dto = CameraDto {
+            id: "yard".into(),
+            generate_id: false,
             name: "yard".into(),
             url: "rtsp://x/y".into(),
             fullscreen_url: Some("rtsp://x/ym".into()),

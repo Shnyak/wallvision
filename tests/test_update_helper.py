@@ -2,6 +2,8 @@
 import ast
 import importlib.util
 import inspect
+import http.server
+import threading
 import subprocess
 import ssl
 import urllib.request
@@ -139,6 +141,57 @@ class UpdateHelperTests(unittest.TestCase):
         handler = helper._InterfaceHTTPSHandler("wlan0")
         self.assertTrue(handler._context.check_hostname)
         self.assertEqual(handler._context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_selected_interface_is_used_for_each_http_redirect(self):
+        requests = []
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            target = None
+            def do_GET(self):
+                if self.path == "/start":
+                    self.send_response(302)
+                    self.send_header("Location", self.target)
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"asset")
+            def log_message(self, *_args):
+                pass
+
+        destination = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        destination_thread = threading.Thread(target=destination.serve_forever, daemon=True)
+        destination_thread.start()
+        source = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        RedirectHandler.target = "http://127.0.0.1:%d/asset" % destination.server_port
+        source_thread = threading.Thread(target=source.serve_forever, daemon=True)
+        source_thread.start()
+        original_connect = helper.socket.create_connection
+
+        def bound_connect(host_port, timeout=None, source_address=None):
+            requests.append((host_port[1], "wlan1"))
+            return original_connect(host_port, timeout=timeout, source_address=source_address)
+
+        try:
+            request = urllib.request.Request("http://127.0.0.1:%d/start" % source.server_port)
+            with patch.object(helper, "_bound_socket", side_effect=lambda host, port, timeout, iface:
+                              bound_connect((host, port), timeout)):
+                with helper.open_update_url(request, 3, "wlan1") as response:
+                    self.assertEqual(response.read(), b"asset")
+            self.assertEqual([port for port, _iface in requests],
+                             [source.server_port, destination.server_port])
+            self.assertEqual([iface for _port, iface in requests], ["wlan1", "wlan1"])
+        finally:
+            source.shutdown()
+            destination.shutdown()
+            source.server_close()
+            destination.server_close()
+
+    def test_selected_interface_failure_never_falls_back_to_default_route(self):
+        request = urllib.request.Request("https://example.invalid/release")
+        with patch.object(helper, "_bound_socket", side_effect=OSError("interface disconnected")), \\
+             patch.object(urllib.request, "urlopen", side_effect=AssertionError("default route fallback")):
+            with self.assertRaisesRegex(OSError, "interface disconnected"):
+                helper.open_update_url(request, 1, "wlan1")
 
     def test_updater_state_is_separate_from_credential_vault(self):
         self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-update"))

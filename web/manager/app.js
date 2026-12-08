@@ -2795,7 +2795,12 @@
         page.hidden = page.id !== "admin-page-" + button.dataset.adminPage;
       });
       if (button.dataset.adminPage === "logs") loadLogs().catch(function (error) { toast(error.message, true); });
-      if (button.dataset.adminPage === "updates") loadUpdateStatus().catch(function (error) { toast(error.message, true); });
+      if (button.dataset.adminPage === "updates") {
+        loadNetwork().catch(function (error) {
+          $("update-meta").textContent = "Не удалось получить сетевые интерфейсы: " + (error.message || String(error));
+        });
+        loadUpdateStatus().catch(function (error) { toast(error.message, true); });
+      }
     });
   });
 }());

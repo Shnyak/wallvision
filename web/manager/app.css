@@ -81,7 +81,9 @@ details label{margin-top:8px}
 .reset-link[hidden]{display:none!important}
 
 /* Visual panel editor: preset layouts and direct camera assignment. */
-.panel-editor-view{display:grid;gap:18px}
+.panel-editor-view{display:grid;gap:18px;width:min(900px,calc(100vw - 24px));max-width:900px;max-height:90vh;overflow:auto;margin:auto;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+dialog.panel-editor-view:not([open]){display:none}
+dialog.panel-editor-view::backdrop{background:rgba(4,10,18,.72);backdrop-filter:blur(2px)}
 .panel-layout-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;max-height:180px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0f1823}
 .panel-layout-presets .panel-preset{padding:7px 4px;font-size:12px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:7px}
 .panel-layout-presets .panel-preset.active{background:var(--accent);color:#071521;border-color:var(--accent)}

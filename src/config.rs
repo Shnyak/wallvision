@@ -814,6 +814,7 @@ defaults:
         assert_eq!(cfg.display.spacing, 1);
         assert_eq!(cfg.display.background, "#000000");
         assert_eq!(cfg.feeds.len(), 3);
+        assert_eq!(cfg.feeds["yard"].name, "yard", "legacy feed keys remain visible names");
         assert_eq!(cfg.panels.len(), 1);
         let p = &cfg.panels["outside"];
         assert_eq!(p.name, "Улица");
@@ -821,6 +822,16 @@ defaults:
         assert!(p.has_camera("yard"));
         assert!(!p.has_camera("gate2"));
         assert_eq!(cfg.initial_panel(), "outside");
+    }
+
+    #[test]
+    fn explicit_camera_name_is_preserved_separately_from_legacy_feed_id() {
+        let named = SAMPLE.replace(
+            "  yard:\n    url:",
+            "  yard:\n    name: \"Входная дверь\"\n    url:",
+        );
+        let cfg = Config::from_yaml(&named).unwrap();
+        assert_eq!(cfg.feeds["yard"].name, "Входная дверь");
     }
 
     #[test]

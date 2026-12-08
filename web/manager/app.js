@@ -2194,18 +2194,14 @@
         device.allCandidates = [];
         device.rtsp.forEach(function (item, rtspIndex) {
           (item.candidates || []).forEach(function (candidate, candidateIndex) {
-            var globalCandidateIndex = device.allCandidates.length;
             device.allCandidates.push({ uri: candidate.uri, label: candidate.label, port: item.port });
             candidates.push('<button type="button" class="secondary discovery-add-stream" data-device-index="' + deviceIndex +
               '" data-rtsp-index="' + rtspIndex + '" data-candidate-index="' + candidateIndex + '">' +
               escapeHtml(candidate.label) + '</button>');
           });
         });
-        var bulkOptions = device.allCandidates.map(function (candidate, candidateIndex) {
-          return '<option value="' + candidateIndex + '">' + escapeHtml(candidate.label + " · порт " + candidate.port) + '</option>';
-        }).join("");
-        var bulkSelector = bulkOptions
-          ? '<label class="discovery-bulk-select"><input type="checkbox" class="discovery-device-select" data-device-index="' + deviceIndex + '"> Добавить в группу <select class="discovery-stream-select" data-device-index="' + deviceIndex + '">' + bulkOptions + '</select></label>'
+        var bulkSelector = device.allCandidates.length
+          ? '<label class="discovery-bulk-select"><input type="checkbox" class="discovery-device-select" data-device-index="' + deviceIndex + '"> Добавить в группу</label>'
           : '';
         return '<article class="list-item" data-discovery-device-index="' + deviceIndex + '"><div><strong>' + escapeHtml(device.host) + '</strong><small class="discovery-camera-status muted">Не добавлена</small><small>' +
           escapeHtml(device.vendor || "Производитель не определён") + '</small><small>' +
@@ -2383,7 +2379,7 @@
       });
       $("nvr-manual-vendor").value = result.vendor.toLowerCase();
       $("nvr-status").textContent = result.vendor + (result.model ? " · " + result.model : "")
-        + " · каналов: " + result.channels.length + ". Выберите основной или дополнительный поток.";
+        + " · каналов: " + result.channels.length + ". При добавлении сохраняются оба доступных потока.";
       $("nvr-channel-list").innerHTML = result.channels.map(function (channel) {
         var online = channel.online === true ? "Онлайн"
           : (channel.online === false ? "Не в сети" : "Статус неизвестен");

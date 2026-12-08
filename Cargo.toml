@@ -1,6 +1,6 @@
 [package]
 name = "wallvision"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 description = "WallVision camera wall with HTTP REST API, panels and dynamic configuration"
 license = "GPL-3.0-or-later"

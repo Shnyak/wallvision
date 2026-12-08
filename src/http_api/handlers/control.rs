@@ -20,7 +20,9 @@ use crate::http_api::state::{AppState, WallCommand};
 pub async fn pause(State(state): State<AppState>) -> Result<Json<OkResponse>, ApiError> {
     if let Err(error) = state.persist_screen_state(false).await {
         error!(operation = "screen_off", error = %error, "Не удалось выключить экран: сохранение состояния завершилось ошибкой");
-        return Err(ApiError::Internal(format!("could not persist screen state: {error}")));
+        return Err(ApiError::Internal(format!(
+            "could not persist screen state: {error}"
+        )));
     }
     crate::http_api::state::set_paused(true).await;
     let _ = state.command_tx.send(WallCommand::Pause).await;

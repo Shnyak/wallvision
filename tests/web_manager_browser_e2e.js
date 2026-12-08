@@ -324,19 +324,10 @@ async function main() {
     });
     await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
     assert(page.url().endsWith("/manager/"), "root URL did not redirect to Web Manager");
-    await waitFor(page, () => !document.querySelector("#login").hidden,
-      "First-run password creation form did not appear");
-    assert.equal(await page.locator("#manager").isVisible(), false);
-    await page.locator("#master-password").fill(masterPassword);
-    assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "new-password");
-    await page.locator("#auth-submit").click();
-    await waitFor(
-      page,
-      () => document.querySelector("#connection")?.textContent === "Подключено",
-      "Manager did not connect after first-run password creation"
-    );
-    assert.equal(await page.locator("#manager").isVisible(), true);
-    assert.equal(await page.locator("#login").isVisible(), false);
+    await waitFor(page, () => document.querySelector("#manager") && !document.querySelector("#manager").hidden,
+      "Read-only Manager did not open without a master password");
+    assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false,
+      "First-run password setup must not block dashboard viewing");
     assert.equal(await page.locator("#manager-nav").isVisible(), true);
     assert.equal(await page.locator("#manager-nav").evaluate((node) => node.parentElement.tagName), "HEADER");
     await waitFor(
@@ -387,6 +378,13 @@ async function main() {
     await page.locator("#credential-username").fill("operator");
     await page.locator("#credential-password").fill("camera-profile-secret");
     await page.locator("#camera-credential-form button[type='submit']").click();
+    await waitFor(page, () => document.querySelector("#login")?.open === true,
+      "Creating a camera credential profile did not request the master password");
+    assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "new-password");
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
+    await waitFor(page, () => document.querySelector("#login")?.open === false,
+      "First-run camera password setup dialog did not close");
     await waitFor(page, () => document.querySelector("#camera-credential-list")?.textContent.includes("Test camera profile"),
       "Reusable camera credential profile was not saved");
     assert.equal((await page.locator("#camera-credential-list").textContent()).includes("camera-profile-secret"), false);

@@ -15,6 +15,7 @@ import re
 import selectors
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -229,8 +230,26 @@ def package_install_command(package, ffmpeg_version):
     ]
 
 
+def _interface_ipv4_address(interface):
+    """Require the selected device to exist and own a usable IPv4 address."""
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+        raise OSError("Invalid network interface name")
+    try:
+        socket.if_nametoindex(interface)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            request = struct.pack("256s", interface.encode("ascii")[:15])
+            response = fcntl.ioctl(probe.fileno(), 0x8915, request)
+        address = socket.inet_ntoa(response[20:24])
+    except OSError as error:
+        raise OSError("Selected network interface is unavailable or has no IPv4 address: " + interface) from error
+    if address == "0.0.0.0" or address.startswith("127."):
+        raise OSError("Selected network interface has no usable IPv4 address: " + interface)
+    return address
+
+
 def _bound_socket(host, port, timeout_seconds, interface):
     """Create a TCP socket pinned to one Linux network device."""
+    _interface_ipv4_address(interface)
     last_error = None
     for family, socktype, proto, _canonname, address in socket.getaddrinfo(
         host, port, 0, socket.SOCK_STREAM
@@ -364,7 +383,8 @@ def install_latest_release(preserve_log=False):
         interface = os.environ.get("WALLVISION_UPDATE_INTERFACE", "").strip() or None
         if interface and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
             raise RuntimeError("Invalid selected network interface")
-        _write_status(network_interface=interface or "automatic")
+        network_address = _interface_ipv4_address(interface) if interface else None
+        _write_status(network_interface=interface or "automatic", network_address=network_address)
         event("release", "$ GET " + RELEASE_API)
         release = request_json(RELEASE_API, interface)
         tag = str(release.get("tag_name", ""))

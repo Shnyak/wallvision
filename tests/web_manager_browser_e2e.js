@@ -292,8 +292,12 @@ async function main() {
             devices: [{
               host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
               vendor: "Hikvision", requires_auth: true,
-              candidates: [{ label: "Основной поток", path: "/Streaming/Channels/101",
-                uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" }]
+              candidates: [
+                { label: "Основной поток", path: "/Streaming/Channels/101",
+                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" },
+                { label: "Дополнительный поток", path: "/Streaming/Channels/102",
+                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/102" }
+              ]
             }]
           })
         });
@@ -857,6 +861,11 @@ async function main() {
       "Bulk camera import did not create the selected camera");
     await waitFor(page, () => document.querySelector(".discovery-camera-status")?.textContent === "Уже добавлена в WallVision",
       "Discovery result did not refresh its already-added status after camera creation");
+    const importedDiscoveryCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "camera_192_168_1_30_p554"));
+    assert.equal(importedDiscoveryCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/101");
+    assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://operator:camera-profile-secret@192.168.1.30:554/Streaming/Channels/102",
+      "Bulk import must attach the detected secondary stream and shared credentials");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
     // Exercise RTSP handoff while the camera editor is already open. The
@@ -867,8 +876,9 @@ async function main() {
     await page.locator('[data-tab="discovery"]').click();
     await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
-      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
-      "RTSP candidate was not transferred to the camera editor");
+      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101"
+      && document.querySelector("#camera-fullscreen").value === "rtsp://192.168.1.30:554/Streaming/Channels/102",
+      "RTSP main and secondary candidates were not transferred to the camera editor");
     const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
     assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
     assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));

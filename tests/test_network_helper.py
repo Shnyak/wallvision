@@ -35,6 +35,17 @@ class FakeConnection:
 
 
 class NetworkBrokerTests(unittest.TestCase):
+    def test_privileged_network_state_is_separate_from_credential_vault(self):
+        self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-network"))
+        for unit_name in (
+            "wallvision-network.service",
+            "wallvision-network-restore.service",
+        ):
+            unit = (ROOT / "debian" / unit_name).read_text(encoding="utf-8")
+            self.assertIn("StateDirectory=wallvision-network", unit)
+            self.assertIn("StateDirectoryMode=0700", unit)
+            self.assertNotIn("StateDirectory=wallvision\\n", unit)
+
     def camera_bridge_request(self):
         return {
             "op": "validate_camera_bridge",

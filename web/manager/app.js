@@ -1775,15 +1775,14 @@
       authConfigured = true;
       cameraSession = true;
       $("master-password").value = "";
-      $("login").hidden = true;
+      if ($("login").open) $("login").close();
       if (window.resolveCameraAuthorization) {
         window.resolveCameraAuthorization(true);
         window.resolveCameraAuthorization = null;
         pendingCameraAuthorization = null;
-        await connect();
-      } else {
-        await connect();
       }
+      $("logout").textContent = "Завершить сеанс настройки";
+      armIdleLogout();
     } catch (error) { showError("login-error", new Error("Ошибка входа в Web Manager.\nEnglish: " + (error.message || String(error)))); }
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
@@ -1861,7 +1860,18 @@
       $("host-restart").disabled = false;
     }
   });
-  $("logout").addEventListener("click", function () { logout(false); });
+  $("logout").addEventListener("click", function () {
+    if (cameraSession) logout(false);
+    else ensureCameraAuthorization();
+  });
+  $("auth-cancel").addEventListener("click", function () {
+    if ($("login").open) $("login").close();
+    if (window.resolveCameraAuthorization) {
+      window.resolveCameraAuthorization(false);
+      window.resolveCameraAuthorization = null;
+      pendingCameraAuthorization = null;
+    }
+  });
   $("camera-credential-profile").addEventListener("change", function () {
     applyCredentialProfile(this.value, "camera");
   });

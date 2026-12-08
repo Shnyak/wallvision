@@ -403,6 +403,8 @@ async function main() {
     await page.locator("#camera-add-toggle").click();
     assert.equal(await page.locator("#camera-id").isEditable(), false, "camera ID must be read-only");
     assert.equal(await page.locator("#camera-name").isEditable(), true, "camera display name must be editable");
+    const generatedCameraId = await page.locator("#camera-id").inputValue();
+    assert.match(generatedCameraId, /^cam_[0-9a-f]{32}$/, "camera ID must be generated before saving");
     await page.locator("#camera-name").fill("browser_cam");
     await page.locator("#camera-url").fill(
       "rtsp://127.0.0.1:8554/e2e?username=viewer&password=browser-secret&channel=1"
@@ -418,8 +420,8 @@ async function main() {
     const browserCamera = await page.evaluate(async () =>
       (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "browser_cam"));
     const browserCameraId = browserCamera.id;
-    assert.match(browserCameraId, /^cam_[0-9a-f]{32}$/,
-      "new cameras must receive a server-generated immutable ID");
+    assert.equal(browserCameraId, generatedCameraId,
+      "the generated camera ID shown in the form must be the persisted ID");
 
     // Snapshot responses must render an image in the camera card, not only a toast.
     const snapshotPng = Buffer.from(
@@ -443,7 +445,14 @@ async function main() {
     // The panel editor is visual: technical ID is generated, layout is selected,
     // and each cell is assigned directly from the existing camera list.
     await page.locator('[data-tab="panels"]').click();
+    assert.equal(await page.locator("#panel-list-view").isVisible(), true);
+    assert.equal(await page.locator("#panel-editor-view").count(), 1);
+    assert.equal(await page.locator("#panel-editor-view").evaluate((dialog) => dialog.open), false);
     await page.locator("#panel-add-toggle").click();
+    assert.equal(await page.locator("#panel-editor-view").evaluate((dialog) => dialog.open), true,
+      "adding a panel must open a separate modal window");
+    assert.equal(await page.locator("#panel-list-view").isVisible(), true,
+      "the panel list must remain on the page behind the creation dialog");
     const generatedPanelId = await page.locator("#panel-id").inputValue();
     assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
     assert.equal(await page.locator("#panel-id").isEditable(), false);
@@ -452,13 +461,15 @@ async function main() {
     assert.equal(await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).count(), 0);
     await page.locator("#panel-layout-presets").getByRole("button", { name: "2×2", exact: true }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
-    await page.locator("#panel-visual-grid select").selectOption("yard");
+    await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "yard" }).locator("td").nth(1).click();
+    await page.locator("dialog.camera-picker button").getByText("1 ячейка · 1×1").click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
-    await page.locator("#panel-visual-grid select").selectOption(browserCameraId);
+    await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "browser_cam" }).locator("td").nth(1).click();
+    await page.locator("dialog.camera-picker button").getByText("1 ячейка · 1×1").click();
     await page.locator("#panel-submit").click();
     await waitFor(
       page,
-      () => document.querySelector("#panel-editor-view").hidden
+      () => !document.querySelector("#panel-editor-view").open
         && document.querySelector("#panel-list")?.textContent.includes("Панель первого этажа"),
       "Visual panel with selected cameras was not saved"
     );
@@ -470,8 +481,8 @@ async function main() {
     assert.equal(savedPanel.viewports.length, 2);
     assert.deepEqual(savedPanel.viewports.map((viewport) => viewport.feeds[0]).sort(), [browserCameraId, "yard"]);
     await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
-    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden,
-      "Panel edit view did not open");
+    await waitFor(page, () => document.querySelector("#panel-editor-view").open,
+      "Panel edit dialog did not open");
     assert.equal(await page.locator("#panel-name").inputValue(), "Панель первого этажа");
     assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "2×2");
     // Editing a legacy viewport with multiple rotation feeds must not discard
@@ -490,9 +501,9 @@ async function main() {
     // Return to the panel list before reopening the editor with the updated legacy fixture.
     await page.locator("#panel-cancel").click();
     await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
-    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden);
+    await waitFor(page, () => document.querySelector("#panel-editor-view").open);
     await page.locator("#panel-submit").click();
-    await waitFor(page, () => document.querySelector("#panel-editor-view").hidden,
+    await waitFor(page, () => !document.querySelector("#panel-editor-view").open,
       "Visual editor did not save edited multi-feed panel");
     const preservedPanel = await page.evaluate(async (id) => {
       const response = await fetch("/api/panels/" + encodeURIComponent(id));

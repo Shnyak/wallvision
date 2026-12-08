@@ -98,7 +98,10 @@ jobs:
   build:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]'))
+      (github.event_name == 'push' && (
+        (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]')) ||
+        (github.ref == 'refs/heads/codex/fix-native-feed-adapter' && contains(github.event.head_commit.message, '[install-artifact]'))
+      ))
     needs: test
     runs-on: ubuntu-24.04
     strategy:

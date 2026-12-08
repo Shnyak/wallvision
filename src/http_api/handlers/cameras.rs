@@ -155,7 +155,7 @@ pub async fn create_cameras_bulk(
 
     candidate.validate()?;
     state.persist_config(&candidate)?;
-    let mut created = Vec::with_capacity(entries.len());
+    let mut created: Vec<String> = Vec::with_capacity(entries.len());
     for (id, config, name) in &entries {
         if !state.add_camera(id.clone(), config.clone()).await {
             for created_id in &created {

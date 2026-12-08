@@ -268,7 +268,7 @@ class _InterfaceHTTPSConnection(http.client.HTTPSConnection):
         self.sock = _bound_socket(self.host, self.port, self.timeout, self.interface)
         if self._tunnel_host:
             self._tunnel()
-        server_hostname = self.host
+        server_hostname = self._tunnel_host or self.host
         self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
 
 

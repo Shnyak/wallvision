@@ -83,6 +83,7 @@ details label{margin-top:8px}
 /* Visual panel editor: preset layouts and direct camera assignment. */
 .panel-editor-view{display:grid;gap:18px;width:min(900px,calc(100vw - 24px));max-width:900px;max-height:90vh;overflow:auto;margin:auto;border:1px solid var(--line);background:var(--panel);color:var(--text)}
 .toast{display:flex;align-items:flex-start;gap:12px;max-width:min(760px,calc(100vw - 32px));white-space:pre-wrap;overflow-wrap:anywhere}.toast-copy{flex:0 0 auto;padding:7px 10px;font-size:12px}.toast.error-toast{pointer-events:auto;align-items:center}
+.overview-source-panel{margin-top:16px}.quick-source-buttons{display:flex;flex-wrap:wrap;gap:10px}.overview-source-button{min-height:42px}.overview-source-button.active{background:#246b50;color:#edfff6;border:1px solid #39966f}.overview-source-button.pending{border-color:var(--warn)}
 dialog.panel-editor-view:not([open]){display:none}
 dialog.panel-editor-view::backdrop{background:rgba(4,10,18,.72);backdrop-filter:blur(2px)}
 .panel-layout-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;max-height:180px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0f1823}

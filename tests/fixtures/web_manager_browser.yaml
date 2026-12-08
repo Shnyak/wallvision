@@ -8,6 +8,10 @@ feeds:
   yard:
     url: rtsp://127.0.0.1:8554/yard_sub
     fullscreen_url: rtsp://127.0.0.1:8554/yard_main
+  porch:
+    name: "Porch"
+    url: rtsp://127.0.0.1:8554/porch_sub
+    fullscreen_url: rtsp://127.0.0.1:8554/porch_main
 
 panels:
   outside:
@@ -17,6 +21,13 @@ panels:
     viewports:
       - slot: yard
         feeds: [yard]
+  entrance:
+    name: "Entrance"
+    layout: |
+      porch
+    viewports:
+      - slot: porch
+        feeds: [porch]
 
 defaults:
   panel: outside

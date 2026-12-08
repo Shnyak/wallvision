@@ -10,6 +10,9 @@
   var panelViewports = [];
   var panelCameraNames = [];
   var panelCameraLabels = {};
+  var overviewCameras = [];
+  var overviewPanels = [];
+  var overviewStatus = null;
   var cameraCredentialProfiles = [];
   var idleLogoutTimer = null;
   var $ = function (id) { return document.getElementById(id); };
@@ -254,17 +257,59 @@
     await loadCameras();
     await Promise.all([loadStatus(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadMatterSettings(), loadMatterAdmin(), loadCameraCredentials()]);
   };
+  var updateScreenToggle = function (button) {
+    if (!button) return;
+    button.textContent = screenPaused ? "Включить экран" : "Выключить экран";
+    button.classList.toggle("screen-state-off", screenPaused);
+    button.classList.toggle("screen-state-on", !screenPaused);
+    button.setAttribute("aria-pressed", screenPaused ? "true" : "false");
+  };
+  var renderOverviewSources = function () {
+    var activeCamera = overviewStatus && overviewStatus.fullscreen_camera;
+    var activePanel = activeCamera ? null : (overviewStatus && overviewStatus.active_panel);
+    $("overview-camera-buttons").innerHTML = overviewCameras.map(function (camera) {
+      var active = activeCamera === camera.id;
+      return '<button type="button" class="secondary overview-source-button' + (active ? ' active' : '') + '" data-camera-id="' +
+        escapeAttr(camera.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + escapeHtml(camera.name || camera.id) + '</button>';
+    }).join("") || '<p class="muted">Камеры ещё не добавлены.</p>';
+    $("overview-panel-buttons").innerHTML = overviewPanels.map(function (panel) {
+      var active = activePanel === panel.id;
+      return '<button type="button" class="secondary overview-source-button' + (active ? ' active' : '') + '" data-panel-id="' +
+        escapeAttr(panel.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + escapeHtml(panel.name || panel.id) + '</button>';
+    }).join("") || '<p class="muted">Панели ещё не созданы.</p>';
+  };
+  var selectOverviewSource = async function (kind, id, button) {
+    var sourceButtons = document.querySelectorAll(".overview-source-button");
+    Array.prototype.forEach.call(sourceButtons, function (item) { item.disabled = true; });
+    if (button) button.classList.add("pending");
+    try {
+      if (screenPaused) await api("/api/resume", { method: "POST" });
+      if (kind === "camera") {
+        await api("/api/fullscreen", { method: "POST", body: JSON.stringify({ camera: id }) });
+      } else {
+        await api("/api/panels/" + encodeURIComponent(id) + "/activate", { method: "POST" });
+      }
+      await Promise.all([loadStatus(), loadPanels()]);
+      toast(kind === "camera" ? "Основной поток камеры открыт." : "Панель переключена.");
+    } catch (error) {
+      toast(error.message || String(error), true);
+      await loadStatus().catch(function () {});
+    } finally {
+      Array.prototype.forEach.call(document.querySelectorAll(".overview-source-button"), function (item) {
+        item.disabled = false;
+        item.classList.remove("pending");
+      });
+    }
+  };
   var loadStatus = async function () {
     var s = await api("/api/status");
+    overviewStatus = s;
     screenPaused = !!s.paused;
-    var screenToggle = $("screen-toggle");
-    screenToggle.textContent = screenPaused ? "Включить экран" : "Выключить экран";
-    screenToggle.classList.toggle("screen-state-off", screenPaused);
-    screenToggle.classList.toggle("screen-state-on", !screenPaused);
-    screenToggle.setAttribute("aria-pressed", screenPaused ? "true" : "false");
+    updateScreenToggle($("screen-toggle"));
+    updateScreenToggle($("overview-screen-toggle"));
     $("host-restart").hidden = !s.restart_available;
     var items = [
-      ["Версия", s.software_version], ["Сборка", s.software_build_date || "—"],
+      ["Версия", s.software_version], ["Сборка по коммиту", s.software_build_date && s.software_build_date !== "unknown" && s.software_build_date !== "unavailable" ? s.software_build_date : "Не указана"],
       ["Активная панель", s.active_panel_name || s.active_panel],
       ["Камеры", (s.cameras || []).length], ["Активные потоки", s.active_streams],
       ["Панелей", s.panels_count], ["Экран", s.screen_off ? "Выключен" : "Включён"],
@@ -287,6 +332,7 @@
         "</td><td>" + escapeHtml(item.fallback_reason || "—") + "</td></tr>";
     }).join("");
     $("decoder-status-empty").hidden = decoderRows.length > 0;
+    renderOverviewSources();
   };
   var formatLogEntry = function (line) {
     var clean = String(line).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
@@ -336,9 +382,11 @@
   };
   var loadCameras = async function () {
     var cameras = await api("/api/cameras");
+    overviewCameras = cameras;
     panelCameraNames = cameras.map(function (camera) { return camera.id; });
     panelCameraLabels = {};
     cameras.forEach(function (camera) { panelCameraLabels[camera.id] = camera.name; });
+    renderOverviewSources();
     if ($("panel-editor-view").open) renderVisualPanelGrid();
     cameraPanelReferencesById = {};
     try {
@@ -462,6 +510,8 @@
   };
   var loadPanels = async function () {
     var data = await api("/api/panels");
+    overviewPanels = data.panels || [];
+    renderOverviewSources();
     $("panel-list").innerHTML = (data.panels || []).map(function (panel) {
       var active = data.active === panel.id;
       return '<article class="list-item"><div><strong>' + escapeHtml(panel.name) + '</strong><small>' +
@@ -1691,15 +1741,25 @@
       await loadCameras(); await loadStatus(); toast("Камера «" + name + "» сохранена. ID: " + savedId);
     } catch (error) { showError("camera-error", error); }
   });
-  $("screen-toggle").addEventListener("click", async function () {
-    this.disabled = true;
+  var toggleOutputScreen = async function (button) {
+    button.disabled = true;
     var turnOn = screenPaused;
     try {
       await api(turnOn ? "/api/resume" : "/api/pause", { method: "POST" });
       await loadStatus();
       toast(turnOn ? "Экран включён." : "Экран выключен.");
     } catch (error) { toast(error.message || String(error), true); }
-    finally { this.disabled = false; }
+    finally { button.disabled = false; }
+  };
+  $("screen-toggle").addEventListener("click", function () { toggleOutputScreen(this); });
+  $("overview-screen-toggle").addEventListener("click", function () { toggleOutputScreen(this); });
+  $("overview-camera-buttons").addEventListener("click", function (event) {
+    var button = event.target.closest("button[data-camera-id]");
+    if (button) selectOverviewSource("camera", button.dataset.cameraId, button);
+  });
+  $("overview-panel-buttons").addEventListener("click", function (event) {
+    var button = event.target.closest("button[data-panel-id]");
+    if (button) selectOverviewSource("panel", button.dataset.panelId, button);
   });
   $("tv-show").addEventListener("click", async function () {
     this.disabled = true;

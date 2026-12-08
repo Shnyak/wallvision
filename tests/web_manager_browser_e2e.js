@@ -267,6 +267,42 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    const buildDateValue = await page.locator("#status-grid .stat")
+      .filter({ hasText: "Сборка по коммиту" }).locator("strong").textContent();
+    assert.match(buildDateValue, /^\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}$/,
+      "Overview must show the source commit time instead of an unknown build value");
+    assert.deepEqual((await page.locator("#overview-camera-buttons button[data-camera-id]").allTextContents()).sort(), ["Porch", "yard"]);
+    assert.deepEqual((await page.locator("#overview-panel-buttons button[data-panel-id]").allTextContents()).sort(), ["Entrance", "Outside"]);
+
+    await page.locator('#overview-camera-buttons button[data-camera-id="porch"]').click();
+    await waitFor(page, async () => {
+      const status = await (await fetch("/api/status")).json();
+      return status.fullscreen_camera === "porch";
+    }, "Overview camera button did not select its main stream");
+    await waitFor(page, () => document.querySelector('#overview-camera-buttons button[data-camera-id="porch"]')?.getAttribute("aria-pressed") === "true",
+      "Overview did not mark the selected camera as active");
+    assert.equal(await page.locator("#overview-camera-buttons button[aria-pressed='true'], #overview-panel-buttons button[aria-pressed='true']").count(), 1,
+      "Only the selected camera may be active");
+
+    await page.locator('#overview-panel-buttons button[data-panel-id="outside"]').click();
+    await waitFor(page, async () => {
+      const status = await (await fetch("/api/status")).json();
+      return status.active_panel === "outside" && status.fullscreen_camera == null;
+    }, "Overview panel button did not leave fullscreen and activate the panel");
+    await waitFor(page, () => document.querySelector('#overview-panel-buttons button[data-panel-id="outside"]')?.getAttribute("aria-pressed") === "true",
+      "Overview did not mark the selected panel as active");
+    assert.equal(await page.locator("#overview-camera-buttons button[aria-pressed='true'], #overview-panel-buttons button[aria-pressed='true']").count(), 1,
+      "Only the selected panel may be active");
+
+    await page.locator("#overview-screen-toggle").click();
+    await waitFor(page, async () => (await (await fetch("/api/status")).json()).paused,
+      "Overview screen button did not turn the display off");
+    await page.locator('#overview-camera-buttons button[data-camera-id="yard"]').click();
+    await waitFor(page, async () => {
+      const status = await (await fetch("/api/status")).json();
+      return !status.paused && status.fullscreen_camera === "yard";
+    }, "Selecting a camera while the screen was off did not resume the display");
+
     await page.locator('[data-tab="cameras"]').click();
     await page.locator("#credential-name").fill("Test camera profile");
     await page.locator("#credential-username").fill("operator");

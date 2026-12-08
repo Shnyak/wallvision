@@ -1,9 +1,30 @@
-use std::{env, path::PathBuf};
+use std::{env, path::PathBuf, process::Command};
+
+fn resolve_build_date() -> String {
+    let supplied = env::var("WALLVISION_BUILD_DATE")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && value != "unknown" && value != "unavailable");
+    supplied
+        .or_else(|| {
+            let output = Command::new("git")
+                .args(["log", "-1", "--format=%cI"])
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            (!value.is_empty()).then_some(value)
+        })
+        .unwrap_or_else(|| "unavailable".to_string())
+}
 
 fn main() {
-    let build_date = env::var("WALLVISION_BUILD_DATE").unwrap_or_else(|_| "unknown".to_string());
+    let build_date = resolve_build_date();
     println!("cargo:rustc-env=WALLVISION_BUILD_DATE={build_date}");
     println!("cargo:rerun-if-env-changed=WALLVISION_BUILD_DATE");
+    println!("cargo:rerun-if-changed=.git/HEAD");
 
     // The native renderer uses FFmpeg's public C ABI. Generate bindings for
     // the actual target headers so AVFrame/AVDRMFrameDescriptor layouts match

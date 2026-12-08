@@ -14,7 +14,7 @@ use crate::http_api::state::AppState;
 
 fn format_build_date(value: &str) -> String {
     DateTime::parse_from_rfc3339(value)
-        .map(|date| date.format("%d.%m.%y %H:%M:%S").to_string())
+        .map(|date| date.format("%d.%m.%y %H:%M:%S %:z").to_string())
         .unwrap_or_else(|_| value.to_string())
 }
 
@@ -196,7 +196,7 @@ mod tests {
     fn build_date_uses_day_month_short_year_and_time() {
         assert_eq!(
             format_build_date("2026-11-11T16:37:16+03:00"),
-            "11.11.26 16:37:16"
+            "11.11.26 16:37:16 +03:00"
         );
     }
 

@@ -21,3 +21,6 @@ struct cec_connector_info {
     };
 };
 #endif
+
+/* libswscale is used to downscale oversized software-decoded frames before KMS scanout. */
+#include <libswscale/swscale.h>

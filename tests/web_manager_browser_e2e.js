@@ -830,6 +830,8 @@ async function main() {
     await page.locator("#discover-all").click();
     await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
       "Combined ONVIF/RTSP discovery result did not render");
+    assert.equal(await page.locator(".discovery-camera-status").first().textContent(), "Не добавлена",
+      "Newly discovered camera must be marked as not added");
     await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),
       "Discovery did not finish with an explicit Готово status");
     const discoveryProgressText = await page.locator("#discovery-progress").textContent();
@@ -843,6 +845,8 @@ async function main() {
     await page.locator("#discovery-add-selected").click();
     await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),
       "Bulk camera import did not create the selected camera");
+    await waitFor(page, () => document.querySelector(".discovery-camera-status")?.textContent === "Уже добавлена в WallVision",
+      "Discovery result did not refresh its already-added status after camera creation");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
     // Exercise RTSP handoff while the camera editor is already open. The

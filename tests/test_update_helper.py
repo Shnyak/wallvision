@@ -3,6 +3,8 @@ import ast
 import importlib.util
 import inspect
 import subprocess
+import ssl
+import urllib.request
 import sys
 import time
 import unittest
@@ -127,6 +129,16 @@ class UpdateHelperTests(unittest.TestCase):
             [],
         )
 
+
+    def test_selected_interface_name_is_validated_before_network_access(self):
+        request = urllib.request.Request("https://example.invalid/release")
+        with self.assertRaisesRegex(RuntimeError, "Invalid network interface"):
+            helper.open_update_url(request, 1, "wlan 0")
+
+    def test_interface_https_handler_keeps_certificate_verification_enabled(self):
+        handler = helper._InterfaceHTTPSHandler("wlan0")
+        self.assertTrue(handler._context.check_hostname)
+        self.assertEqual(handler._context.verify_mode, ssl.CERT_REQUIRED)
 
     def test_updater_state_is_separate_from_credential_vault(self):
         self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-update"))

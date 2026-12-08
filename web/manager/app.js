@@ -496,9 +496,36 @@
       $("update-check").disabled = false;
     }
   };
+  var normalizeRtspIdentity = function (raw) {
+    try {
+      var parsed = new URL(raw);
+      return [parsed.protocol.toLowerCase(), parsed.hostname.toLowerCase(), parsed.port || "554", parsed.pathname, parsed.search].join("|");
+    } catch (_) { return ""; }
+  };
+  var refreshDiscoveryCameraStates = function (cameras) {
+    var devices = window.wallvisionDiscoveryDevices || [];
+    devices.forEach(function (device, deviceIndex) {
+      var card = document.querySelector('[data-discovery-device-index="' + deviceIndex + '"]');
+      if (!card) return;
+      var identities = (device.allCandidates || []).map(function (candidate) {
+        return normalizeRtspIdentity(candidate.uri);
+      }).filter(Boolean);
+      var exists = (cameras || []).some(function (camera) {
+        var cameraIdentity = normalizeRtspIdentity(camera.url || "");
+        return cameraIdentity && identities.indexOf(cameraIdentity) >= 0;
+      });
+      var status = card.querySelector(".discovery-camera-status");
+      if (status) {
+        status.textContent = exists ? "Уже добавлена в WallVision" : "Не добавлена";
+        status.classList.toggle("online", exists);
+        status.classList.toggle("muted", !exists);
+      }
+    });
+  };
   var loadCameras = async function () {
     var cameras = await api("/api/cameras");
     overviewCameras = cameras;
+    refreshDiscoveryCameraStates(cameras);
     panelCameraNames = cameras.map(function (camera) { return camera.id; });
     panelCameraLabels = {};
     cameras.forEach(function (camera) { panelCameraLabels[camera.id] = camera.name; });
@@ -2101,14 +2128,15 @@
         var bulkSelector = bulkOptions
           ? '<label class="discovery-bulk-select"><input type="checkbox" class="discovery-device-select" data-device-index="' + deviceIndex + '"> Добавить в группу <select class="discovery-stream-select" data-device-index="' + deviceIndex + '">' + bulkOptions + '</select></label>'
           : '';
-        return '<article class="list-item"><div><strong>' + escapeHtml(device.host) + '</strong><small>' +
-          escapeHtml(device.vendor || "Производитель не определён") + '</small><small>' +
+        return '<article class="list-item" data-discovery-device-index="' + deviceIndex + '"><div><strong>' + escapeHtml(device.host) + '</strong><small class="discovery-camera-status muted">Не добавлена</small><small>' +
+          escapeHtml(device.vendor || "Производитель не определён") + '</small><small>'
           escapeHtml(protocolInfo || "Ответ устройства получен") + '</small>' +
           (sourceInfo ? '<small>' + escapeHtml(sourceInfo) + '</small>' : '') +
           (device.onvif && device.onvif.scopes ? '<small>' + escapeHtml(device.onvif.scopes) + '</small>' : '') +
           '</div><div class="actions">' + bulkSelector + candidates.join("") +
           '<button type="button" class="secondary discovery-configure" data-device-index="' + deviceIndex + '">Настроить</button></div></article>';
       }).join("") || '<p class="muted">Устройства не найдены. Проверьте VLAN, multicast и дополнительные подсети.</p>';
+      refreshDiscoveryCameraStates(await api("/api/cameras"));
       var bulkButton = $("discovery-add-selected");
       var updateBulkButton = function () {
         bulkButton.disabled = !document.querySelector(".discovery-device-select:checked");
@@ -2230,7 +2258,7 @@
     return "rtsp://" + userInfo + host + ":" + port + streamPath;
   };
 
-  var addNvrCamera = function (channel, stream, streamPath) {
+  var addNvrCamera = function (channel, stream, streamPath, channelName) {
     var host = $("nvr-host").value.trim();
     var safeHost = host.replace(/[^0-9A-Za-z_-]+/g, "_");
     var url = buildNvrRtspUrl(streamPath);
@@ -2238,7 +2266,9 @@
     if (!$("camera-form").hidden) $("camera-cancel").click();
     $("camera-add-toggle").click();
     $("camera-id").value = makeCameraId();
-    $("camera-name").value = "Камера " + host + " · канал " + channel + " · " + (stream === "sub" ? "дополнительный" : "основной");
+    $("camera-name").value = channelName && channelName.trim()
+      ? channelName.trim()
+      : "Камера " + host + " · канал " + channel + " · " + (stream === "sub" ? "дополнительный" : "основной");
     $("camera-name").readOnly = false;
     $("camera-url").value = url;
     $("camera-fullscreen").value = "";
@@ -2275,9 +2305,9 @@
           (channel.source_ip ? '<small>IP камеры: ' + escapeHtml(channel.source_ip) + '</small>' : '') +
           '</div><div class="actions">' +
           '<button type="button" class="secondary nvr-add-stream" data-channel="' + channel.channel +
-          '" data-stream="main" data-path="' + escapeAttr(channel.main_stream_path) + '">Основной поток</button>' +
+          '" data-stream="main" data-name="' + escapeAttr(channel.name) + '" data-path="' + escapeAttr(channel.main_stream_path) + '">Основной поток</button>' +
           '<button type="button" class="secondary nvr-add-stream" data-channel="' + channel.channel +
-          '" data-stream="sub" data-path="' + escapeAttr(channel.sub_stream_path) + '">Дополнительный</button>' +
+          '" data-stream="sub" data-name="' + escapeAttr(channel.name) + '" data-path="' + escapeAttr(channel.sub_stream_path) + '">Дополнительный</button>' +
           '</div></article>';
       }).join("");
       Array.prototype.forEach.call(document.querySelectorAll(".nvr-add-stream"), function (streamButton) {
@@ -2286,7 +2316,8 @@
             addNvrCamera(
               Number(streamButton.dataset.channel),
               streamButton.dataset.stream,
-              streamButton.dataset.path
+              streamButton.dataset.path,
+              streamButton.dataset.name
             );
           } catch (error) {
             $("nvr-status").textContent = error.message || String(error);

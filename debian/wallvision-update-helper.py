@@ -164,6 +164,24 @@ def get_installed_package_version(name):
         timeout=10,
     ).strip()
 
+
+def verify_installed_release(version, package_name):
+    """Confirm dpkg installed the requested release and systemd started it."""
+    installed_version = get_installed_package_version(package_name)
+    installed_release = installed_version.rsplit("-", 1)[0]
+    if installed_release != version:
+        raise RuntimeError(
+            "Installed package version mismatch: expected "
+            + version + ", found " + installed_version
+        )
+    run_logged(
+        ["systemctl", "is-active", "wallvision.service"],
+        timeout_seconds=30,
+        phase="service-check",
+    )
+    return installed_version
+
+
 def installed_package_name():
     """Return the sole supported package identity."""
     return "wallvision" if is_package_installed("wallvision") else None
@@ -279,6 +297,7 @@ def install_latest_release(preserve_log=False):
             raise RuntimeError("WallVision package is not installed")
         event("prepare", "$ dpkg-query -W -f=${Version} " + installed_package)
         current_package_version = get_installed_package_version(installed_package)
+        _write_status(installed_version=current_package_version)
         installed_release_version = current_package_version.rsplit("-", 1)[0]
         if installed_release_version == version:
             event("complete", "Уже установлена последняя версия " + version, "success",
@@ -374,6 +393,9 @@ def install_latest_release(preserve_log=False):
                 timeout_seconds=900,
                 phase="install",
             )
+            event("verify-install", "Проверяю установленную версию пакета и запуск службы WallVision")
+            verified_version = verify_installed_release(version, installed_package)
+            _write_status(installed_version=verified_version)
             event("complete", "Обновление WallVision завершено: " + version, "success",
                   reboot_pending=True, exit_code=0,
                   finished_at=__import__("datetime").datetime.now(

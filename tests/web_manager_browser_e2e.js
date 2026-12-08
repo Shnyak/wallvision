@@ -384,13 +384,19 @@ async function main() {
     await page.locator('[data-tab="network"]').click();
     await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
       "Network adapter IP address was not displayed");
-    assert(!document.querySelector("#network-devices").textContent.includes("/24"),
+    const networkPresentation = await page.evaluate(() => ({
+      devices: document.querySelector("#network-devices").textContent,
+      discoveryOptions: Array.from(document.querySelectorAll("#discovery-interface option"))
+        .map((option) => ({ value: option.value, label: option.textContent }))
+    }));
+    assert(!networkPresentation.devices.includes("/24"),
       "Network device IP should not expose the subnet mask");
-    assert(!document.querySelector("#network-devices").textContent.includes("lo"),
+    assert(!networkPresentation.devices.includes("lo"),
       "Loopback must not appear in the user-facing network inventory");
-    assert(!Array.from(document.querySelectorAll("#discovery-interface option")).some((option) => option.value === "lo"),
+    assert(!networkPresentation.discoveryOptions.some((option) => option.value === "lo"),
       "Loopback must not be selectable for camera discovery");
-    assert(!document.querySelector("#discovery-interface").selectedOptions[0].textContent.includes("/24"));
+    assert(!networkPresentation.discoveryOptions.some((option) => option.label.includes("/24")),
+      "Discovery interface labels should display plain IP addresses");
     await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === false,
       "Confirmed Camera Bridge state was not restored in Manager");
     await page.locator("#bridge-deactivate").click();

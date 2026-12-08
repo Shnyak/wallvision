@@ -31,8 +31,12 @@
     var response = await sendRequest();
     if (response.status === 401) {
       var method = String(options.method || "GET").toUpperCase();
+      var cameraPath = path.indexOf("/api/cameras/") === 0 && path.slice("/api/cameras/".length).indexOf("/") < 0;
+      var credentialPath = path.indexOf("/api/camera-credentials/") === 0
+        && path.slice("/api/camera-credentials/".length).indexOf("/") < 0;
       var cameraMutation = (method === "POST" && (path === "/api/cameras" || path === "/api/cameras/bulk" || path === "/api/camera-credentials"))
-        || ((method === "PUT" || method === "DELETE") && (/^\\/api\\/cameras\\/[^/]+$/.test(path) || /^\\/api\\/camera-credentials\\/[^/]+$/.test(path)));
+        || ((method === "PUT" || method === "DELETE") && (cameraPath || credentialPath))
+        || (method === "GET" && credentialPath);
       if (cameraMutation) {
         cameraSession = false;
         if (!(await ensureCameraAuthorization())) throw new Error("Для изменения камер требуется пароль.");

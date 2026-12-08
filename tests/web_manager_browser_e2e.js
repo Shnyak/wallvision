@@ -384,6 +384,8 @@ async function main() {
       "Web Manager did not display the simulated release candidate");
     assert.equal(await page.locator("#update-install").isEnabled(), true);
     assert.equal(await page.locator("#update-install").getAttribute("data-version"), "0.4.3");
+    await waitFor(page, () => document.querySelector("#update-interface option[value='wlan1']") !== null,
+      "Updater did not load the eligible network interfaces");
     assert.equal(await page.locator("#update-interface-wrap").isVisible(), true,
       "Updater must ask which uplink to use when multiple eligible interfaces exist");
     assert.match(await page.locator("#update-interface option[value='wlan1']").textContent(), /Guest.*192\.168\.2\.20.*шлюз 192\.168\.2\.1/);

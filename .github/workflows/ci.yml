@@ -142,7 +142,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          VERSION=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -1)
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           RELEASE_TAG="v$VERSION"
           RELEASE_API="repos/$GH_REPO/releases/tags/$RELEASE_TAG"
           if gh api --silent "$RELEASE_API" >/dev/null 2>&1; then

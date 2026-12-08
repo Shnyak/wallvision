@@ -846,7 +846,7 @@ async function main() {
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.
     await page.locator('[data-tab="discovery"]').click();
-    await waitFor(page, () => document.querySelector("#discovery-interface option[value="wlan0"]') !== null,
+    await waitFor(page, () => document.querySelector('#discovery-interface option[value="wlan0"]') !== null,
       "Discovery did not load the connected Wi-Fi adapter");
     await page.locator("#discovery-interface").selectOption("wlan0");
     await waitFor(page, () => document.querySelector("#discovery-subnet")?.value === "192.168.1.0/24",

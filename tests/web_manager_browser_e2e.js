@@ -127,6 +127,10 @@ async function main() {
               ssid: null, wifi_signal: null, wifi_security: null,
               addresses: [], gateway: null, routes: []
             }, {
+              interface: "lo", kind: "loopback", state: "connected",
+              connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
+              addresses: ["127.0.0.1/8"], gateway: null, routes: []
+            }, {
               interface: "wlan1", kind: "wifi", state: "disconnected",
               connection: null, mac: "02:00:00:00:50:02", driver: "test",
               ssid: null, wifi_signal: null, wifi_security: null,
@@ -378,6 +382,15 @@ async function main() {
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload");
     await page.locator('[data-tab="network"]').click();
+    await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
+      "Network adapter IP address was not displayed");
+    assert(!document.querySelector("#network-devices").textContent.includes("/24"),
+      "Network device IP should not expose the subnet mask");
+    assert(!document.querySelector("#network-devices").textContent.includes("lo"),
+      "Loopback must not appear in the user-facing network inventory");
+    assert(!Array.from(document.querySelectorAll("#discovery-interface option")).some((option) => option.value === "lo"),
+      "Loopback must not be selectable for camera discovery");
+    assert(!document.querySelector("#discovery-interface").selectedOptions[0].textContent.includes("/24"));
     await waitFor(page, () => document.querySelector("#bridge-deactivate")?.hidden === false,
       "Confirmed Camera Bridge state was not restored in Manager");
     await page.locator("#bridge-deactivate").click();
@@ -388,6 +401,10 @@ async function main() {
     // After first-run login, the wall and Manager remain available without repeated password prompts.
     await page.locator('[data-tab="cameras"]').click();
     await page.locator("#camera-add-toggle").click();
+    assert.equal(await page.locator("#camera-id").isEditable(), false, "camera ID must be read-only");
+    assert.equal(await page.locator("#camera-name").isEditable(), true, "camera display name must be editable");
+    const generatedCameraId = await page.locator("#camera-id").inputValue();
+    assert.match(generatedCameraId, /^cam_[0-9a-f]{32}$/, "camera ID must be generated before saving");
     await page.locator("#camera-name").fill("browser_cam");
     await page.locator("#camera-url").fill(
       "rtsp://127.0.0.1:8554/e2e?username=viewer&password=browser-secret&channel=1"
@@ -400,6 +417,11 @@ async function main() {
       "Camera creation did not reuse the established master-password session"
     );
     assert.equal(await page.locator("#login").isVisible(), false);
+    const browserCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "browser_cam"));
+    const browserCameraId = browserCamera.id;
+    assert.equal(browserCameraId, generatedCameraId,
+      "the generated camera ID shown in the form must be the persisted ID");
 
     // Snapshot responses must render an image in the camera card, not only a toast.
     const snapshotPng = Buffer.from(
@@ -423,20 +445,31 @@ async function main() {
     // The panel editor is visual: technical ID is generated, layout is selected,
     // and each cell is assigned directly from the existing camera list.
     await page.locator('[data-tab="panels"]').click();
+    assert.equal(await page.locator("#panel-list-view").isVisible(), true);
+    assert.equal(await page.locator("#panel-editor-view").count(), 1);
+    assert.equal(await page.locator("#panel-editor-view").evaluate((dialog) => dialog.open), false);
     await page.locator("#panel-add-toggle").click();
+    assert.equal(await page.locator("#panel-editor-view").evaluate((dialog) => dialog.open), true,
+      "adding a panel must open a separate modal window");
+    assert.equal(await page.locator("#panel-list-view").isVisible(), true,
+      "the panel list must remain on the page behind the creation dialog");
     const generatedPanelId = await page.locator("#panel-id").inputValue();
     assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
     assert.equal(await page.locator("#panel-id").isEditable(), false);
     await page.locator("#panel-name").fill("Панель первого этажа");
-    await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).click();
+    assert.equal(await page.locator("#panel-layout-presets button").count(), 16);
+    assert.equal(await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).count(), 0);
+    await page.locator("#panel-layout-presets").getByRole("button", { name: "2×2", exact: true }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
-    await page.locator("#panel-visual-grid select").selectOption("yard");
+    await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "yard" }).locator("td").nth(1).click();
+    await page.getByRole("button", { name: "1 ячейка · 1×1" }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
-    await page.locator("#panel-visual-grid select").selectOption("browser_cam");
+    await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "browser_cam" }).locator("td").nth(1).click();
+    await page.getByRole("button", { name: "1 ячейка · 1×1" }).click();
     await page.locator("#panel-submit").click();
     await waitFor(
       page,
-      () => document.querySelector("#panel-editor-view").hidden
+      () => !document.querySelector("#panel-editor-view").open
         && document.querySelector("#panel-list")?.textContent.includes("Панель первого этажа"),
       "Visual panel with selected cameras was not saved"
     );
@@ -446,52 +479,52 @@ async function main() {
     }, generatedPanelId);
     assert.equal(savedPanel.name, "Панель первого этажа");
     assert.equal(savedPanel.viewports.length, 2);
-    assert.deepEqual(savedPanel.viewports.map((viewport) => viewport.feeds[0]).sort(), ["browser_cam", "yard"]);
+    assert.deepEqual(savedPanel.viewports.map((viewport) => viewport.feeds[0]).sort(), [browserCameraId, "yard"]);
     await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
-    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden,
-      "Panel edit view did not open");
+    await waitFor(page, () => document.querySelector("#panel-editor-view").open,
+      "Panel edit dialog did not open");
     assert.equal(await page.locator("#panel-name").inputValue(), "Панель первого этажа");
-    assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "1×2");
+    assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "2×2");
     // Editing a legacy viewport with multiple rotation feeds must not discard
     // its secondary feeds when the visual editor is saved.
-    await page.evaluate(async (id) => {
+    await page.evaluate(async ({ id, cameraId }) => {
       const response = await fetch("/api/panels/" + encodeURIComponent(id));
       const panel = await response.json();
-      panel.viewports[0].feeds = ["yard", "browser_cam"];
+      panel.viewports[0].feeds = ["yard", cameraId];
       const update = await fetch("/api/panels/" + encodeURIComponent(id), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(panel)
       });
       if (!update.ok) throw new Error("Could not prepare multi-feed panel fixture");
-    }, generatedPanelId);
+    }, { id: generatedPanelId, cameraId: browserCameraId });
     // Return to the panel list before reopening the editor with the updated legacy fixture.
     await page.locator("#panel-cancel").click();
     await page.locator("button.panel-edit[data-id='" + generatedPanelId + "']").click();
-    await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden);
+    await waitFor(page, () => document.querySelector("#panel-editor-view").open);
     await page.locator("#panel-submit").click();
-    await waitFor(page, () => document.querySelector("#panel-editor-view").hidden,
+    await waitFor(page, () => !document.querySelector("#panel-editor-view").open,
       "Visual editor did not save edited multi-feed panel");
     const preservedPanel = await page.evaluate(async (id) => {
       const response = await fetch("/api/panels/" + encodeURIComponent(id));
       return response.json();
     }, generatedPanelId);
-    assert.deepEqual(preservedPanel.viewports[0].feeds, ["yard", "browser_cam"],
+    assert.deepEqual(preservedPanel.viewports[0].feeds, ["yard", browserCameraId],
       "Visual editor discarded secondary rotation feeds");
 
     // Release browser_cam from the panel before testing camera deletion; the API
     // correctly protects cameras that are still referenced by a panel.
-    await page.evaluate(async (id) => {
+    await page.evaluate(async ({ id, cameraId }) => {
       const response = await fetch("/api/panels/" + encodeURIComponent(id));
       const panel = await response.json();
       const releasedSlots = panel.viewports
-        .filter((viewport) => (viewport.feeds || []).includes("browser_cam"))
-        .filter((viewport) => (viewport.feeds || []).filter((camera) => camera !== "browser_cam").length === 0)
+        .filter((viewport) => (viewport.feeds || []).includes(cameraId))
+        .filter((viewport) => (viewport.feeds || []).filter((camera) => camera !== cameraId).length === 0)
         .map((viewport) => viewport.slot);
       panel.viewports = panel.viewports
         .map((viewport) => ({
           ...viewport,
-          feeds: (viewport.feeds || []).filter((camera) => camera !== "browser_cam")
+          feeds: (viewport.feeds || []).filter((camera) => camera !== cameraId)
         }))
         .filter((viewport) => viewport.feeds.length > 0);
       panel.layout = panel.layout.split("\n").map((row) =>
@@ -504,18 +537,21 @@ async function main() {
       });
       if (!update.ok) throw new Error("Could not release camera from panel fixture: " +
         update.status + " " + await update.text());
-    }, generatedPanelId);
+    }, { id: generatedPanelId, cameraId: browserCameraId });
 
     // Query-string credentials are masked in the editor and retained on an unchanged edit.
     // The panel editor is a separate tab, so return to Cameras before opening its edit control.
     await page.locator('[data-tab="cameras"]').click();
-    await page.locator('button.camera-edit[data-name="browser_cam"]').click();
+    await page.locator('button.camera-edit[data-name="' + browserCameraId + '"]').click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-form").hidden
         && document.querySelector("#camera-url").value.includes("rtsp://"),
       "Camera edit form did not load"
     );
+    assert.equal(await page.locator("#camera-id").inputValue(), browserCameraId);
+    assert.equal(await page.locator("#camera-id").isEditable(), false);
+    assert.equal(await page.locator("#camera-name").isEditable(), true);
     let maskedUrl = await page.locator("#camera-url").inputValue();
     assert(maskedUrl.includes("username=••••••"), "query username was not masked: " + maskedUrl);
     assert(maskedUrl.includes("password=••••••"), "query password was not masked: " + maskedUrl);
@@ -523,7 +559,7 @@ async function main() {
     await page.locator("#camera-url").fill(maskedUrl.replace("channel=1", "channel=2"));
     await page.locator("#camera-submit").click();
     await waitFor(page, () => document.querySelector("#camera-form").hidden, "Camera edit did not complete");
-    await page.locator('button.camera-edit[data-name="browser_cam"]').click();
+    await page.locator('button.camera-edit[data-name="' + browserCameraId + '"]').click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-form").hidden
@@ -579,7 +615,7 @@ async function main() {
 
     // Camera deletion is protected by the same Web Manager login as every other API operation.
     await page.locator('[data-tab="cameras"]').click();
-    await page.locator('button.camera-delete[data-name="browser_cam"]').click();
+    await page.locator('button.camera-delete[data-name="' + browserCameraId + '"]').click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-list")?.textContent.includes("browser_cam"),
@@ -663,6 +699,11 @@ async function main() {
     await page.locator("#discover-all").click();
     await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
       "Combined ONVIF/RTSP discovery result did not render");
+    await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),
+      "Discovery did not finish with an explicit Готово status");
+    assert.match(document.querySelector("#discovery-progress").textContent, /ONVIF: 1\/1 интерфейсов/);
+    assert.match(document.querySelector("#discovery-progress").textContent, /RTSP: завершён/);
+    assert.match(document.querySelector("#discovery-progress").textContent, /прошло \d{2}:\d{2}/);
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
     await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });

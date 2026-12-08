@@ -72,6 +72,9 @@ pub enum DecoderPreference {
 /// A single RTSP feed (camera) definition.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedConfig {
+    /// User-facing camera name. The YAML map key remains the immutable camera ID.
+    #[serde(default)]
+    pub name: String,
     /// Sub-stream URL used in grid view (low resolution).
     pub url: String,
     /// Main-stream URL used in fullscreen view (high resolution).
@@ -446,6 +449,12 @@ impl Config {
     /// Load and validate configuration from a YAML string.
     pub fn from_yaml(src: &str) -> Result<Self, ConfigError> {
         let mut cfg: Config = serde_yaml::from_str(src)?;
+        // Older configurations used the feed map key as the visible camera name.
+        for (id, feed) in &mut cfg.feeds {
+            if feed.name.trim().is_empty() {
+                feed.name = id.clone();
+            }
+        }
         // defaults.rotation_interval overrides display.rotation_interval.
         if let Some(ri) = cfg.defaults.rotation_interval {
             cfg.display.rotation_interval = ri;
@@ -779,6 +788,7 @@ defaults:
     #[test]
     fn feed_config_debug_redacts_rtsp_credentials() {
         let feed = FeedConfig {
+            name: "Front door".into(),
             url: "rtsp://operator:secret@camera/live".into(),
             fullscreen_url: Some("rtsp://operator:secret@camera/main".into()),
             decoder: DecoderPreference::Auto,
@@ -804,6 +814,7 @@ defaults:
         assert_eq!(cfg.display.spacing, 1);
         assert_eq!(cfg.display.background, "#000000");
         assert_eq!(cfg.feeds.len(), 3);
+        assert_eq!(cfg.feeds["yard"].name, "yard", "legacy feed keys remain visible names");
         assert_eq!(cfg.panels.len(), 1);
         let p = &cfg.panels["outside"];
         assert_eq!(p.name, "Улица");
@@ -811,6 +822,16 @@ defaults:
         assert!(p.has_camera("yard"));
         assert!(!p.has_camera("gate2"));
         assert_eq!(cfg.initial_panel(), "outside");
+    }
+
+    #[test]
+    fn explicit_camera_name_is_preserved_separately_from_legacy_feed_id() {
+        let named = SAMPLE.replace(
+            "  yard:\n    url:",
+            "  yard:\n    name: \"Входная дверь\"\n    url:",
+        );
+        let cfg = Config::from_yaml(&named).unwrap();
+        assert_eq!(cfg.feeds["yard"].name, "Входная дверь");
     }
 
     #[test]

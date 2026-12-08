@@ -23,6 +23,10 @@ const NETWORK_BROKER_SOCKET: &str = "/run/wallvision-network.sock";
 const NMCLI_BIN: &str = "/usr/bin/nmcli";
 const IP_BIN: &str = "/usr/sbin/ip";
 
+fn is_visible_network_interface(interface: &str) -> bool {
+    interface != "lo"
+}
+
 #[derive(Debug, Serialize)]
 pub struct NetworkStatus {
     pub available: bool,
@@ -119,7 +123,7 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
             continue;
         }
         let interface = fields[0].clone();
-        if interface.is_empty() || interface.len() > 15 {
+        if interface.is_empty() || !is_visible_network_interface(&interface) || interface.len() > 15 {
             continue;
         }
         let details = run_nmcli(
@@ -1023,6 +1027,14 @@ pub async fn confirm_forwarding(
 #[cfg(test)]
 mod camera_bridge_api_tests {
     use super::*;
+
+    #[test]
+    fn loopback_interface_is_hidden_but_physical_interfaces_remain_visible() {
+        assert!(!is_visible_network_interface("lo"));
+        assert!(is_visible_network_interface("eth0"));
+        assert!(is_visible_network_interface("wlan0"));
+        assert!(is_visible_network_interface("wlan1"));
+    }
 
     #[test]
     fn camera_bridge_preflight_request_accepts_explicit_adapter_bindings() {

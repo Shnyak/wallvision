@@ -18,7 +18,7 @@ use tokio::sync::Semaphore;
 use tracing::{info, warn};
 
 use crate::http_api::errors::ApiError;
-use crate::http_api::models::{CameraDto, CameraTestResponse, OkResponse};
+use crate::http_api::models::{CameraCreatedResponse, CameraDto, CameraTestResponse, OkResponse};
 use crate::http_api::state::{AppState, WallCommand};
 
 static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);
@@ -34,8 +34,8 @@ pub async fn list_cameras(State(state): State<AppState>) -> Result<Json<Vec<Came
 pub async fn create_camera(
     State(state): State<AppState>,
     Json(dto): Json<CameraDto>,
-) -> Result<(StatusCode, Json<OkResponse>), ApiError> {
-    if dto.name.is_empty() || dto.url.is_empty() {
+) -> Result<(StatusCode, Json<CameraCreatedResponse>), ApiError> {
+    if dto.name.trim().is_empty() || dto.url.is_empty() {
         return Err(ApiError::bad_request("camera needs name and url"));
     }
     if !dto.url.starts_with("rtsp://") && !dto.url.starts_with("rtspt://") {
@@ -53,55 +53,54 @@ pub async fn create_camera(
     let _config_guard = state.config_update_lock.lock().await;
     let old_config = state.config.read().await.clone();
     let mut candidate = old_config.clone();
-    if candidate.feeds.contains_key(&dto.name) {
-        return Err(ApiError::conflict(format!(
-            "camera {:?} already exists",
-            dto.name
-        )));
+    // New Web Manager clients request a server-generated ID. Clients from the
+    // previous API contract keep their supplied name as the legacy map key.
+    let id = if dto.generate_id {
+        format!("cam_{}", uuid::Uuid::new_v4().simple())
+    } else if !dto.id.trim().is_empty() {
+        dto.id.clone()
+    } else {
+        dto.name.clone()
+    };
+    if id.is_empty() || id.len() > 48 || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') {
+        return Err(ApiError::bad_request("camera ID must contain only ASCII letters, digits, '_' or '-' and be at most 48 characters"));
     }
-    candidate
-        .feeds
-        .insert(dto.name.clone(), dto.to_feed_config());
+    if candidate.feeds.contains_key(&id) {
+        return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+    }
+    candidate.feeds.insert(id.clone(), dto.to_feed_config());
     candidate.validate()?;
     state.persist_config(&candidate)?;
-    let created = state
-        .add_camera(dto.name.clone(), dto.to_feed_config())
-        .await;
+    let created = state.add_camera(id.clone(), dto.to_feed_config()).await;
     if !created {
         state.persist_config(&old_config).map_err(|rollback| {
             ApiError::Internal(format!(
                 "camera creation failed and config rollback failed: {rollback}"
             ))
         })?;
-        return Err(ApiError::conflict(format!(
-            "camera {:?} already exists",
-            dto.name
-        )));
+        return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
     }
     state.publish_config(candidate).await;
-    info!(camera = dto.name, "camera registered");
-    Ok((StatusCode::CREATED, Json(OkResponse::ok())))
+    info!(camera_id = %id, camera_name = %dto.name, "camera registered");
+    Ok((StatusCode::CREATED, Json(CameraCreatedResponse { id })))
 }
 
-/// `PUT /api/cameras/{name}` — update URLs. Restarts the decoder when the
-/// camera is currently in use.
+/// `PUT /api/cameras/{id}` — update camera settings without changing its ID.
 pub async fn update_camera(
     State(state): State<AppState>,
-    Path(name): Path<String>,
+    Path(id): Path<String>,
     Json(mut dto): Json<CameraDto>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    if dto.name != name {
-        return Err(ApiError::bad_request(
-            "camera name in the request body must match the URL",
-        ));
+    if !dto.id.is_empty() && dto.id != id {
+        return Err(ApiError::bad_request("camera ID in the request body must match the URL"));
     }
     let _config_guard = state.config_update_lock.lock().await;
-    if state.feeds_pool.get(&name).await.is_none() {
-        return Err(ApiError::not_found(format!("camera {name:?} not found")));
+    if state.feeds_pool.get(&id).await.is_none() {
+        return Err(ApiError::not_found(format!("camera {id:?} not found")));
     }
-    let users = state.manager.panels_using_camera(&name).await;
+    let users = state.manager.panels_using_camera(&id).await;
     let old_config = state.config.read().await.clone();
-    if let Some(previous) = old_config.feeds.get(&name) {
+    if let Some(previous) = old_config.feeds.get(&id) {
         dto.url = restore_masked_credentials(&dto.url, &previous.url);
         dto.fullscreen_url = dto.fullscreen_url.as_deref().map(|incoming| {
             previous
@@ -124,12 +123,12 @@ pub async fn update_camera(
         ));
     }
     let mut candidate = old_config.clone();
-    candidate.feeds.insert(name.clone(), dto.to_feed_config());
+    candidate.feeds.insert(id.clone(), dto.to_feed_config());
     candidate.validate()?;
     state.persist_config(&candidate)?;
     if let Err(error) = state
         .feeds_pool
-        .update_feed(&name, dto.to_feed_config())
+        .update_feed(&id, dto.to_feed_config())
         .await
     {
         state.persist_config(&old_config).map_err(|rollback| {
@@ -150,35 +149,35 @@ pub async fn update_camera(
     if crate::http_api::state::current_fullscreen()
         .await
         .as_deref()
-        == Some(name.as_str())
+        == Some(id.as_str())
     {
-        state.feeds_pool.stop_fullscreen(&name).await;
-        state.feeds_pool.start_fullscreen(&name).await.ok();
+        state.feeds_pool.stop_fullscreen(&id).await;
+        state.feeds_pool.start_fullscreen(&id).await.ok();
     }
     Ok(Json(OkResponse::ok()))
 }
 
-/// `DELETE /api/cameras/{name}` — 409 while any panel references it.
+/// `DELETE /api/cameras/{id}` — 409 while any panel references it.
 pub async fn delete_camera(
     State(state): State<AppState>,
-    Path(name): Path<String>,
+    Path(id): Path<String>,
 ) -> Result<Json<OkResponse>, ApiError> {
     let _config_guard = state.config_update_lock.lock().await;
-    let users = state.manager.panels_using_camera(&name).await;
+    let users = state.manager.panels_using_camera(&id).await;
     if !users.is_empty() {
         return Err(ApiError::conflict(format!(
-            "camera {name:?} is used by panels: {}",
+            "camera {id:?} is used by panels: {}",
             users.join(", ")
         )));
     }
     let old_config = state.config.read().await.clone();
     let mut candidate = old_config.clone();
-    if candidate.feeds.remove(&name).is_none() {
-        return Err(ApiError::not_found(format!("camera {name:?} not found")));
+    if candidate.feeds.remove(&id).is_none() {
+        return Err(ApiError::not_found(format!("camera {id:?} not found")));
     }
     candidate.validate()?;
     state.persist_config(&candidate)?;
-    if let Err(error) = state.feeds_pool.remove_feed(&name).await {
+    if let Err(error) = state.feeds_pool.remove_feed(&id).await {
         state.persist_config(&old_config).map_err(|rollback| {
             ApiError::Internal(format!(
                 "camera deletion failed ({error}) and config rollback failed: {rollback}"
@@ -188,7 +187,7 @@ pub async fn delete_camera(
     }
     state.publish_config(candidate).await;
     let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
-    info!(camera = name, "camera removed");
+    info!(camera_id = id, "camera removed");
     Ok(Json(OkResponse::ok()))
 }
 

@@ -26,7 +26,14 @@ pub struct FullscreenRequest {
 /// Camera resource (GET/POST/PUT `/api/cameras`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CameraDto {
+    /// Immutable camera ID. Empty only for legacy clients creating a camera.
+    #[serde(default)]
+    pub id: String,
+    /// User-facing camera name.
     pub name: String,
+    /// Request-only flag: ask the server to generate a new immutable ID.
+    #[serde(default, skip_serializing)]
+    pub generate_id: bool,
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fullscreen_url: Option<String>,
@@ -121,7 +128,9 @@ fn mask_rtsp_credentials(url: &str) -> String {
 impl CameraDto {
     pub fn from_state(s: &FeedState) -> Self {
         Self {
-            name: s.name.clone(),
+            id: s.name.clone(),
+            name: s.config.name.clone(),
+            generate_id: false,
             // Never serialize RTSP credentials to the browser. The masked marker is
             // understood by update_camera so an unchanged password is preserved.
             url: mask_rtsp_credentials(&s.config.url),
@@ -138,11 +147,18 @@ impl CameraDto {
 
     pub fn to_feed_config(&self) -> FeedConfig {
         FeedConfig {
+            name: self.name.clone(),
             url: self.url.clone(),
             fullscreen_url: self.fullscreen_url.clone(),
             decoder: self.decoder,
         }
     }
+}
+
+/// Response from `POST /api/cameras`.
+#[derive(Debug, Clone, Serialize)]
+pub struct CameraCreatedResponse {
+    pub id: String,
 }
 
 /// Panel summary item (`GET /api/panels`).

@@ -12,9 +12,10 @@ on:
         required: true
         type: boolean
         default: false
+  # Development branches are intentionally quiet: collect fixes, then merge
+  # one complete batch. The main-branch CI run validates and publishes it.
   push:
-    branches: ["**"]
-  pull_request:
+    branches: ["main"]
 
 jobs:
   test:
@@ -130,23 +131,26 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - name: Download all architecture packages
         uses: actions/download-artifact@v4
         with:
           pattern: wallvision-*
           path: dist
           merge-multiple: true
-      - name: Publish WallVision 0.4.0 release
+      - name: Publish versioned WallVision release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          RELEASE_API="repos/$GH_REPO/releases/tags/v0.4.0"
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          RELEASE_TAG="v$VERSION"
+          RELEASE_API="repos/$GH_REPO/releases/tags/$RELEASE_TAG"
           if gh api --silent "$RELEASE_API" >/dev/null 2>&1; then
-            gh release upload v0.4.0 dist/*.deb --clobber
+            gh release upload "$RELEASE_TAG" dist/*.deb --clobber
           else
-            gh release create v0.4.0 dist/*.deb \
+            gh release create "$RELEASE_TAG" dist/*.deb \
               --target "$GITHUB_SHA" \
-              --title "WallVision 0.4.0" \
-              --notes "WallVision 0.4.0: authenticated Web Manager, encrypted reusable camera/NVR credential profiles, unified ONVIF/RTSP discovery, administration improvements and factory reset. Debian package is provided for Trixie ARM64."
+              --title "WallVision $VERSION" \
+              --notes "WallVision $VERSION. Trixie ARM64 Debian package. Published only after the complete CI test suite and package build succeed."
           fi

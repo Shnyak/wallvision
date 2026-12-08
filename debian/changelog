@@ -1,3 +1,15 @@
+wallvision (0.4.2-1) unstable; urgency=medium
+
+  * Add a dedicated modal panel editor with square-only layouts, camera
+    previews, selectable square camera regions and preserved secondary feeds.
+  * Generate immutable camera IDs and expose editable camera display names.
+  * Improve camera discovery progress reporting and completion status.
+  * Hide loopback from network controls and show plain IP addresses without
+    CIDR suffixes in user-facing adapter details.
+  * Include credential-vault and screen error reporting fixes.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Tue, 08 Dec 2026 08:00:00 +0300
+
 wallvision (0.4.1-1) unstable; urgency=medium
 
   * Redesign the Web Manager panel editor with visual grid layouts, generated

@@ -95,7 +95,8 @@
       <section id="tab-cameras" class="tab-page" hidden>
         <div class="section-heading"><div><h1>Камеры</h1><p class="muted">Управление RTSP-источниками</p></div><button id="camera-add-toggle">Добавить камеру</button></div>
         <form id="camera-form" class="panel form-grid" hidden>
-          <label>Идентификатор<input id="camera-name" required pattern="[A-Za-z0-9_-]+" maxlength="48"></label>
+          <label>ID камеры<input id="camera-id" readonly placeholder="Создаётся автоматически"></label>
+          <label>Имя камеры<input id="camera-name" required maxlength="64" placeholder="Например, Входная дверь"></label>
           <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
           <label>Логин RTSP<input id="camera-username" autocomplete="off"></label>
           <label>Пароль RTSP<input id="camera-password" type="password" autocomplete="new-password"></label>
@@ -129,6 +130,7 @@
           <label>Дополнительная подсеть<input id="discovery-additional-cidrs" type="text" placeholder="Например: 192.168.2.0/24, 10.10.0.0/16"></label>
           <div class="actions wide"><button id="discover-all" type="button">Найти</button></div>
           <p id="discovery-status" class="muted wide">Поиск выполняется одновременно по ONVIF и RTSP. Диапазон по умолчанию определяется по выбранному адаптеру.</p>
+          <p id="discovery-progress" class="muted wide" role="status" aria-live="polite"></p>
         </div>
         <section class="panel">
           <h2>Найденные устройства</h2>
@@ -175,13 +177,13 @@
           <div class="section-heading"><div><h1>Панели</h1><p class="muted">Созданные раскладки видеостены</p></div><button id="panel-add-toggle" type="button">Добавить панель</button></div>
           <div id="panel-list" class="list"></div>
         </div>
-        <section id="panel-editor-view" class="panel panel-editor-view" hidden>
+        <dialog id="panel-editor-view" class="panel panel-editor-view" aria-labelledby="panel-editor-title">
           <div class="section-heading"><div><h1 id="panel-editor-title">Новая панель</h1><p class="muted">Выберите раскладку и назначьте камеры ячейкам</p></div></div>
           <form id="panel-form" class="form-grid">
             <label class="wide">ID панели <input id="panel-id" readonly aria-readonly="true"><small>Создаётся автоматически. Нужен программе для внутренней идентификации.</small></label>
             <label class="wide">Название панели <input id="panel-name" required maxlength="80" placeholder="Например, Дом · Первый этаж"></label>
             <div class="wide">
-              <div class="grid-editor-heading"><strong>Раскладка</strong><span class="muted">Выберите количество строк и столбцов</span></div>
+              <div class="grid-editor-heading"><strong>Раскладка</strong><span class="muted">Выберите размер квадратной сетки</span></div>
               <div id="panel-layout-presets" class="panel-layout-presets" aria-label="Готовые раскладки"></div>
             </div>
             <div class="wide">
@@ -194,7 +196,7 @@
             <div class="actions wide"><button id="panel-submit" type="submit">Сохранить панель</button><button type="button" id="panel-cancel" class="secondary">Отмена</button></div>
             <p id="panel-error" class="error wide" role="alert"></p>
           </form>
-        </section>
+        </dialog>
       </section>
 
       <section id="tab-settings" class="tab-page" hidden>

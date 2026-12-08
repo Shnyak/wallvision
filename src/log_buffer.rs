@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn ansi_control_sequences_are_removed_from_logs() {
-        assert_eq!(strip_ansi("\\u{1b}[0m\\u{1b}[32mINFO\\u{1b}[0m"), "INFO");
+        assert_eq!(strip_ansi("\u{1b}[0m\u{1b}[32mINFO\u{1b}[0m"), "INFO");
     }
 
     #[test]

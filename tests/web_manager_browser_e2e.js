@@ -182,10 +182,10 @@ async function main() {
               connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
               addresses: ["127.0.0.1/8"], gateway: null, routes: []
             }, {
-              interface: "wlan1", kind: "wifi", state: "disconnected",
-              connection: null, mac: "02:00:00:00:50:02", driver: "test",
-              ssid: null, wifi_signal: null, wifi_security: null,
-              addresses: [], gateway: null, routes: []
+              interface: "wlan1", kind: "wifi", state: "connected",
+              connection: "Guest", mac: "02:00:00:00:50:02", driver: "test",
+              ssid: "Guest", wifi_signal: 75, wifi_security: "WPA2",
+              addresses: ["192.168.2.20/24"], gateway: "192.168.2.1", routes: []
             }]
           })
         });
@@ -269,6 +269,10 @@ async function main() {
       }) });
     });
 
+    await page.route("**/api/cameras/*/metadata", (route) => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ main: { width: 2560, height: 1440, fps: 25 }, secondary: { width: 640, height: 360, fps: 15 } })
+    }));
     await page.route("**/api/discovery/onvif", async (route) => {
       if (route.request().method() === "POST") {
         return route.fulfill({
@@ -318,6 +322,8 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("2560×1440 · 25 FPS"),
+      "Camera list did not render independently probed main/secondary stream metadata");
     const buildDateValue = await page.locator("#status-grid .stat")
       .filter({ hasText: "Сборка по коммиту" }).locator("strong").textContent();
     assert.match(buildDateValue, /^\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}$/,
@@ -374,6 +380,10 @@ async function main() {
       "Web Manager did not display the simulated release candidate");
     assert.equal(await page.locator("#update-install").isEnabled(), true);
     assert.equal(await page.locator("#update-install").getAttribute("data-version"), "0.4.3");
+    assert.equal(await page.locator("#update-interface-wrap").isVisible(), true,
+      "Updater must ask which uplink to use when multiple eligible interfaces exist");
+    assert.match(await page.locator("#update-interface option[value='wlan1']").textContent(), /Guest.*192\.168\.2\.20.*шлюз 192\.168\.2\.1/);
+    await page.locator("#update-interface").selectOption("wlan1");
     await page.locator("#update-install").click();
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("ВЫПОЛНЯЕТСЯ"),
       "Web Manager did not show the active installation state");
@@ -387,7 +397,7 @@ async function main() {
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
-    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: null } }]);
+    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: "wlan1" } }]);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);

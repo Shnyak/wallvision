@@ -105,6 +105,7 @@ async function main() {
     const updateInstallRequests = [];
     let cameraBridgeActive = false;
     let updateInstallStarted = false;
+    let updateStatusPollsAfterStart = 0;
     let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
@@ -135,9 +136,24 @@ async function main() {
         }) });
       }
       if (url.pathname === "/api/update/status" && request.method() === "GET") {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(updateInstallStarted
-          ? { status: "complete", phase: "complete", message: "Установка обновления смоделирована", log: "" }
-          : { status: "idle", phase: "idle", message: "Обновление ещё не запускалось", log: "" }) });
+        if (updateInstallStarted) {
+          updateStatusPollsAfterStart += 1;
+          const running = updateStatusPollsAfterStart === 1;
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(running
+            ? {
+                status: "running", phase: "install", message: "Установка пакета через APT/DPKG",
+                started_at: "2026-12-08T12:00:00Z",
+                log: "2026-12-08T12:00:01Z [install] dpkg начал распаковку пакета"
+              }
+            : {
+                status: "complete", phase: "complete", message: "Установка обновления смоделирована",
+                started_at: "2026-12-08T12:00:00Z",
+                log: "2026-12-08T12:00:01Z [install] dpkg начал распаковку пакета"
+              }) });
+        }
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          status: "idle", phase: "idle", message: "Обновление ещё не запускалось", log: ""
+        }) });
       }
       return route.continue();
     });
@@ -359,8 +375,16 @@ async function main() {
     assert.equal(await page.locator("#update-install").isEnabled(), true);
     assert.equal(await page.locator("#update-install").getAttribute("data-version"), "0.4.3");
     await page.locator("#update-install").click();
+    await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("ВЫПОЛНЯЕТСЯ"),
+      "Web Manager did not show the active installation state");
+    assert.equal(await page.locator("#update-progress").isVisible(), true,
+      "Web Manager did not show indeterminate progress during package installation");
+    assert.match(await page.locator("#update-progress-text").textContent(), /Точный процент.*недоступен/);
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
-      "Web Manager did not display the simulated installation status");
+      "Web Manager did not automatically refresh to the completed installation state", 10000);
+    assert.match(await page.locator("#update-log").textContent(), /dpkg начал распаковку/);
+    assert.match(await page.locator("#update-meta").textContent(), /Последняя активность/);
+    assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
     assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install" }]);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();

@@ -72,6 +72,9 @@ pub enum DecoderPreference {
 /// A single RTSP feed (camera) definition.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedConfig {
+    /// User-facing camera name. The YAML map key remains the immutable camera ID.
+    #[serde(default)]
+    pub name: String,
     /// Sub-stream URL used in grid view (low resolution).
     pub url: String,
     /// Main-stream URL used in fullscreen view (high resolution).
@@ -446,6 +449,12 @@ impl Config {
     /// Load and validate configuration from a YAML string.
     pub fn from_yaml(src: &str) -> Result<Self, ConfigError> {
         let mut cfg: Config = serde_yaml::from_str(src)?;
+        // Older configurations used the feed map key as the visible camera name.
+        for (id, feed) in &mut cfg.feeds {
+            if feed.name.trim().is_empty() {
+                feed.name = id.clone();
+            }
+        }
         // defaults.rotation_interval overrides display.rotation_interval.
         if let Some(ri) = cfg.defaults.rotation_interval {
             cfg.display.rotation_interval = ri;
@@ -779,6 +788,7 @@ defaults:
     #[test]
     fn feed_config_debug_redacts_rtsp_credentials() {
         let feed = FeedConfig {
+            name: "Front door".into(),
             url: "rtsp://operator:secret@camera/live".into(),
             fullscreen_url: Some("rtsp://operator:secret@camera/main".into()),
             decoder: DecoderPreference::Auto,

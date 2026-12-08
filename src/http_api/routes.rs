@@ -192,6 +192,7 @@ pub fn router(state: AppState) -> Router {
             put(cameras::update_camera).delete(cameras::delete_camera),
         )
         .route("/api/cameras/:name/test", post(cameras::test_camera))
+        .route("/api/cameras/:name/metadata", get(cameras::camera_metadata))
         .route("/api/cameras/:name/snapshot", get(cameras::snapshot_camera))
         // Status
         .route("/api/status", get(status::status))

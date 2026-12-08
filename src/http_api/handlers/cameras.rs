@@ -24,7 +24,8 @@ use crate::http_api::models::{
 };
 use crate::http_api::state::{AppState, WallCommand};
 
-static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);\nstatic METADATA_SEMAPHORE: Semaphore = Semaphore::const_new(2);
+static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);
+static METADATA_SEMAPHORE: Semaphore = Semaphore::const_new(2);
 
 /// `GET /api/cameras` — list all cameras with runtime info.
 pub async fn list_cameras(State(state): State<AppState>) -> Result<Json<Vec<CameraDto>>, ApiError> {
@@ -305,7 +306,8 @@ pub async fn camera_metadata(
 }
 
 /// Return only public video characteristics; never expose URLs or ffprobe diagnostics.
-async fn probe_video_metadata(url: &str) -> Option<serde_json::Value> {\n    let _permit = METADATA_SEMAPHORE.acquire().await.ok()?;
+async fn probe_video_metadata(url: &str) -> Option<serde_json::Value> {
+    let _permit = METADATA_SEMAPHORE.acquire().await.ok()?;
     let mut command = Command::new("ffprobe");
     command.args([
         "-v", "error", "-rtsp_transport", "tcp", "-timeout", "5000000",

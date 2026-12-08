@@ -2041,6 +2041,8 @@
     $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
     $("rtsp-discovery-status").textContent = "Выполняется поиск…";
     $("discovery-list").textContent = "";
+    $("discovery-added-list").textContent = "";
+    $("discovery-added-details").hidden = true;
     updateDiscoveryProgress();
     progressTimer = window.setInterval(updateDiscoveryProgress, 500);
     try {
@@ -2143,7 +2145,7 @@
           ? '<label class="discovery-bulk-select"><input type="checkbox" class="discovery-device-select" data-device-index="' + deviceIndex + '"> Добавить в группу <select class="discovery-stream-select" data-device-index="' + deviceIndex + '">' + bulkOptions + '</select></label>'
           : '';
         return '<article class="list-item" data-discovery-device-index="' + deviceIndex + '"><div><strong>' + escapeHtml(device.host) + '</strong><small class="discovery-camera-status muted">Не добавлена</small><small>' +
-          escapeHtml(device.vendor || "Производитель не определён") + '</small><small>'
+          escapeHtml(device.vendor || "Производитель не определён") + '</small><small>' +
           escapeHtml(protocolInfo || "Ответ устройства получен") + '</small>' +
           (sourceInfo ? '<small>' + escapeHtml(sourceInfo) + '</small>' : '') +
           (device.onvif && device.onvif.scopes ? '<small>' + escapeHtml(device.onvif.scopes) + '</small>' : '') +
@@ -2232,7 +2234,7 @@
         var main = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); }) || chosen;
         var sub = device.allCandidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
         return {
-          name: "Камера " + device.host,
+          name: "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + main.port,
           generate_id: true,
           url: applyRtspCredentials(main.uri, credentials.username || "", credentials.password || ""),
           fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri)

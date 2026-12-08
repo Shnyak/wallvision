@@ -284,7 +284,8 @@ async function main() {
       return route.continue();
     });
     await page.route("**/api/discovery/nvr/channels", async (route) => {
-      if (route.request().method() === "POST") {
+      if (route.request().method() === "POST"
+          && route.request().postDataJSON()?.host === "192.168.50.20") {
         return route.fulfill({
           status: 200, contentType: "application/json",
           body: JSON.stringify({

@@ -56,6 +56,94 @@ impl Frame {
     }
 }
 
+/// A reusable libswscale conversion from a decoded source frame to a
+/// display-sized I420 frame. The scaler is kept for the whole RTSP session,
+/// rather than allocating a filter context for every picture.
+pub struct SoftwareScaler {
+    ctx: *mut SwsContext,
+    output_width: u32,
+    output_height: u32,
+}
+
+impl SoftwareScaler {
+    pub fn new(
+        source_width: u32,
+        source_height: u32,
+        source_format: AVPixelFormat,
+        output_width: u32,
+        output_height: u32,
+    ) -> Result<Self, String> {
+        if source_width == 0 || source_height == 0 || output_width < 2 || output_height < 2 {
+            return Err("invalid source or output dimensions for software scaling".to_string());
+        }
+        let ctx = unsafe {
+            sws_getContext(
+                source_width as c_int,
+                source_height as c_int,
+                source_format,
+                output_width as c_int,
+                output_height as c_int,
+                AVPixelFormat_AV_PIX_FMT_YUV420P,
+                2, // SWS_BILINEAR
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        if ctx.is_null() {
+            return Err(format!(
+                "could not create software scaler for {source_width}x{source_height} -> {output_width}x{output_height}"
+            ));
+        }
+        Ok(Self { ctx, output_width, output_height })
+    }
+
+    pub fn scale(&self, source: &Frame) -> Result<Frame, String> {
+        unsafe {
+            let input = source.as_ptr();
+            let mut output = av_frame_alloc();
+            if output.is_null() {
+                return Err("could not allocate scaled video frame".to_string());
+            }
+            (*output).format = AVPixelFormat_AV_PIX_FMT_YUV420P as c_int;
+            (*output).width = self.output_width as c_int;
+            (*output).height = self.output_height as c_int;
+            let allocated = av_frame_get_buffer(output, 32);
+            if allocated < 0 {
+                av_frame_free(&mut output);
+                return Err(format!("could not allocate scaled frame buffers: {}", av_err(allocated)));
+            }
+            let rows = sws_scale(
+                self.ctx,
+                (*input).data.as_ptr() as *const *const u8,
+                (*input).linesize.as_ptr(),
+                0,
+                (*input).height,
+                (*output).data.as_ptr() as *const *mut u8,
+                (*output).linesize.as_ptr(),
+            );
+            if rows != self.output_height as c_int {
+                av_frame_free(&mut output);
+                return Err(format!(
+                    "software scaler produced {rows} of {} output rows",
+                    self.output_height
+                ));
+            }
+            Ok(Frame(output))
+        }
+    }
+}
+
+impl Drop for SoftwareScaler {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.ctx.is_null() {
+                sws_freeContext(self.ctx);
+            }
+        }
+    }
+}
+
 impl Drop for Frame {
     fn drop(&mut self) {
         unsafe { av_frame_free(&mut self.0) }
@@ -298,10 +386,11 @@ impl Decoder {
             // take a picture over one.
             let par = stream_codecpar(fmt, idx);
             let size = ((*par).width.max(0) as u32, (*par).height.max(0) as u32);
-            if size.0 > limit.0 || size.1 > limit.1 {
-                avformat_close_input(&mut fmt);
-                return Err(Refused::TooLarge { size, limit });
-            }
+            // A source may be larger than any framebuffer the KMS driver
+            // accepts. Do not reject it: skip hardware allocation (which can
+            // exhaust CMA on Pi 3) and decode in software, then scale each
+            // decoded frame before creating its scanout framebuffer.
+            let force_software = force_software || size.0 > limit.0 || size.1 > limit.1;
 
             // Prefer a stateful m2m decoder where the board has one. A Pi 3
             // and Pi 4 decode H.264 in hardware through bcm2835-codec, which

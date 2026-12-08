@@ -124,9 +124,11 @@ pub async fn create_cameras_bulk(
         if !dto.url.starts_with("rtsp://") && !dto.url.starts_with("rtspt://") {
             return Err(ApiError::bad_request("camera url must be an rtsp:// URL"));
         }
-        if dto.fullscreen_url.as_deref().is_some_and(|url| {
-            !url.starts_with("rtsp://") && !url.starts_with("rtspt://")
-        }) {
+        if dto
+            .fullscreen_url
+            .as_deref()
+            .is_some_and(|url| !url.starts_with("rtsp://") && !url.starts_with("rtspt://"))
+        {
             return Err(ApiError::bad_request(
                 "fullscreen_url must be an rtsp:// URL",
             ));
@@ -147,7 +149,9 @@ pub async fn create_cameras_bulk(
             return Err(ApiError::bad_request("camera ID must contain only ASCII letters, digits, '_' or '-' and be at most 48 characters"));
         }
         if candidate.feeds.contains_key(&id) || !ids.insert(id.clone()) {
-            return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+            return Err(ApiError::conflict(format!(
+                "camera ID {id:?} already exists"
+            )));
         }
         let config = dto.to_feed_config();
         candidate.feeds.insert(id.clone(), config.clone());
@@ -173,7 +177,10 @@ pub async fn create_cameras_bulk(
         info!(camera_id = %id, camera_name = %name, "camera registered by bulk import");
     }
     state.publish_config(candidate).await;
-    Ok((StatusCode::CREATED, Json(CameraBulkCreatedResponse { ids: created })))
+    Ok((
+        StatusCode::CREATED,
+        Json(CameraBulkCreatedResponse { ids: created }),
+    ))
 }
 
 /// `PUT /api/cameras/{id}` — update camera settings without changing its ID.
@@ -289,49 +296,81 @@ pub async fn camera_metadata(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let feed = state.feeds_pool.get(&name).await
+    let feed = state
+        .feeds_pool
+        .get(&name)
+        .await
         .ok_or_else(|| ApiError::not_found(format!("camera {name:?} not found")))?;
     let main_url = feed.config.url.clone();
     let secondary_url = feed.config.fullscreen_url.clone();
-    let (main, secondary) = tokio::join!(
-        probe_video_metadata(&main_url),
-        async {
-            match secondary_url.as_deref() {
-                Some(url) if !url.is_empty() => probe_video_metadata(url).await,
-                _ => None,
-            }
+    let (main, secondary) = tokio::join!(probe_video_metadata(&main_url), async {
+        match secondary_url.as_deref() {
+            Some(url) if !url.is_empty() => probe_video_metadata(url).await,
+            _ => None,
         }
-    );
-    Ok(Json(serde_json::json!({ "main": main, "secondary": secondary })))
+    });
+    Ok(Json(
+        serde_json::json!({ "main": main, "secondary": secondary }),
+    ))
 }
 
 /// Return only public video characteristics; never expose URLs or ffprobe diagnostics.
 async fn probe_video_metadata(url: &str) -> Option<serde_json::Value> {
     let _permit = METADATA_SEMAPHORE.acquire().await.ok()?;
     let mut command = Command::new("ffprobe");
-    command.args([
-        "-v", "error", "-rtsp_transport", "tcp", "-timeout", "5000000",
-        "-select_streams", "v:0", "-show_entries",
-        "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json",
-    ]).arg(url)
-      .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(8), command.output()).await.ok()?.ok()?;
-    if !output.status.success() { return None; }
+    command
+        .args([
+            "-v",
+            "error",
+            "-rtsp_transport",
+            "tcp",
+            "-timeout",
+            "5000000",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,avg_frame_rate,r_frame_rate",
+            "-of",
+            "json",
+        ])
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(8), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
     let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
     let stream = parsed.get("streams")?.as_array()?.first()?;
     let width = stream.get("width")?.as_u64()?;
     let height = stream.get("height")?.as_u64()?;
-    let rate = stream.get("avg_frame_rate")
+    let rate = stream
+        .get("avg_frame_rate")
         .and_then(serde_json::Value::as_str)
         .filter(|value| *value != "0/0")
-        .or_else(|| stream.get("r_frame_rate").and_then(serde_json::Value::as_str))?;
+        .or_else(|| {
+            stream
+                .get("r_frame_rate")
+                .and_then(serde_json::Value::as_str)
+        })?;
     let mut parts = rate.split('/');
     let numerator = parts.next()?.parse::<f64>().ok()?;
     let denominator = parts.next()?.parse::<f64>().ok()?;
-    if !numerator.is_finite() || !denominator.is_finite() || denominator <= 0.0 { return None; }
+    if !numerator.is_finite() || !denominator.is_finite() || denominator <= 0.0 {
+        return None;
+    }
     let fps = numerator / denominator;
-    if !fps.is_finite() || fps <= 0.0 { return None; }
-    Some(serde_json::json!({ "width": width, "height": height, "fps": (fps * 100.0).round() / 100.0 }))
+    if !fps.is_finite() || fps <= 0.0 {
+        return None;
+    }
+    Some(
+        serde_json::json!({ "width": width, "height": height, "fps": (fps * 100.0).round() / 100.0 }),
+    )
 }
 
 /// GET /api/cameras/{name}/snapshot — decode one small JPEG and exit.

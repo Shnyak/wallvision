@@ -132,6 +132,16 @@ class UpdateHelperTests(unittest.TestCase):
         )
 
 
+    def test_selected_interface_requires_existing_ipv4_address(self):
+        with patch.object(helper.socket, "if_nametoindex", return_value=7), \\
+             patch.object(helper.socket, "socket") as socket_factory, \\
+             patch.object(helper.fcntl, "ioctl", return_value=b"\0" * 20 + bytes([192, 168, 1, 23])):
+            socket_factory.return_value.__enter__.return_value.fileno.return_value = 5
+            self.assertEqual(helper._interface_ipv4_address("wlan1"), "192.168.1.23")
+        with patch.object(helper.socket, "if_nametoindex", side_effect=OSError("missing")):
+            with self.assertRaisesRegex(OSError, "unavailable or has no IPv4"):
+                helper._interface_ipv4_address("wlan9")
+
     def test_selected_interface_name_is_validated_before_network_access(self):
         request = urllib.request.Request("https://example.invalid/release")
         with self.assertRaisesRegex(RuntimeError, "Invalid network interface"):

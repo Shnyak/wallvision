@@ -20,10 +20,10 @@
       <button class="tab" data-tab="integrations">Интеграции</button>
       <button class="tab" data-tab="admin">Администрирование</button>
     </nav>
-    <div class="header-actions"><div id="connection" class="connection">Не подключено</div><button id="logout" class="secondary" type="button" hidden>Выйти</button></div>
+    <div class="header-actions"><div id="connection" class="connection">Не подключено</div><button id="logout" class="secondary" type="button" hidden>Настройка камер</button></div>
   </header>
   <main class="shell">
-    <section id="login" class="panel login-panel" hidden>
+    <dialog id="login" class="panel login-panel" aria-labelledby="auth-title">
       <h1 id="auth-title">Вход в WallVision</h1>
       <p id="auth-description" class="muted">Введите пароль</p>
       <form id="login-form">
@@ -31,7 +31,7 @@
           <input id="master-password" name="password" type="password" aria-label="Пароль" placeholder="Пароль" autocomplete="current-password" minlength="6" maxlength="1024" required>
           <button id="password-visibility" class="password-visibility is-hidden" type="button" aria-label="Показать пароль" aria-pressed="false"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button>
         </div>
-        <button id="auth-submit" type="submit">Войти</button>
+        <div class="actions"><button id="auth-submit" type="submit">Войти</button><button id="auth-cancel" class="secondary" type="button">Отмена</button></div>
       </form>
       <a id="reset-show" class="link-button reset-link" href="#" hidden>Сброс настроек</a>
       <form id="reset-form" class="reset-form" hidden>
@@ -44,7 +44,7 @@
         </div>
       </form>
       <p id="login-error" class="error" role="alert"></p>
-    </section>
+    </dialog>
 
     <section id="manager" hidden>
       <section id="tab-overview" class="tab-page">

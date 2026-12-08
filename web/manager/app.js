@@ -2421,7 +2421,6 @@
   $("nvr-manual-add").addEventListener("click", function () {
     var channel = Number($("nvr-manual-channel").value);
     var vendor = $("nvr-manual-vendor").value;
-    var stream = $("nvr-manual-stream").value;
     if (!Number.isInteger(channel) || channel < 1 || channel > 64) {
       $("nvr-status").textContent = "Номер канала должен быть от 1 до 64.";
       return;
@@ -2433,11 +2432,6 @@
     } else {
       mainPath = "/cam/realmonitor?channel=" + channel + "&subtype=0";
       subPath = "/cam/realmonitor?channel=" + channel + "&subtype=1";
-    }
-    if (stream === "sub") {
-      // The selected stream is retained as the secondary only when the main
-      // path is unavailable; the paired main path remains the camera source.
-      stream = "main";
     }
     try {
       addNvrCamera(channel, mainPath, subPath);

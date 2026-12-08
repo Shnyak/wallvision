@@ -446,6 +446,9 @@ async function main() {
 
     // WPA3-SAE must expose the password field and submit the secret to the
     // transactional NetworkManager API just like WPA2-PSK.
+    // Network and system controls must remain usable after the camera session ends.
+    await page.locator("#logout").click();
+    assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false);
     await page.locator('[data-tab="network"]').click();
     await waitFor(
       page,
@@ -461,13 +464,13 @@ async function main() {
     await waitFor(
       page,
       () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
-      "WPA3 network profile was not retried inside the authenticated session"
+      "WPA3 network profile was blocked by the camera password gate"
     );
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
 
-    // Physical display power is a single stateful control and requires the established master session.
+    // Physical display power remains available without the camera configuration session.
     await page.locator('[data-tab="settings"]').click();
     assert.equal(await page.locator("#monitor-power-toggle").textContent(), "Выключить дисплей");
     await page.locator("#monitor-power-toggle").click();
@@ -558,11 +561,15 @@ async function main() {
       "rtsp://127.0.0.1:8554/e2e?username=viewer&password=browser-secret&channel=1"
     );
     await page.locator("#camera-submit").click();
+    await waitFor(page, () => document.querySelector("#login")?.open === true,
+      "Camera creation did not request the master password after session logout");
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => document.querySelector("#camera-list")?.textContent.includes("browser_cam")
         && document.querySelector("#camera-form").hidden,
-      "Camera creation did not reuse the established master-password session"
+      "Camera creation did not complete after camera-specific authorization"
     );
     assert.equal(await page.locator("#login").isVisible(), false);
     const browserCamera = await page.evaluate(async () =>

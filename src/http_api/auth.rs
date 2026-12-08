@@ -420,11 +420,32 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
+fn single_path_segment(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|tail| !tail.is_empty() && !tail.contains('/'))
+}
+
+/// The master password protects camera inventory and credential mutations only.
+/// Read-only status, panel switching, display controls, networking and integrations
+/// remain available to the local Manager without a camera-configuration session.
 fn requires_master_session(method: &Method, path: &str) -> bool {
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
     }
-    !(method == &Method::POST && path == "/api/auth/setup")
+
+    match (method, path) {
+        (&Method::POST, "/api/cameras" | "/api/cameras/bulk") => true,
+        (&Method::POST, "/api/camera-credentials") => true,
+        (&Method::PUT | &Method::DELETE, _) => {
+            single_path_segment(path, "/api/cameras/")
+                || single_path_segment(path, "/api/camera-credentials/")
+        }
+        // The legacy explicit profile-read endpoint returns the secret and is
+        // therefore still session-gated until it is replaced by server-side
+        // credential-profile application.
+        (&Method::GET, _) => single_path_segment(path, "/api/camera-credentials/"),
+        _ => false,
+    }
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {

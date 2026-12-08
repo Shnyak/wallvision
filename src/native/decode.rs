@@ -73,7 +73,10 @@ pub fn fit_dimensions(width: u32, height: u32, limit: (u32, u32)) -> Option<(u32
         .min(1.0);
     let scaled_width = (((width as f64 * factor).floor() as u32) & !1).max(2);
     let scaled_height = (((height as f64 * factor).floor() as u32) & !1).max(2);
-    Some((scaled_width.min(limit.0 & !1), scaled_height.min(limit.1 & !1)))
+    Some((
+        scaled_width.min(limit.0 & !1),
+        scaled_height.min(limit.1 & !1),
+    ))
 }
 
 pub struct SoftwareScaler {
@@ -112,7 +115,11 @@ impl SoftwareScaler {
                 "could not create software scaler for {source_width}x{source_height} -> {output_width}x{output_height}"
             ));
         }
-        Ok(Self { ctx, output_width, output_height })
+        Ok(Self {
+            ctx,
+            output_width,
+            output_height,
+        })
     }
 
     pub fn scale(&self, source: &Frame) -> Result<Frame, String> {
@@ -128,7 +135,10 @@ impl SoftwareScaler {
             let allocated = av_frame_get_buffer(output, 32);
             if allocated < 0 {
                 av_frame_free(&mut output);
-                return Err(format!("could not allocate scaled frame buffers: {}", av_err(allocated)));
+                return Err(format!(
+                    "could not allocate scaled frame buffers: {}",
+                    av_err(allocated)
+                ));
             }
             let rows = sws_scale(
                 self.ctx,
@@ -994,17 +1004,15 @@ mod interrupt_tests {
             (*raw).height = 48;
             assert_eq!(av_frame_get_buffer(raw, 32), 0);
             let source = Frame(raw);
-            let scaler = SoftwareScaler::new(
-                64,
-                48,
-                AVPixelFormat_AV_PIX_FMT_YUV420P,
-                32,
-                24,
-            ).expect("scaler should initialize");
+            let scaler = SoftwareScaler::new(64, 48, AVPixelFormat_AV_PIX_FMT_YUV420P, 32, 24)
+                .expect("scaler should initialize");
             let scaled = scaler.scale(&source).expect("frame should scale");
             assert_eq!((*scaled.as_ptr()).width, 32);
             assert_eq!((*scaled.as_ptr()).height, 24);
-            assert_eq!((*scaled.as_ptr()).format, AVPixelFormat_AV_PIX_FMT_YUV420P as c_int);
+            assert_eq!(
+                (*scaled.as_ptr()).format,
+                AVPixelFormat_AV_PIX_FMT_YUV420P as c_int
+            );
         }
     }
 

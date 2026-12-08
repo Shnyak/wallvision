@@ -462,10 +462,10 @@ async function main() {
     await page.locator("#panel-layout-presets").getByRole("button", { name: "2×2", exact: true }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
     await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "yard" }).locator("td").nth(1).click();
-    await page.locator("dialog.camera-picker button").getByText("1 ячейка · 1×1").click();
+    await page.getByRole("button", { name: "1 ячейка · 1×1" }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
     await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "browser_cam" }).locator("td").nth(1).click();
-    await page.locator("dialog.camera-picker button").getByText("1 ячейка · 1×1").click();
+    await page.getByRole("button", { name: "1 ячейка · 1×1" }).click();
     await page.locator("#panel-submit").click();
     await waitFor(
       page,

@@ -1034,6 +1034,7 @@ async function main() {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: baseUrl,
         Cookie: staleSessionCookie.name + "=" + staleSessionCookie.value
       },
       body: JSON.stringify({})

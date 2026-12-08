@@ -420,7 +420,7 @@
       var logText = status.log || "";
       var logLines = logText.split("\n").filter(Boolean);
       var lastLine = logLines.length ? logLines[logLines.length - 1] : "";
-      var lastLogMatch = lastLine.match(/^(20\\d\\d-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z?)/);
+      var lastLogMatch = lastLine.match(/^(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?)/);
       details.push("Последняя активность: " + (lastLogMatch ? lastLogMatch[1].replace("T", " ").replace("Z", "") : "нет записей"));
       $("update-meta").textContent = details.join(" · ");
       var logElement = $("update-log");

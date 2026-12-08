@@ -59,6 +59,23 @@ impl Frame {
 /// A reusable libswscale conversion from a decoded source frame to a
 /// display-sized I420 frame. The scaler is kept for the whole RTSP session,
 /// rather than allocating a filter context for every picture.
+/// Fit an oversized source into the largest supported scanout dimensions,
+/// preserving its aspect ratio and keeping I420 dimensions even.
+pub fn fit_dimensions(width: u32, height: u32, limit: (u32, u32)) -> Option<(u32, u32)> {
+    if width == 0 || height == 0 || limit.0 < 2 || limit.1 < 2 {
+        return None;
+    }
+    if width <= limit.0 && height <= limit.1 {
+        return None;
+    }
+    let factor = (limit.0 as f64 / width as f64)
+        .min(limit.1 as f64 / height as f64)
+        .min(1.0);
+    let scaled_width = (((width as f64 * factor).floor() as u32) & !1).max(2);
+    let scaled_height = (((height as f64 * factor).floor() as u32) & !1).max(2);
+    Some((scaled_width.min(limit.0 & !1), scaled_height.min(limit.1 & !1)))
+}
+
 pub struct SoftwareScaler {
     ctx: *mut SwsContext,
     output_width: u32,
@@ -950,6 +967,22 @@ unsafe fn stream_codecpar(fmt: *mut AVFormatContext, idx: c_int) -> *const AVCod
 #[cfg(test)]
 mod interrupt_tests {
     use super::*;
+
+    #[test]
+    fn oversized_landscape_is_fitted_without_changing_aspect_ratio() {
+        assert_eq!(fit_dimensions(3840, 2160, (2048, 2048)), Some((2048, 1152)));
+        assert_eq!(fit_dimensions(2560, 1440, (2048, 2048)), Some((2048, 1152)));
+    }
+
+    #[test]
+    fn oversized_portrait_is_limited_by_height() {
+        assert_eq!(fit_dimensions(2160, 3840, (2048, 2048)), Some((1152, 2048)));
+    }
+
+    #[test]
+    fn supported_dimensions_are_left_unchanged() {
+        assert_eq!(fit_dimensions(1920, 1080, (2048, 2048)), None);
+    }
 
     #[test]
     fn picture_timeout_bounds_a_repeated_rtsp_eagain_read() {

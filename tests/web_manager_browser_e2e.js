@@ -127,7 +127,7 @@ async function main() {
         }) });
       }
       if (url.pathname === "/api/update/install" && request.method() === "POST") {
-        updateInstallRequests.push({ method: request.method(), pathname: url.pathname });
+        updateInstallRequests.push({ method: request.method(), pathname: url.pathname, body: request.postDataJSON() });
         updateInstallStarted = true;
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
           ok: true,
@@ -387,7 +387,7 @@ async function main() {
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
-    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install" }]);
+    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: null } }]);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);

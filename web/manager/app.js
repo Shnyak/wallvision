@@ -305,7 +305,7 @@
     panelCameraNames = cameras.map(function (camera) { return camera.id; });
     panelCameraLabels = {};
     cameras.forEach(function (camera) { panelCameraLabels[camera.id] = camera.name; });
-    if (!$("panel-editor-view").hidden) renderVisualPanelGrid();
+    if ($("panel-editor-view").open) renderVisualPanelGrid();
     cameraPanelReferencesById = {};
     try {
       var panelList = await api("/api/panels");
@@ -472,8 +472,7 @@
           $("panel-name").value = panel.name || "";
           $("panel-editor-title").textContent = "Изменить панель";
           $("panel-submit").textContent = "Сохранить изменения";
-          $("panel-list-view").hidden = true;
-          $("panel-editor-view").hidden = false;
+          $("panel-editor-view").showModal();
           $("panel-error").textContent = "";
           loadPanelIntoEditor(panel);
           $("panel-name").focus();
@@ -530,6 +529,12 @@
   var panelExtraFeedsBySlot = {};
   var cameraPreviewUrls = new Map();
   var cameraPanelReferencesById = {};
+  var makeCameraId = function () {
+    var random = window.crypto && window.crypto.randomUUID
+      ? window.crypto.randomUUID().replace(/-/g, "")
+      : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    return "cam_" + random.toLowerCase();
+  };
   var makePanelId = function () {
     var random = window.crypto && window.crypto.randomUUID
       ? window.crypto.randomUUID().replace(/-/g, "").slice(0, 16)
@@ -1624,7 +1629,7 @@
   $("camera-add-toggle").addEventListener("click", function () {
     editingCamera = null;
     $("camera-form").reset();
-    $("camera-id").value = "";
+    $("camera-id").value = makeCameraId();
     $("camera-name").readOnly = false;
     $("camera-submit").textContent = "Сохранить камеру";
     $("camera-form").hidden = !$("camera-form").hidden;
@@ -1640,7 +1645,7 @@
     try {
       url = applyRtspCredentials(url, username, password);
       if (full) full = applyRtspCredentials(full, username, password);
-      var payload = { id: editingCamera || "", generate_id: !editingCamera, name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
+      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
       if (!await ensureCameraAuthorization()) return;
       var saved = editingCamera
         ? await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) })
@@ -1920,7 +1925,7 @@
           if (!$("camera-form").hidden) $("camera-cancel").click();
           $("camera-form").reset();
           editingCamera = null;
-          $("camera-id").value = "";
+          $("camera-id").value = makeCameraId();
           $("camera-name").value = "Камера " + device.host + " (" + rtsp.port + ")";
           $("camera-name").readOnly = false;
           $("camera-url").value = candidate.uri;
@@ -2030,7 +2035,7 @@
     document.querySelector('[data-tab="cameras"]').click();
     if (!$("camera-form").hidden) $("camera-cancel").click();
     $("camera-add-toggle").click();
-    $("camera-id").value = "";
+    $("camera-id").value = makeCameraId();
     $("camera-name").value = "Камера " + host + " · канал " + channel + " · " + (stream === "sub" ? "дополнительный" : "основной");
     $("camera-name").readOnly = false;
     $("camera-url").value = url;
@@ -2123,8 +2128,7 @@
     $("panel-editor-title").textContent = "Новая панель";
     $("panel-submit").textContent = "Сохранить панель";
     $("panel-error").textContent = "";
-    $("panel-list-view").hidden = true;
-    $("panel-editor-view").hidden = false;
+    $("panel-editor-view").showModal();
     panelGridRows = 1;
     panelGridCols = 1;
     panelGridCameras = [[null]];
@@ -2137,8 +2141,7 @@
   $("panel-cancel").addEventListener("click", function () {
     editingPanel = null;
     $("panel-form").reset();
-    $("panel-editor-view").hidden = true;
-    $("panel-list-view").hidden = false;
+    if ($("panel-editor-view").open) $("panel-editor-view").close();
     $("panel-error").textContent = "";
   });
   $("panel-form").addEventListener("submit", async function (event) {
@@ -2164,8 +2167,7 @@
       else await api("/api/panels", { method: "POST", body: JSON.stringify(payload) });
       editingPanel = null;
       $("panel-form").reset();
-      $("panel-editor-view").hidden = true;
-      $("panel-list-view").hidden = false;
+      if ($("panel-editor-view").open) $("panel-editor-view").close();
       await loadPanels();
       await loadStatus();
       toast("Панель сохранена.");

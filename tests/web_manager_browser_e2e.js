@@ -448,7 +448,9 @@ async function main() {
     assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
     assert.equal(await page.locator("#panel-id").isEditable(), false);
     await page.locator("#panel-name").fill("Панель первого этажа");
-    await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).click();
+    assert.equal(await page.locator("#panel-layout-presets button").count(), 16);
+    assert.equal(await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).count(), 0);
+    await page.locator("#panel-layout-presets").getByRole("button", { name: "2×2", exact: true }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
     await page.locator("#panel-visual-grid select").selectOption("yard");
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
@@ -471,7 +473,7 @@ async function main() {
     await waitFor(page, () => !document.querySelector("#panel-editor-view").hidden,
       "Panel edit view did not open");
     assert.equal(await page.locator("#panel-name").inputValue(), "Панель первого этажа");
-    assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "1×2");
+    assert.equal(await page.locator("#panel-layout-presets .panel-preset.active").textContent(), "2×2");
     // Editing a legacy viewport with multiple rotation feeds must not discard
     // its secondary feeds when the visual editor is saved.
     await page.evaluate(async ({ id, cameraId }) => {

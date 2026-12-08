@@ -457,6 +457,7 @@
           (secondsSinceActivity === null ? "" : " (" + formatUpdateDuration(new Date(Date.now() - secondsSinceActivity * 1000).toISOString()) + " назад)");
       }
       details.push("Последняя активность: " + lastActivityLabel);
+      if (status.network_interface) details.push("Сеть загрузки: " + status.network_interface);
       $("update-meta").textContent = details.join(" · ");
       var logElement = $("update-log");
       var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;
@@ -1167,6 +1168,30 @@
     } else {
       discoverySelect.value = "all";
     }
+    var updateInterface = $("update-interface");
+    if (updateInterface) {
+      var eligible = networkDevices.filter(function (device) {
+        return device.state === "connected" && !!device.gateway &&
+          (device.addresses || []).some(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); });
+      });
+      var previousUpdateInterface = updateInterface.value || "auto";
+      updateInterface.innerHTML = '<option value="auto">Автоматически (маршрут по умолчанию)</option>' +
+        eligible.map(function (device) {
+          var ip = (device.addresses || []).find(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); }) || "";
+          var kind = device.kind === "wifi" ? "Wi-Fi" : "Ethernet";
+          var defaultRoute = (device.routes || []).some(function (route) { return route.is_default; });
+          return '<option value="' + escapeAttr(device.interface) + '">' +
+            escapeHtml((defaultRoute ? "Маршрут по умолчанию · " : "") + device.interface + " · " + kind +
+              (device.connection ? " · " + device.connection : "") + " · " + formatNetworkAddress(ip) +
+              " · шлюз " + device.gateway) + '</option>';
+        }).join("");
+      if (previousUpdateInterface === "auto" || eligible.some(function (device) { return device.interface === previousUpdateInterface; })) {
+        updateInterface.value = previousUpdateInterface;
+      } else {
+        updateInterface.value = "auto";
+      }
+      $("update-interface-wrap").hidden = eligible.length <= 1;
+    }
     updateDiscoverySubnet();
     ["nat-ingress", "nat-egress"].forEach(function (id) {
       var select = $(id);
@@ -1792,7 +1817,12 @@
     $("update-install").disabled = true;
     $("update-message").textContent = "Отправляю запрос системному установщику…";
     try {
-      var result = await api("/api/update/install", { method: "POST" });
+      await loadNetwork();
+      var selectedInterface = $("update-interface") ? $("update-interface").value : "auto";
+      var result = await api("/api/update/install", {
+        method: "POST",
+        body: JSON.stringify({ interface: selectedInterface === "auto" ? null : selectedInterface })
+      });
       $("update-message").textContent = result.message || "Установщик подтвердил запуск обновления.";
       startUpdatePolling();
       await loadUpdateStatus();

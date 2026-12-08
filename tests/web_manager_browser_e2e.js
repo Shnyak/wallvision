@@ -864,7 +864,7 @@ async function main() {
     const importedDiscoveryCamera = await page.evaluate(async () =>
       (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "camera_192_168_1_30_p554"));
     assert.equal(importedDiscoveryCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/101");
-    assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://operator:camera-profile-secret@192.168.1.30:554/Streaming/Channels/102",
+    assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102",
       "Bulk import must attach the detected secondary stream and shared credentials");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");

@@ -85,7 +85,9 @@ pub async fn create_camera(
                 "camera creation failed and config rollback failed: {rollback}"
             ))
         })?;
-        return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+        return Err(ApiError::conflict(format!(
+            "camera ID {id:?} already exists"
+        )));
     }
     state.publish_config(candidate).await;
     info!(camera_id = %id, camera_name = %dto.name, "camera registered");

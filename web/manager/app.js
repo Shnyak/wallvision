@@ -438,8 +438,10 @@
       stepList.innerHTML = updateStepOrder.map(function (step) {
         var current = step === status.phase;
         var failed = current && status.status === "failed";
-        var complete = seenPhases[step] && !current;
-        var stateClass = failed ? "failed" : (current ? "active" : (complete ? "done" : "pending"));
+        var terminalSuccess = ["success", "complete"].indexOf(status.status) >= 0;
+        var complete = (seenPhases[step] && !current) || (current && terminalSuccess);
+        var active = current && status.status === "running";
+        var stateClass = failed ? "failed" : (active ? "active" : (complete ? "done" : "pending"));
         return '<li class="update-step ' + stateClass + '">' +
           escapeHtml(updatePhaseLabels[step] || step) + '</li>';
       }).join("");

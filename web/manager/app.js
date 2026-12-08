@@ -134,8 +134,7 @@
       var status = await response.json();
       authConfigured = !!status.configured;
       cameraSession = !!status.session_valid;
-      if (!authConfigured || !cameraSession) configureCameraAuthPrompt();
-      else await connect();
+      await connect();
     } catch (error) {
       $("manager").hidden = true;
       $("connection").textContent = "Нет связи";

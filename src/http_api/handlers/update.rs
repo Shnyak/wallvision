@@ -152,9 +152,12 @@ pub async fn install(
 ) -> Result<Json<Value>, ApiError> {
     authorize(&headers)?;
     let interface = request.interface.unwrap_or_default();
-    if !interface.is_empty() && (interface.len() > 15 || !interface.chars().all(|ch| {
-        ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-')
-    })) {
+    if !interface.is_empty()
+        && (interface.len() > 15
+            || !interface.chars().all(|ch| {
+                ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-')
+            }))
+    {
         return Err(ApiError::bad_request("invalid network interface name"));
     }
     let mut socket = timeout(Duration::from_secs(3), UnixStream::connect(UPDATE_SOCKET))

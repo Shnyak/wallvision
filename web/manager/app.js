@@ -431,7 +431,7 @@
       var logLines = logText.split("\n").filter(Boolean);
       var seenPhases = {};
       logLines.forEach(function (line) {
-        var match = line.match(/^\\S+ \\[([^\\]]+)\\]/);
+        var match = line.match(/^\S+ \[([^\]]+)\]/);
         if (match) seenPhases[match[1]] = true;
       });
       var stepList = $("update-steps");

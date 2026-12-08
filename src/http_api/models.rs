@@ -161,6 +161,18 @@ pub struct CameraCreatedResponse {
     pub id: String,
 }
 
+/// Atomic multi-camera import request used by network discovery.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CameraBulkCreateRequest {
+    pub cameras: Vec<CameraDto>,
+}
+
+/// IDs created by one atomic bulk import.
+#[derive(Debug, Clone, Serialize)]
+pub struct CameraBulkCreatedResponse {
+    pub ids: Vec<String>,
+}
+
 /// Panel summary item (`GET /api/panels`).
 #[derive(Debug, Clone, Serialize)]
 pub struct PanelSummary {

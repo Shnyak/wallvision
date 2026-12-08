@@ -289,17 +289,17 @@
     $("decoder-status-empty").hidden = decoderRows.length > 0;
   };
   var formatLogEntry = function (line) {
-    var clean = String(line).replace(/\\u001b\\[[0-?]*[ -/]*[@-~]/g, "").trim();
-    var level = /\\bERROR\\b/.test(clean) ? "ОШИБКА" :
-      (/\\bWARN\\b/.test(clean) ? "ВНИМАНИЕ" : (/\\bDEBUG\\b/.test(clean) ? "ОТЛАДКА" : "ИНФО"));
-    var timestamp = clean.match(/20\\d\\d-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z?/);
-    var message = clean.replace(/^.*?\\b(?:INFO|WARN|ERROR|DEBUG)\\b\\s*/, "");
+    var clean = String(line).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+    var level = /\bERROR\b/.test(clean) ? "ОШИБКА" :
+      (/\bWARN\b/.test(clean) ? "ВНИМАНИЕ" : (/\bDEBUG\b/.test(clean) ? "ОТЛАДКА" : "ИНФО"));
+    var timestamp = clean.match(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?/);
+    var message = clean.replace(/^.*?\b(?:INFO|WARN|ERROR|DEBUG)\b\s*/, "");
     return (timestamp ? timestamp[0].replace("T", " ").replace("Z", "") + " · " : "") + "[" + level + "] " + message;
   };
   var loadLogs = async function () {
     var limit = Number($("logs-limit").value || 200);
     var result = await api("/api/logs?limit=" + encodeURIComponent(limit));
-    $("logs-output").textContent = (result.entries || []).map(formatLogEntry).join("\\n") || "Журнал пока пуст.";
+    $("logs-output").textContent = (result.entries || []).map(formatLogEntry).join("\n") || "Журнал пока пуст.";
   };
   var loadUpdateStatus = async function () {
     try {

@@ -305,7 +305,7 @@ pub async fn camera_metadata(
 }
 
 /// Return only public video characteristics; never expose URLs or ffprobe diagnostics.
-async fn probe_video_metadata(url: &str) -> Option<serde_json::Value> {
+async fn probe_video_metadata(url: &str) -> Option<serde_json::Value> {\n    let _permit = METADATA_SEMAPHORE.acquire().await.ok()?;
     let mut command = Command::new("ffprobe");
     command.args([
         "-v", "error", "-rtsp_transport", "tcp", "-timeout", "5000000",

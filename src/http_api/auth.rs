@@ -302,7 +302,7 @@ pub async fn setup_master_password(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() < 6
+    if input.password.len() < 12
         || input.password.len() > 1024
         || !input
             .password
@@ -310,7 +310,7 @@ pub async fn setup_master_password(
             .all(|byte| (0x20..=0x7e).contains(&byte))
     {
         return Err(ApiError::bad_request(
-            "password must contain 6-1024 ASCII characters",
+            "password must contain 12-1024 ASCII characters",
         ));
     }
     let _guard = SETUP_LOCK.lock().await;

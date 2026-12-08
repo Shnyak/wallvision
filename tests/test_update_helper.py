@@ -83,6 +83,23 @@ class UpdateHelperTests(unittest.TestCase):
         with patch.object(helper, "is_package_installed", side_effect=lambda name: name == "ffmpeg"):
             self.assertEqual(helper.missing_runtime_packages(), ["fonts-dejavu-core"])
 
+    def test_verify_installed_release_checks_package_version_and_service(self):
+        with patch.object(helper, "get_installed_package_version", return_value="0.4.5-1"), \
+             patch.object(helper, "run_logged") as run_logged:
+            self.assertEqual(helper.verify_installed_release("0.4.5", "wallvision"), "0.4.5-1")
+        run_logged.assert_called_once_with(
+            ["systemctl", "is-active", "wallvision.service"],
+            timeout_seconds=30,
+            phase="service-check",
+        )
+
+    def test_verify_installed_release_rejects_wrong_package_version(self):
+        with patch.object(helper, "get_installed_package_version", return_value="0.4.4-1"), \
+             patch.object(helper, "run_logged") as run_logged:
+            with self.assertRaisesRegex(RuntimeError, "version mismatch"):
+                helper.verify_installed_release("0.4.5", "wallvision")
+        run_logged.assert_not_called()
+
 
     def test_installed_package_accepts_only_wallvision(self):
         with patch.object(helper, "is_package_installed", side_effect=lambda name: name == "wallvision"):

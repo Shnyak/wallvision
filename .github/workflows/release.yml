@@ -73,11 +73,11 @@ jobs:
       - name: Install what the crate builds against
         run: |
           MIRROR=""
-          for candidate in \\
-            https://mirrors.edge.kernel.org/ubuntu \\
-            https://ubuntu.osuosl.org/ubuntu \\
+          for candidate in \
+            https://mirrors.edge.kernel.org/ubuntu \
+            https://ubuntu.osuosl.org/ubuntu \
             https://mirror.math.princeton.edu/pub/ubuntu; do
-            if curl -fsSI --connect-timeout 5 --max-time 12 \\
+            if curl -fsSI --connect-timeout 5 --max-time 12 \
               "$candidate/dists/noble/InRelease" >/dev/null; then
               MIRROR="$candidate"
               break
@@ -90,8 +90,8 @@ jobs:
           echo "Using Ubuntu mirror: $MIRROR"
           echo "$MIRROR" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
           sudo apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
-          sudo apt-get install -y --no-install-recommends \\
-            pkg-config libavcodec-dev libavformat-dev libavutil-dev \\
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libavcodec-dev libavformat-dev libavutil-dev \
             libclang-dev libssl-dev clang
       - name: Validate package helpers and manager assets
         run: |

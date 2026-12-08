@@ -518,7 +518,12 @@ def main():
     connection, _ = server.accept()
     with connection:
         command = connection.makefile("rb").readline(64).decode("ascii", "replace").strip()
-        if command != "INSTALL":
+        parts = command.split(" ", 1)
+        if len(parts) != 2 or parts[0] != "INSTALL":
+            connection.sendall(b"0")
+            return 2
+        interface = "" if parts[1] == "auto" else parts[1]
+        if interface and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
             connection.sendall(b"0")
             return 2
 
@@ -560,6 +565,7 @@ def main():
                     "--collect",
                     "--unit=" + unit,
                     "--setenv=WALLVISION_UPDATE_UNIT=" + unit,
+                    *(["--setenv=WALLVISION_UPDATE_INTERFACE=" + interface] if interface else []),
                     "/usr/bin/python3",
                     __file__,
                     "--apply",

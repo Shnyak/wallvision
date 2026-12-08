@@ -51,6 +51,24 @@ class DebianIdentityTests(unittest.TestCase):
         self.assertIn("inputs.build_packages == true", workflow)
         self.assertIn("workflow_dispatch:", workflow)
 
+    def test_release_shell_continuations_are_not_double_escaped(self):
+        workflow = self.read(".github/workflows/release.yml")
+        doubled = [line for line in workflow.splitlines() if line.endswith("\\\\")]
+        self.assertEqual(doubled, [])
+
+    def test_release_version_sed_expressions_use_shell_safe_escaping(self):
+        workflow = self.read(".github/workflows/release.yml")
+        version_line = next(line for line in workflow.splitlines() if "version=$(sed" in line)
+        changelog_line = next(line for line in workflow.splitlines() if "changelog=$(sed" in line)
+        self.assertIn(r'\(.*\)', version_line)
+        self.assertIn(r'/\1/p', version_line)
+        self.assertNotIn(r'\\(', version_line)
+        self.assertNotIn(r'\\1', version_line)
+        self.assertIn(r'\(.*\)', changelog_line)
+        self.assertIn(r'/\1/p', changelog_line)
+        self.assertNotIn(r'\\(', changelog_line)
+        self.assertNotIn(r'\\1', changelog_line)
+
     def test_postinst_creates_only_wallvision_system_account(self):
         postinst = self.read("debian/postinst")
         self.assertIn("WV_USER=wallvision", postinst)

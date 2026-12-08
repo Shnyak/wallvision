@@ -35,6 +35,17 @@ class FakeConnection:
 
 
 class NetworkBrokerTests(unittest.TestCase):
+    def test_privileged_network_state_is_separate_from_credential_vault(self):
+        self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-network"))
+        for unit_name in (
+            "wallvision-network.service",
+            "wallvision-network-restore.service",
+        ):
+            unit = (ROOT / "debian" / unit_name).read_text(encoding="utf-8")
+            self.assertIn("StateDirectory=wallvision-network", unit)
+            self.assertIn("StateDirectoryMode=0700", unit)
+            self.assertNotIn("StateDirectory=wallvision\n", unit)
+
     def camera_bridge_request(self):
         return {
             "op": "validate_camera_bridge",
@@ -1464,7 +1475,7 @@ class CameraBridgePlannerTests(unittest.TestCase):
         planner = self.load_planner()
         unit = planner.render_dnsmasq_systemd_unit()
         self.assertIn("Description=WallVision camera LAN DHCP service", unit)
-        self.assertIn("--keep-in-foreground --conf-file=/var/lib/wallvision/network/camera-dhcp.conf", unit)
+        self.assertIn("--keep-in-foreground --conf-file=/var/lib/wallvision-network/camera-dhcp.conf", unit)
         self.assertIn("NoNewPrivileges=true", unit)
         self.assertIn("ProtectSystem=strict", unit)
         self.assertIn("ReadWritePaths=/var/lib/wallvision/network", unit)
@@ -1479,11 +1490,11 @@ class CameraBridgePlannerTests(unittest.TestCase):
         with self.assertRaises(planner.BridgeConfigError):
             planner.render_dnsmasq_systemd_unit("/etc/dnsmasq.conf")
         with self.assertRaises(planner.BridgeConfigError):
-            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/../dnsmasq.conf")
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision-network/../dnsmasq.conf")
         with self.assertRaises(planner.BridgeConfigError):
-            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/bad\nExecStart=/bin/sh")
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision-network/bad\nExecStart=/bin/sh")
         with self.assertRaises(planner.BridgeConfigError):
-            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/bad\x00.conf")
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision-network/bad\x00.conf")
 
     def test_policy_routing_and_masquerade_are_scoped_to_camera_subnet(self):
         planner = self.load_planner()

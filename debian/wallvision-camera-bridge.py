@@ -133,10 +133,10 @@ def validate_bridge_request(request):
     }
 
 
-def render_dnsmasq_config(config, lease_file="/var/lib/wallvision/network/camera-dhcp.leases"):
+def render_dnsmasq_config(config, lease_file="/var/lib/wallvision-network/camera-dhcp.leases"):
     """Generate an interface-scoped DHCP-only dnsmasq configuration."""
     config = validate_bridge_request(config)
-    if not isinstance(lease_file, str) or not lease_file.startswith("/var/lib/wallvision/network/") or ".." in lease_file.split("/"):
+    if not isinstance(lease_file, str) or not lease_file.startswith("/var/lib/wallvision-network/") or ".." in lease_file.split("/"):
         raise BridgeConfigError("unsafe DHCP lease file path")
     lines = [
         "port=0",
@@ -155,7 +155,7 @@ def render_dnsmasq_config(config, lease_file="/var/lib/wallvision/network/camera
     return "\n".join(lines) + "\n"
 
 
-def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-dhcp.conf"):
+def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision-network/camera-dhcp.conf"):
     """Return a dedicated foreground dnsmasq unit, not the host-wide service.
 
     The broker starts this static unit only while a Camera Bridge transaction
@@ -164,7 +164,7 @@ def render_dnsmasq_systemd_unit(config_path="/var/lib/wallvision/network/camera-
     """
     if (
         not isinstance(config_path, str)
-        or not config_path.startswith("/var/lib/wallvision/network/")
+        or not config_path.startswith("/var/lib/wallvision-network/")
         or ".." in config_path.split("/")
         or "\n" in config_path
         or "\x00" in config_path

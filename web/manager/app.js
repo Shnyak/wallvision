@@ -1787,6 +1787,7 @@
       }
       $("logout").textContent = "Завершить сеанс настройки";
       armIdleLogout();
+      if (isSetup) await refreshAll();
     } catch (error) { showError("login-error", new Error("Ошибка входа в Web Manager.\nEnglish: " + (error.message || String(error)))); }
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });

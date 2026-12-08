@@ -351,15 +351,91 @@
     var result = await api("/api/logs?limit=" + encodeURIComponent(limit));
     $("logs-output").textContent = (result.entries || []).map(formatLogEntry).join("\n") || "Журнал пока пуст.";
   };
+  var updatePollTimer = null;
+  var updateStatusRequestActive = false;
+  var updatePhaseLabels = {
+    queue: "Запуск фонового установщика",
+    starting: "Подготовка установщика",
+    release: "Получение информации о выпуске",
+    prepare: "Проверка платформы и текущей версии",
+    download: "Загрузка пакета",
+    verify: "Проверка SHA-256 и метаданных пакета",
+    metadata: "Проверка метаданных пакета",
+    dependencies: "Проверка системных зависимостей",
+    "apt-update": "Обновление списка системных пакетов",
+    install: "Установка WallVision через APT/DPKG",
+    complete: "Обновление завершено",
+    failed: "Ошибка обновления"
+  };
+  var formatUpdateDuration = function (startedAt) {
+    var started = startedAt ? Date.parse(startedAt) : NaN;
+    if (!Number.isFinite(started)) return "—";
+    var seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor((seconds % 3600) / 60);
+    var rest = seconds % 60;
+    return (hours ? hours + " ч " : "") + (minutes ? minutes + " мин " : "") + rest + " с";
+  };
+  var startUpdatePolling = function () {
+    if (updatePollTimer !== null) return;
+    updatePollTimer = window.setInterval(function () {
+      loadUpdateStatus();
+    }, 1500);
+  };
+  var stopUpdatePolling = function () {
+    if (updatePollTimer !== null) window.clearInterval(updatePollTimer);
+    updatePollTimer = null;
+  };
   var loadUpdateStatus = async function () {
+    if (updateStatusRequestActive) return;
+    updateStatusRequestActive = true;
     try {
       var status = await api("/api/update/status");
-      var phase = status.phase ? " · " + status.phase : "";
-      $("update-message").textContent = (status.message || status.status || "Состояние обновления неизвестно") + phase;
-      $("update-log").textContent = status.log || "";
-      $("update-log").hidden = !status.log;
+      var phase = status.phase ? (updatePhaseLabels[status.phase] || status.phase) : "Состояние неизвестно";
+      var stateLabel = status.status === "running" ? "ВЫПОЛНЯЕТСЯ" :
+        (status.status === "success" ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
+      $("update-message").textContent = stateLabel + " · " + phase + " · " +
+        (status.message || "Нет дополнительной информации");
+      var progress = $("update-progress");
+      var progressText = $("update-progress-text");
+      if (typeof status.progress_percent === "number") {
+        progress.removeAttribute("value");
+        progress.value = Math.max(0, Math.min(100, status.progress_percent));
+        progressText.textContent = "Загрузка: " + progress.value + "% (" +
+          Number(status.downloaded_bytes || 0).toLocaleString("ru-RU") + " / " +
+          Number(status.total_bytes || 0).toLocaleString("ru-RU") + " байт)";
+      } else {
+        progress.removeAttribute("value");
+        progressText.textContent = status.status === "running" ?
+          "Этап выполняется. Точный процент для этой операции недоступен." : "";
+      }
+      progress.hidden = status.status !== "running" && typeof status.progress_percent !== "number";
+      progressText.hidden = !progressText.textContent;
+      var details = [];
+      if (status.version) details.push("Целевая версия: " + status.version);
+      if (status.package_version) details.push("Пакет: " + status.package_version);
+      if (status.os_codename || status.architecture) details.push("Платформа: " +
+        [status.os_codename, status.architecture].filter(Boolean).join(" / "));
+      details.push("Прошло: " + formatUpdateDuration(status.started_at));
+      var logText = status.log || "";
+      var logLines = logText.split("\n").filter(Boolean);
+      var lastLine = logLines.length ? logLines[logLines.length - 1] : "";
+      var lastLogMatch = lastLine.match(/^(20\\d\\d-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z?)/);
+      details.push("Последняя активность: " + (lastLogMatch ? lastLogMatch[1].replace("T", " ").replace("Z", "") : "нет записей"));
+      $("update-meta").textContent = details.join(" · ");
+      var logElement = $("update-log");
+      var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;
+      logElement.textContent = logText || "Журнал пока пуст. Ожидаю первые сообщения установщика…";
+      logElement.hidden = !logText && status.status !== "running";
+      if (wasAtBottom) logElement.scrollTop = logElement.scrollHeight;
+      $("update-install").disabled = status.status === "running";
+      if (status.status === "running") startUpdatePolling();
+      else stopUpdatePolling();
     } catch (error) {
-      $("update-message").textContent = "Не удалось получить состояние обновления: " + (error.message || String(error));
+      $("update-message").textContent = "Нет связи со службой обновления: " + (error.message || String(error));
+      $("update-meta").textContent = "Не удалось получить актуальное состояние. Повторная проверка продолжится автоматически.";
+    } finally {
+      updateStatusRequestActive = false;
     }
   };
   var checkForUpdates = async function () {
@@ -1641,6 +1717,7 @@
     try {
       var result = await api("/api/update/install", { method: "POST" });
       $("update-message").textContent = result.message || "Установщик подтвердил запуск обновления.";
+      startUpdatePolling();
       await loadUpdateStatus();
     } catch (error) {
       $("update-message").textContent = "Не удалось запустить обновление: " + (error.message || String(error));

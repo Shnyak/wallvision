@@ -183,6 +183,7 @@ pub fn router(state: AppState) -> Router {
             "/api/cameras",
             get(cameras::list_cameras).post(cameras::create_camera),
         )
+        .route("/api/cameras/bulk", axum::routing::post(cameras::create_cameras_bulk))
         .route(
             "/api/cameras/:name",
             put(cameras::update_camera).delete(cameras::delete_camera),

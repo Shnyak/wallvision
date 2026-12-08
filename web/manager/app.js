@@ -306,7 +306,7 @@
     panelCameraLabels = {};
     cameras.forEach(function (camera) { panelCameraLabels[camera.id] = camera.name; });
     if (!$("panel-editor-view").hidden) renderVisualPanelGrid();
-    var cameraPanelReferences = {};
+    cameraPanelReferencesById = {};
     try {
       var panelList = await api("/api/panels");
       var panelDetails = await Promise.all((panelList.panels || []).map(function (item) {
@@ -315,9 +315,9 @@
       panelDetails.forEach(function (panel) {
         (panel.viewports || []).forEach(function (viewport) {
           (viewport.feeds || []).forEach(function (cameraName) {
-            if (!cameraPanelReferences[cameraName]) cameraPanelReferences[cameraName] = [];
+            if (!cameraPanelReferencesById[cameraName]) cameraPanelReferencesById[cameraName] = [];
             var label = panel.name || panel.id;
-            if (cameraPanelReferences[cameraName].indexOf(label) < 0) cameraPanelReferences[cameraName].push(label);
+            if (cameraPanelReferencesById[cameraName].indexOf(label) < 0) cameraPanelReferencesById[cameraName].push(label);
           });
         });
       });
@@ -325,8 +325,8 @@
     $("camera-list").innerHTML = cameras.map(function (camera) {
       return '<article class="list-item"><div><strong>' + escapeHtml(camera.name) + '</strong><small>ID: ' + escapeHtml(camera.id) + '</small><small>' +
         (camera.running ? "Поток активен" : "Ожидает") + " · используется панелями: " + camera.ref_count +
-        (cameraPanelReferences[camera.id] && cameraPanelReferences[camera.id].length
-          ? " · " + cameraPanelReferences[camera.id].join(", ")
+        (cameraPanelReferencesById[camera.id] && cameraPanelReferencesById[camera.id].length
+          ? " · " + cameraPanelReferencesById[camera.id].join(", ")
           : "") +
         '</small><div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
         '</span><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
@@ -362,6 +362,7 @@
         try {
           if (!await ensureCameraAuthorization()) return;
           await api("/api/cameras/" + encodeURIComponent(id), { method: "DELETE" });
+          if (cameraPreviewUrls.has(id)) { URL.revokeObjectURL(cameraPreviewUrls.get(id)); cameraPreviewUrls.delete(id); }
           await loadCameras(); await loadPanels(); await loadStatus(); toast("Камера удалена.");
         } catch (error) { toast(error.message, true); }
       });
@@ -1645,6 +1646,7 @@
         ? await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) })
         : await api("/api/cameras", { method: "POST", body: JSON.stringify(payload) });
       var savedId = editingCamera || saved.id || "";
+      if (savedId && cameraPreviewUrls.has(savedId)) { URL.revokeObjectURL(cameraPreviewUrls.get(savedId)); cameraPreviewUrls.delete(savedId); }
       editingCamera = null; $("camera-form").reset(); $("camera-id").value = ""; $("camera-name").readOnly = false;
       $("camera-submit").textContent = "Сохранить камеру"; $("camera-form").hidden = true;
       await loadCameras(); await loadStatus(); toast("Камера «" + name + "» сохранена. ID: " + savedId);

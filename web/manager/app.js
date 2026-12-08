@@ -1744,7 +1744,7 @@
           var url = applyRtspCredentials(candidate.uri, credentials.username || "", credentials.password || "");
           await api("/api/cameras", {
             method: "POST",
-            body: JSON.stringify({ name: name, url: url, fullscreen_url: null, decoder: "auto" })
+            body: JSON.stringify({ name: name, generate_id: true, url: url, fullscreen_url: null, decoder: "auto" })
           });
           added += 1;
         } catch (error) {
@@ -1787,7 +1787,8 @@
     document.querySelector('[data-tab="cameras"]').click();
     if (!$("camera-form").hidden) $("camera-cancel").click();
     $("camera-add-toggle").click();
-    $("camera-name").value = "nvr_" + safeHost + "_ch" + channel + "_" + stream;
+    $("camera-id").value = "";
+    $("camera-name").value = "Камера " + host + " · канал " + channel + " · " + (stream === "sub" ? "дополнительный" : "основной");
     $("camera-name").readOnly = false;
     $("camera-url").value = url;
     $("camera-fullscreen").value = "";

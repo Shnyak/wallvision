@@ -297,7 +297,7 @@ def install_latest_release(preserve_log=False):
             raise RuntimeError("WallVision package is not installed")
         event("prepare", "$ dpkg-query -W -f=${Version} " + installed_package)
         current_package_version = get_installed_package_version(installed_package)
-        _write_status(installed_version=current_package_version)
+        _write_status(previous_version=current_package_version)
         installed_release_version = current_package_version.rsplit("-", 1)[0]
         if installed_release_version == version:
             event("complete", "Уже установлена последняя версия " + version, "success",

@@ -523,6 +523,9 @@ async function main() {
         && document.querySelector("#camera-url").value.includes("rtsp://"),
       "Camera edit form did not load"
     );
+    assert.equal(await page.locator("#camera-id").inputValue(), browserCameraId);
+    assert.equal(await page.locator("#camera-id").isEditable(), false);
+    assert.equal(await page.locator("#camera-name").isEditable(), true);
     let maskedUrl = await page.locator("#camera-url").inputValue();
     assert(maskedUrl.includes("username=••••••"), "query username was not masked: " + maskedUrl);
     assert(maskedUrl.includes("password=••••••"), "query password was not masked: " + maskedUrl);
@@ -530,7 +533,7 @@ async function main() {
     await page.locator("#camera-url").fill(maskedUrl.replace("channel=1", "channel=2"));
     await page.locator("#camera-submit").click();
     await waitFor(page, () => document.querySelector("#camera-form").hidden, "Camera edit did not complete");
-    await page.locator('button.camera-edit[data-name="browser_cam"]').click();
+    await page.locator('button.camera-edit[data-name="' + browserCameraId + '"]').click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-form").hidden

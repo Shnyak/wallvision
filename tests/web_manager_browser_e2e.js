@@ -878,7 +878,7 @@ async function main() {
       "Discovery result did not refresh its already-added status after camera creation");
     const importedDiscoveryCamera = await page.evaluate(async () =>
       (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "camera_192_168_1_30_p554"));
-    assert.equal(importedDiscoveryCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/101");
+    assert.equal(importedDiscoveryCamera.url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101",\n      "Bulk import must apply shared credentials to the main stream and keep them masked in API output");
     assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102",
       "Bulk import must attach the detected secondary stream and shared credentials");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");

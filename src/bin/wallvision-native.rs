@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 use std::collections::HashMap;
-use wallvision::config::{Config, FeedConfig, PanelConfig, ViewportConfig};
+use wallvision::config::{Config, DecoderPreference, FeedConfig, PanelConfig, ViewportConfig};
 
 #[derive(Serialize)]
 struct NativeConfig<'a> {
@@ -13,7 +13,7 @@ struct NativeConfig<'a> {
     pause_off_screen: bool,
     debug_overlay: bool,
     hardware_decoder_limit: u32,
-    feeds: &'a HashMap<String, FeedConfig>,
+    feeds: HashMap<String, NativeFeed<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     displays: Vec<NativeDisplay<'a>>,
     #[serde(skip_serializing_if = "HashMap::is_empty")]
@@ -22,6 +22,16 @@ struct NativeConfig<'a> {
     active_panel: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     active_fullscreen: Option<String>,
+}
+
+/// Feed fields understood by the upstream renderer. WallVision's `name` is
+/// presentation metadata for the Web Manager and must not cross this boundary.
+#[derive(Serialize)]
+struct NativeFeed<'a> {
+    url: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fullscreen_url: Option<&'a str>,
+    decoder: DecoderPreference,
 }
 
 #[derive(Serialize)]
@@ -45,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Keep every feed and every panel in the renderer's immutable startup
     // snapshot. Switching a panel changes only its scene; Source objects and
     // their FFmpeg decoder threads remain alive across that change.
-    let feeds = cfg.feeds.clone();
+    let feeds = native_feeds(&cfg.feeds);
     let panels = cfg
         .panels
         .iter()
@@ -70,7 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pause_off_screen: cfg.display.pause_off_screen,
         debug_overlay: cfg.display.debug_overlay,
         hardware_decoder_limit: cfg.display.hardware_decoder_limit,
-        feeds: &feeds,
+        feeds,
         displays: Vec::new(),
         panels,
         active_panel: Some(panel_id.clone()),
@@ -82,6 +92,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     wallvision::native::run_from_config_text(&yaml).map_err(anyhow::Error::msg)?;
     Ok(())
+}
+
+fn native_feeds<'a>(feeds: &'a HashMap<String, FeedConfig>) -> HashMap<String, NativeFeed<'a>> {
+    feeds
+        .iter()
+        .map(|(id, feed)| {
+            (
+                id.clone(),
+                NativeFeed {
+                    url: &feed.url,
+                    fullscreen_url: feed.fullscreen_url.as_deref(),
+                    decoder: feed.decoder,
+                },
+            )
+        })
+        .collect()
 }
 
 fn square_layout(panel: &PanelConfig) -> Result<String, Box<dyn std::error::Error>> {
@@ -142,5 +168,63 @@ mod tests {
     fn square_layout_rejects_more_than_eight_cells() {
         let layout = "a b c d e f g h i";
         assert!(square_layout(&panel(layout)).is_err());
+    }
+
+    #[test]
+    fn named_camera_feed_is_adapted_to_the_native_renderer_schema() {
+        const FEED_ID: &str = "nvr_172_20_23_145_ch1_sub";
+        let source = format!(
+            r#"
+feeds:
+  {FEED_ID}:
+    name: "NVR channel 1 sub"
+    url: rtsp://192.0.2.145/live_sub
+    fullscreen_url: rtsp://192.0.2.145/live_main
+    decoder: hardware
+panels:
+  home:
+    name: "Дом"
+    layout: {FEED_ID}
+    viewports:
+      - slot: {FEED_ID}
+        feeds: [{FEED_ID}]
+defaults:
+  panel: home
+"#
+        );
+
+        let config = Config::from_yaml(&source).expect("valid named camera config");
+        assert_eq!(config.feeds[FEED_ID].name, "NVR channel 1 sub");
+        let upstream_shape = serde_yaml::to_value(&config.feeds).unwrap();
+        assert_eq!(
+            upstream_shape[FEED_ID]["name"].as_str(),
+            Some("NVR channel 1 sub")
+        );
+
+        let serialized = serde_yaml::to_value(native_feeds(&config.feeds)).unwrap();
+        let native_feed = &serialized[FEED_ID];
+        let mapping = native_feed.as_mapping().expect("feed is a mapping");
+        let mut keys = mapping
+            .keys()
+            .map(|key| key.as_str().unwrap().to_string())
+            .collect::<Vec<_>>();
+        keys.sort();
+        assert_eq!(
+            keys,
+            vec![
+                "decoder".to_string(),
+                "fullscreen_url".to_string(),
+                "url".to_string(),
+            ]
+        );
+        assert_eq!(
+            native_feed["url"].as_str(),
+            Some("rtsp://192.0.2.145/live_sub")
+        );
+        assert_eq!(
+            native_feed["fullscreen_url"].as_str(),
+            Some("rtsp://192.0.2.145/live_main")
+        );
+        assert_eq!(native_feed["decoder"].as_str(), Some("hardware"));
     }
 }

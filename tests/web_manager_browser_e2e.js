@@ -107,7 +107,6 @@ async function main() {
     let updateInstallStarted = false;
     let updateStatusPollsAfterStart = 0;
     let networkHasSecondUplink = false;
-    let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
     // Exercise the browser update flow without invoking the privileged package installer.
@@ -234,14 +233,8 @@ async function main() {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ camera_bridge_deactivated: true }) });
       }
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
-        if (networkApplyUnauthorizedOnce) {
-          networkApplyUnauthorizedOnce = false;
-          return route.fulfill({
-            status: 401,
-            contentType: "application/json",
-            body: JSON.stringify({ error: "unauthorized" })
-          });
-        }
+        // Network configuration is intentionally outside the camera-password
+        // gate. Return the broker's successful transaction response directly.
         networkApplyRequests.push(request.postDataJSON());
         return route.fulfill({
           status: 200,
@@ -464,8 +457,10 @@ async function main() {
     await waitFor(
       page,
       () => document.querySelector("#network-transaction-id")?.value === "browser-network-transaction",
-      "WPA3 network profile was blocked by the camera password gate"
+      "WPA3 network profile could not be applied without camera authorization"
     );
+    assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false,
+      "Network configuration unexpectedly opened the camera-password dialog");
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");

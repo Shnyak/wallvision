@@ -302,8 +302,16 @@ pub async fn camera_metadata(
         .get(&name)
         .await
         .ok_or_else(|| ApiError::not_found(format!("camera {name:?} not found")))?;
-    let main_url = feed.config.url.clone();
-    let secondary_url = feed.config.fullscreen_url.clone();
+    let main_url = feed
+        .config
+        .fullscreen_url
+        .clone()
+        .unwrap_or_else(|| feed.config.url.clone());
+    let secondary_url = feed
+        .config
+        .fullscreen_url
+        .as_ref()
+        .map(|_| feed.config.url.clone());
     let (main, secondary) = tokio::join!(probe_video_metadata(&main_url), async {
         match secondary_url.as_deref() {
             Some(url) if !url.is_empty() => probe_video_metadata(url).await,

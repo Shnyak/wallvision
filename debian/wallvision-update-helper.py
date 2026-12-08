@@ -239,7 +239,7 @@ def _bound_socket(host, port, timeout_seconds, interface):
         try:
             sock.settimeout(timeout_seconds)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                            interface.encode("ascii") + b"\\0")
+                            interface.encode("ascii") + b"\0")
             sock.connect(address)
             return sock
         except OSError as error:

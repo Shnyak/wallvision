@@ -37,7 +37,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
-            version=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -1)
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
             tag="v$version"
           elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             tag="$RELEASE_TAG"

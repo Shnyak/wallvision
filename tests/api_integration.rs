@@ -314,20 +314,15 @@ fn start_server() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t00_web_manager_requires_login_for_all_api_data() {
+fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     start_server();
-    // Data APIs are private until the first-run browser password is created.
-    assert_eq!(
-        request_without_token("GET", "/api/status", None).status,
-        401
-    );
-    assert_eq!(
-        request_without_token("GET", "/api/cameras", None).status,
-        401
-    );
+    // Read-only Manager data stays available without the camera-configuration password.
+    assert_eq!(request_without_token("GET", "/api/status", None).status, 200);
+    assert_eq!(request_without_token("GET", "/api/cameras", None).status, 200);
+    // A bad bearer token does not change the public read-only access policy.
     assert_eq!(
         request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
-        401
+        200
     );
 
     let same_origin = format!("http://{}", server_addr());
@@ -360,9 +355,16 @@ fn t00_web_manager_requires_login_for_all_api_data() {
         request_with_cookie("GET", "/api/cameras", None, &cookie, Some(&same_origin)).status,
         200
     );
-    // Same-origin alone is not authentication; the browser session is required.
+    // Same-origin alone is enough for safe reads, but not for camera mutations.
     assert_eq!(
-        request_with_origin("GET", "/api/cameras", None, None, Some(&same_origin)).status,
+        request_with_origin(
+            "POST",
+            "/api/cameras",
+            Some(r#"{"name":"unauthorized","url":"rtsp://127.0.0.1:1/unauthorized"}"#),
+            None,
+            Some(&same_origin)
+        )
+        .status,
         401
     );
     // The dedicated service bearer token remains available to trusted automation.
@@ -702,9 +704,10 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         .is_some_and(|value| value.contains("wallvision-backup.wvb")));
     assert!(!export.raw_body.is_empty());
 
-    // A request without a service token or authenticated browser session is rejected.
+    // A non-browser state-changing request without the service token is rejected
+    // by the origin/CSRF guard before the backup handler is reached.
     let unauthenticated = request_without_token("POST", "/api/backup/export", Some(&export_body));
-    assert_eq!(unauthenticated.status, 401);
+    assert_eq!(unauthenticated.status, 403);
 
     // The Web Manager can export with its authenticated same-origin browser session
     // and independent backup passphrase.

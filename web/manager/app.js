@@ -2650,7 +2650,6 @@
   $("matter-save").addEventListener("click", async function () {
     $("matter-message").textContent = "";
     try {
-      if (!(await ensureCameraAuthorization())) return;
       var settings = {
         enabled: $("matter-enabled").checked,
         development_credentials: $("matter-development-credentials").checked,
@@ -2669,7 +2668,6 @@
     $("matter-pairing-message").textContent = "";
     $("matter-open-window").disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       var result = await api("/api/matter/admin/commissioning/open", {
         method: "POST",
         body: JSON.stringify({ timeout_secs: 300 })
@@ -2697,7 +2695,6 @@
   $("matter-close-window").addEventListener("click", async function () {
     $("matter-close-window").disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/admin/commissioning/revoke", { method: "POST" });
       $("matter-pairing-data").hidden = true;
       $("matter-qr-image").removeAttribute("src");
@@ -2719,7 +2716,6 @@
     if (!window.confirm("Отозвать Fabric с индексом " + index + "? Эта экосистема потеряет доступ к WallVision.")) return;
     button.disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/admin/fabrics/" + encodeURIComponent(index), { method: "DELETE" });
       await loadMatterAdmin();
       toast("Доступ Matter отозван.");
@@ -2735,7 +2731,6 @@
     var button = $("matter-reset-fabrics");
     button.disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/admin/reset", {
         method: "POST",
         body: JSON.stringify({ confirmation: confirmation })

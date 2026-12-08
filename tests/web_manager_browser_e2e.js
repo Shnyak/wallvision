@@ -891,8 +891,10 @@ async function main() {
       "NVR channel was not saved with its source name");
     const savedNvrCamera = await page.evaluate(async () =>
       (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "8-2"));
-    assert.equal(savedNvrCamera.url, "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/202");
-    assert.equal(savedNvrCamera.fullscreen_url, "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/201");
+    assert.equal(savedNvrCamera.url, "rtsp://••••••@192.168.50.20:554/Streaming/Channels/202",
+      "Camera API must redact RTSP credentials in the grid stream URL");
+    assert.equal(savedNvrCamera.fullscreen_url, "rtsp://••••••@192.168.50.20:554/Streaming/Channels/201",
+      "Camera API must redact RTSP credentials in the fullscreen stream URL");
 
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.

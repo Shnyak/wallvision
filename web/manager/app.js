@@ -290,6 +290,10 @@
         await api("/api/panels/" + encodeURIComponent(id) + "/activate", { method: "POST" });
       }
       await Promise.all([loadStatus(), loadPanels()]);
+      overviewStatus = Object.assign({}, overviewStatus || {}, kind === "camera"
+        ? { fullscreen_camera: id }
+        : { active_panel: id, fullscreen_camera: null });
+      renderOverviewSources();
       toast(kind === "camera" ? "Основной поток камеры открыт." : "Панель переключена.");
     } catch (error) {
       toast(error.message || String(error), true);
@@ -785,19 +789,10 @@
   };
   var openCameraPicker = function (row, col) {
     if (!panelCameraNames.length) { toast("Сначала добавьте камеры в разделе «Камеры».", true); return; }
-    var style = document.createElement("style");
-    style.textContent = "dialog.camera-picker{width:min(760px,calc(100vw - 28px));max-width:760px;max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:18px;color:var(--text);background:var(--panel)}" +
-      "dialog.camera-picker::backdrop{background:rgba(0,0,0,.62)}.camera-picker-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0}" +
-      ".camera-picker-table th,.camera-picker-table td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}" +
-      ".camera-picker-table th{color:var(--muted);font-size:12px}.camera-picker-table th:nth-child(1){width:34%}.camera-picker-table th:nth-child(2){width:26%}.camera-picker-table th:nth-child(3){width:40%}" +
-      ".camera-picker-preview{display:block;width:100%;padding:3px;border:0;background:transparent;cursor:pointer}.camera-picker-preview img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#0f1823}" +
-      ".camera-picker-placeholder{display:grid;place-items:center;aspect-ratio:16/9;background:#0f1823;border-radius:6px;color:var(--muted);font-size:11px}.camera-picker-name{font-weight:650;overflow-wrap:anywhere;cursor:pointer}" +
-      ".camera-picker-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.camera-picker-actions button{padding:9px 12px}.camera-picker-size{min-width:120px}" +
-      ".camera-picker-large-preview{display:grid;gap:8px;margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:8px}.camera-picker-large-preview img{width:100%;max-height:240px;object-fit:contain;border-radius:5px;background:#0f1823}";
     var dialog = document.createElement("dialog");
     dialog.className = "camera-picker";
-    document.body.append(style, dialog);
-    dialog.addEventListener("close", function () { style.remove(); dialog.remove(); });
+    document.body.appendChild(dialog);
+    dialog.addEventListener("close", function () { dialog.remove(); });
     renderCameraPicker(dialog, row, col);
     dialog.showModal();
     (async function () {

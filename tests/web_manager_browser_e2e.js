@@ -496,6 +496,11 @@ async function main() {
     assert.equal(await page.locator("#panel-list-view").isVisible(), true,
       "the panel list must remain on the page behind the creation dialog");
     const generatedPanelId = await page.locator("#panel-id").inputValue();
+    await page.route("**/api/cameras/*/snapshot", (route) => route.fulfill({
+      status: 200,
+      contentType: "image/jpeg",
+      body: snapshotPng
+    }));
     assert.match(generatedPanelId, /^panel_[a-z0-9]+$/);
     assert.equal(await page.locator("#panel-id").isEditable(), false);
     await page.locator("#panel-name").fill("Панель первого этажа");
@@ -503,11 +508,21 @@ async function main() {
     assert.equal(await page.locator("#panel-layout-presets").getByRole("button", { name: "1×2", exact: true }).count(), 0);
     await page.locator("#panel-layout-presets").getByRole("button", { name: "2×2", exact: true }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
+    await waitFor(page, () => {
+      const images = Array.from(document.querySelectorAll("dialog.camera-picker .camera-picker-preview img"));
+      return images.length > 0 && images.every((image) => image.complete && image.naturalWidth === 1 &&
+        image.getBoundingClientRect().width > 0 && image.parentElement.getBoundingClientRect().width > 0);
+    }, "Camera picker did not load and lay out its preview images");
+    const pickerPreviewRatios = await page.locator("dialog.camera-picker .camera-picker-preview img").evaluateAll((images) =>
+      images.map((image) => image.getBoundingClientRect().width / image.parentElement.getBoundingClientRect().width));
+    assert.ok(pickerPreviewRatios.length > 0 && pickerPreviewRatios.every((ratio) => ratio >= 0.22 && ratio <= 0.28),
+      `Camera picker thumbnails should be one quarter of their previous width; got ${pickerPreviewRatios.map((ratio) => `${(ratio * 100).toFixed(1)}%`).join(", ")}`);
     await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "yard" }).locator("td").nth(1).click();
     await page.getByRole("button", { name: "1 ячейка · 1×1" }).click();
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(1).click();
     await page.locator("dialog.camera-picker tbody tr").filter({ hasText: "browser_cam" }).locator("td").nth(1).click();
     await page.getByRole("button", { name: "1 ячейка · 1×1" }).click();
+    await page.unroute("**/api/cameras/*/snapshot");
     await page.locator("#panel-submit").click();
     await waitFor(
       page,

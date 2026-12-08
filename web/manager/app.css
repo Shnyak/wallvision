@@ -93,6 +93,17 @@ dialog.panel-editor-view::backdrop{background:rgba(4,10,18,.72);backdrop-filter:
 .panel-camera-cell{min-width:0;min-height:0;width:100%;height:100%;aspect-ratio:1/1;padding:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #47708f;border-radius:5px;background:#203d55;color:#e8f4ff;font-size:clamp(6px,1.3vw,13px)}
 .panel-camera-cell.unassigned{background:#121d29;border-style:dashed;color:var(--muted)}
 .panel-camera-cell-select{min-width:0;width:100%;height:100%;padding:2px;font-size:clamp(7px,1.2vw,12px)}
+
+/* Camera picker styles live in this same-origin stylesheet to comply with the manager CSP. */
+dialog.camera-picker{width:min(760px,calc(100vw - 28px));max-width:760px;max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:18px;color:var(--text);background:var(--panel)}
+dialog.camera-picker::backdrop{background:rgba(0,0,0,.62)}
+.camera-picker-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0}
+.camera-picker-table th,.camera-picker-table td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.camera-picker-table th{color:var(--muted);font-size:12px}.camera-picker-table th:nth-child(1){width:34%}.camera-picker-table th:nth-child(2){width:26%}.camera-picker-table th:nth-child(3){width:40%}
+.camera-picker-preview{display:block;width:100%;padding:3px;border:0;background:transparent;cursor:pointer}.camera-picker-preview img{display:block;width:25%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#0f1823}
+.camera-picker-placeholder{display:grid;width:25%;place-items:center;aspect-ratio:16/9;background:#0f1823;border-radius:6px;color:var(--muted);font-size:11px}.camera-picker-name{font-weight:650;overflow-wrap:anywhere;cursor:pointer}
+.camera-picker-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.camera-picker-actions button{padding:9px 12px}.camera-picker-size{min-width:120px}
+.camera-picker-large-preview{display:grid;gap:8px;margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:8px}.camera-picker-large-preview img{width:100%;max-height:240px;object-fit:contain;border-radius:5px;background:#0f1823}
 #panel-id{opacity:.72;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 #panel-id+small{font-size:11px;color:var(--muted)}
 

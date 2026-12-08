@@ -6,6 +6,7 @@ service account, then starts a separate transient systemd worker. The worker
 survives package hooks restarting the API and updater socket units.
 """
 import fcntl
+import http.client
 import hashlib
 import json
 import os
@@ -228,11 +229,92 @@ def package_install_command(package, ffmpeg_version):
     ]
 
 
-def request_json(url):
+def _bound_socket(host, port, timeout_seconds, interface):
+    """Create a TCP socket pinned to one Linux network device."""
+    last_error = None
+    for family, socktype, proto, _canonname, address in socket.getaddrinfo(
+        host, port, 0, socket.SOCK_STREAM
+    ):
+        sock = socket.socket(family, socktype, proto)
+        try:
+            sock.settimeout(timeout_seconds)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
+                            interface.encode("ascii") + b"\\0")
+            sock.connect(address)
+            return sock
+        except OSError as error:
+            last_error = error
+            sock.close()
+    raise OSError("Could not connect through interface " + interface + ": " + str(last_error))
+
+
+class _InterfaceHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, interface, **kwargs):
+        self.interface = interface
+        super().__init__(host, **kwargs)
+
+    def connect(self):
+        self.sock = _bound_socket(self.host, self.port, self.timeout, self.interface)
+        if self._tunnel_host:
+            self._tunnel()
+
+
+class _InterfaceHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, interface, **kwargs):
+        self.interface = interface
+        super().__init__(host, **kwargs)
+
+    def connect(self):
+        self.sock = _bound_socket(self.host, self.port, self.timeout, self.interface)
+        if self._tunnel_host:
+            self._tunnel()
+        server_hostname = self.host
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
+
+
+class _InterfaceHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, interface):
+        super().__init__()
+        self.interface = interface
+
+    def http_open(self, request):
+        return self.do_open(
+            lambda host, **kwargs: _InterfaceHTTPConnection(
+                host, interface=self.interface, **kwargs
+            ), request
+        )
+
+
+class _InterfaceHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, interface):
+        super().__init__()
+        self.interface = interface
+
+    def https_open(self, request):
+        return self.do_open(
+            lambda host, **kwargs: _InterfaceHTTPSConnection(
+                host, interface=self.interface, **kwargs
+            ), request, context=self._context,
+            check_hostname=self._check_hostname
+        )
+
+
+def open_update_url(request, timeout_seconds, interface=None):
+    if not interface:
+        return urllib.request.urlopen(request, timeout=timeout_seconds)
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+        raise RuntimeError("Invalid network interface name")
+    opener = urllib.request.build_opener(
+        _InterfaceHTTPHandler(interface), _InterfaceHTTPSHandler(interface)
+    )
+    return opener.open(request, timeout=timeout_seconds)
+
+
+def request_json(url, interface=None):
     req = urllib.request.Request(
         url, headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
     )
-    with urllib.request.urlopen(req, timeout=20) as response:
+    with open_update_url(req, 20, interface) as response:
         return json.load(response)
 
 
@@ -279,8 +361,12 @@ def install_latest_release(preserve_log=False):
         if not preserve_log:
             LOG_PATH.write_text("", encoding="utf-8")
             os.chmod(LOG_PATH, 0o644)
+        interface = os.environ.get("WALLVISION_UPDATE_INTERFACE", "").strip() or None
+        if interface and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+            raise RuntimeError("Invalid selected network interface")
+        _write_status(network_interface=interface or "automatic")
         event("release", "$ GET " + RELEASE_API)
-        release = request_json(RELEASE_API)
+        release = request_json(RELEASE_API, interface)
         tag = str(release.get("tag_name", ""))
         version = tag[1:] if tag.startswith("v") else tag
         if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version):
@@ -331,7 +417,7 @@ def install_latest_release(preserve_log=False):
                 asset["browser_download_url"], headers={"User-Agent": USER_AGENT}
             )
             hasher = hashlib.sha256()
-            with urllib.request.urlopen(req, timeout=60) as response, package.open("wb") as out:
+            with open_update_url(req, 60, interface) as response, package.open("wb") as out:
                 total = int(response.headers.get("Content-Length", "0") or 0)
                 downloaded = 0
                 last_reported = -10

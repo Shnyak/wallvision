@@ -525,24 +525,73 @@
   var panelGridRows = 1;
   var panelGridCols = 1;
   var panelGridCameras = [[null]];
-  // Preserve secondary rotation feeds when editing a legacy multi-feed viewport.
+  var panelGridSlots = [[null]];
   var panelExtraFeedsBySlot = {};
+  var cameraPreviewUrls = new Map();
+  var cameraPanelReferencesById = {};
   var makePanelId = function () {
     var random = window.crypto && window.crypto.randomUUID
       ? window.crypto.randomUUID().replace(/-/g, "").slice(0, 16)
       : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     return "panel_" + random.toLowerCase();
   };
+  var makePanelSlotId = function (row, col) { return "cell_" + (row + 1) + "_" + (col + 1); };
+  var getPanelCameraRegions = function () {
+    var groups = {};
+    panelGridCameras.forEach(function (line, rowIndex) {
+      line.forEach(function (cameraId, colIndex) {
+        if (!cameraId) return;
+        var slot = panelGridSlots[rowIndex][colIndex] || makePanelSlotId(rowIndex, colIndex);
+        if (!groups[slot]) groups[slot] = { slot: slot, camera: cameraId, cells: [], rows: [], cols: [] };
+        if (groups[slot].camera !== cameraId) throw new Error("Одна область панели не может содержать разные камеры.");
+        groups[slot].cells.push(rowIndex + "," + colIndex);
+        groups[slot].rows.push(rowIndex);
+        groups[slot].cols.push(colIndex);
+      });
+    });
+    return Object.keys(groups).map(function (slot) {
+      var region = groups[slot];
+      region.top = Math.min.apply(null, region.rows);
+      region.bottom = Math.max.apply(null, region.rows);
+      region.left = Math.min.apply(null, region.cols);
+      region.right = Math.max.apply(null, region.cols);
+      var height = region.bottom - region.top + 1;
+      var width = region.right - region.left + 1;
+      if (region.cells.length !== height * width) {
+        throw new Error("Ячейки камеры «" + (panelCameraLabels[region.camera] || region.camera) + "» должны образовывать сплошную прямоугольную область.");
+      }
+      if (height !== width && region.cells.length > 1) {
+        throw new Error("Область камеры «" + (panelCameraLabels[region.camera] || region.camera) + "» должна быть квадратной.");
+      }
+      return region;
+    });
+  };
+  var clearPanelCameraRegion = function (row, col) {
+    var key = row + "," + col;
+    var region = getPanelCameraRegions().find(function (item) { return item.cells.indexOf(key) >= 0; });
+    (region ? region.cells : [key]).forEach(function (position) {
+      var parts = position.split(",").map(Number);
+      panelGridCameras[parts[0]][parts[1]] = null;
+      panelGridSlots[parts[0]][parts[1]] = null;
+    });
+    if (region) delete panelExtraFeedsBySlot[region.slot];
+  };
   var syncPanelPayloadFields = function () {
     var layout = [];
     var viewports = [];
-    panelGridCameras.forEach(function (row, rowIndex) {
+    var viewportBySlot = {};
+    panelGridCameras.forEach(function (line, rowIndex) {
       var tokens = [];
-      row.forEach(function (cameraName, colIndex) {
-        if (!cameraName) { tokens.push("."); return; }
-        var slot = "cell_" + (rowIndex + 1) + "_" + (colIndex + 1);
+      line.forEach(function (cameraId, colIndex) {
+        if (!cameraId) { panelGridSlots[rowIndex][colIndex] = null; tokens.push("."); return; }
+        var slot = panelGridSlots[rowIndex][colIndex] || makePanelSlotId(rowIndex, colIndex);
+        panelGridSlots[rowIndex][colIndex] = slot;
         tokens.push(slot);
-        viewports.push({ slot: slot, feeds: [cameraName].concat(panelExtraFeedsBySlot[slot] || []) });
+        if (!viewportBySlot[slot]) {
+          var viewport = { slot: slot, feeds: [cameraId].concat(panelExtraFeedsBySlot[slot] || []) };
+          viewportBySlot[slot] = viewport;
+          viewports.push(viewport);
+        }
       });
       layout.push(tokens.join(" "));
     });
@@ -553,29 +602,31 @@
     var root = $("panel-layout-presets");
     root.textContent = "";
     for (var size = 1; size <= 16; size += 1) {
-      var rows = size;
-      var cols = size;
       var button = document.createElement("button");
       button.type = "button";
-      button.className = "panel-preset" + (rows === panelGridRows && cols === panelGridCols ? " active" : "");
-      button.textContent = rows + "×" + cols;
-      button.setAttribute("aria-pressed", String(rows === panelGridRows && cols === panelGridCols));
+      button.className = "panel-preset" + (size === panelGridRows && size === panelGridCols ? " active" : "");
+      button.textContent = size + "×" + size;
+      button.setAttribute("aria-pressed", String(size === panelGridRows && size === panelGridCols));
       button.addEventListener("click", function (dimension) {
         return function () {
+          var previousRegions = [];
+          try { previousRegions = getPanelCameraRegions(); } catch (_) {}
           panelGridRows = dimension;
           panelGridCols = dimension;
-          var previousCameras = [];
-          panelGridCameras.forEach(function (row) {
-            row.forEach(function (cameraName) { previousCameras.push(cameraName); });
-          });
-          panelGridCameras = Array.from({ length: dimension }, function (_, rowIndex) {
-            return Array.from({ length: dimension }, function (_, colIndex) {
-              return previousCameras[rowIndex * dimension + colIndex] || null;
+          panelGridCameras = Array.from({ length: dimension }, function () { return Array(dimension).fill(null); });
+          panelGridSlots = Array.from({ length: dimension }, function () { return Array(dimension).fill(null); });
+          previousRegions.forEach(function (region) {
+            if (region.bottom >= dimension || region.right >= dimension) {
+              delete panelExtraFeedsBySlot[region.slot];
+              return;
+            }
+            region.cells.forEach(function (position) {
+              var parts = position.split(",").map(Number);
+              panelGridCameras[parts[0]][parts[1]] = region.camera;
+              panelGridSlots[parts[0]][parts[1]] = region.slot;
             });
           });
-          renderPanelPresets();
-          renderVisualPanelGrid();
-          syncPanelPayloadFields();
+          renderPanelPresets(); renderVisualPanelGrid(); syncPanelPayloadFields();
         };
       }(size));
       root.appendChild(button);
@@ -585,43 +636,35 @@
     var root = $("panel-visual-grid");
     root.textContent = "";
     root.style.gridTemplateColumns = "repeat(" + panelGridCols + ", minmax(0, 1fr))";
-    root.style.aspectRatio = panelGridCols + " / " + panelGridRows;
-    panelGridCameras.forEach(function (row, rowIndex) {
-      row.forEach(function (cameraName, colIndex) {
-        var cell = document.createElement("button");
-        cell.type = "button";
-        cell.className = "panel-camera-cell" + (cameraName ? " assigned" : " unassigned");
-        var cameraLabel = cameraName ? (panelCameraLabels[cameraName] || cameraName) : "";
-        cell.textContent = cameraLabel || "+ Камера";
-        cell.title = cameraLabel || ("Ячейка " + (rowIndex + 1) + " × " + (colIndex + 1) + ": выбрать камеру");
-        cell.setAttribute("aria-label", "Ячейка " + (rowIndex + 1) + ", столбец " + (colIndex + 1) + (cameraLabel ? ": " + cameraLabel : ": выбрать камеру"));
-        cell.addEventListener("click", function () {
-          var select = document.createElement("select");
-          select.className = "panel-camera-cell-select";
-          select.setAttribute("aria-label", "Камера для ячейки " + (rowIndex + 1) + " × " + (colIndex + 1));
-          var empty = document.createElement("option");
-          empty.value = "";
-          empty.textContent = "Пустая ячейка";
-          select.appendChild(empty);
-          panelCameraNames.forEach(function (name) {
-            var option = document.createElement("option");
-            option.value = name;
-            option.textContent = panelCameraLabels[name] || name;
-            select.appendChild(option);
-          });
-          select.value = cameraName || "";
-          cell.replaceWith(select);
-          select.focus();
-          select.addEventListener("change", function () {
-            panelGridCameras[rowIndex][colIndex] = select.value || null;
-            renderVisualPanelGrid();
-            syncPanelPayloadFields();
-          });
-          select.addEventListener("blur", function () {
-            if (select.isConnected) renderVisualPanelGrid();
-          });
-        });
-        root.appendChild(cell);
+    root.style.gridTemplateRows = "repeat(" + panelGridRows + ", minmax(0, 1fr))";
+    root.style.aspectRatio = (panelGridCols * 16) + " / " + (panelGridRows * 9);
+    root.style.width = "min(100%, 640px)";
+    var covered = new Set();
+    var regions = [];
+    try { regions = getPanelCameraRegions(); } catch (error) { $("panel-error").textContent = error.message || String(error); }
+    var addCell = function (rowIndex, colIndex, region) {
+      var cameraId = region ? region.camera : null;
+      var cameraLabel = cameraId ? (panelCameraLabels[cameraId] || cameraId) : "";
+      var cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "panel-camera-cell" + (cameraId ? " assigned" : " unassigned");
+      cell.textContent = cameraLabel || "+ Камера";
+      cell.title = cameraLabel
+        ? "Камера: " + cameraLabel + (region.cells.length > 1 ? " · область " + (region.bottom - region.top + 1) + "×" + (region.right - region.left + 1) : "")
+        : "Ячейка " + (rowIndex + 1) + " × " + (colIndex + 1) + ": выбрать камеру";
+      cell.setAttribute("aria-label", cell.title);
+      cell.style.gridRow = region ? (region.top + 1) + " / " + (region.bottom + 2) : String(rowIndex + 1);
+      cell.style.gridColumn = region ? (region.left + 1) + " / " + (region.right + 2) : String(colIndex + 1);
+      cell.addEventListener("click", function () { openCameraPicker(region ? region.top : rowIndex, region ? region.left : colIndex); });
+      root.appendChild(cell);
+    };
+    regions.forEach(function (region) {
+      region.cells.forEach(function (position) { covered.add(position); });
+      addCell(region.top, region.left, region);
+    });
+    panelGridCameras.forEach(function (line, rowIndex) {
+      line.forEach(function (_cameraId, colIndex) {
+        if (!covered.has(rowIndex + "," + colIndex)) addCell(rowIndex, colIndex, null);
       });
     });
     if (!panelCameraNames.length) {
@@ -631,33 +674,225 @@
       root.appendChild(note);
     }
   };
+  var loadCameraPreview = async function (cameraId) {
+    if (cameraPreviewUrls.has(cameraId)) return cameraPreviewUrls.get(cameraId);
+    var response = await fetch("/api/cameras/" + encodeURIComponent(cameraId) + "/snapshot", {
+      method: "GET", credentials: "same-origin", cache: "no-store"
+    });
+    if (response.status === 401 && await ensureCameraAuthorization()) {
+      response = await fetch("/api/cameras/" + encodeURIComponent(cameraId) + "/snapshot", {
+        method: "GET", credentials: "same-origin", cache: "no-store"
+      });
+    }
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    var blob = await response.blob();
+    if (!blob.type.toLowerCase().includes("image/jpeg")) throw new Error("Ответ не JPEG");
+    var url = URL.createObjectURL(blob);
+    var previous = cameraPreviewUrls.get(cameraId);
+    if (previous) URL.revokeObjectURL(previous);
+    cameraPreviewUrls.set(cameraId, url);
+    return url;
+  };
+  var openCameraPicker = function (row, col) {
+    if (!panelCameraNames.length) { toast("Сначала добавьте камеры в разделе «Камеры».", true); return; }
+    var style = document.createElement("style");
+    style.textContent = "dialog.camera-picker{width:min(760px,calc(100vw - 28px));max-width:760px;max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:18px;color:var(--text);background:var(--panel)}" +
+      "dialog.camera-picker::backdrop{background:rgba(0,0,0,.62)}.camera-picker-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0}" +
+      ".camera-picker-table th,.camera-picker-table td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}" +
+      ".camera-picker-table th{color:var(--muted);font-size:12px}.camera-picker-table th:nth-child(1){width:34%}.camera-picker-table th:nth-child(2){width:26%}.camera-picker-table th:nth-child(3){width:40%}" +
+      ".camera-picker-preview{display:block;width:100%;padding:3px;border:0;background:transparent;cursor:pointer}.camera-picker-preview img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#0f1823}" +
+      ".camera-picker-placeholder{display:grid;place-items:center;aspect-ratio:16/9;background:#0f1823;border-radius:6px;color:var(--muted);font-size:11px}.camera-picker-name{font-weight:650;overflow-wrap:anywhere;cursor:pointer}" +
+      ".camera-picker-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.camera-picker-actions button{padding:9px 12px}.camera-picker-size{min-width:120px}" +
+      ".camera-picker-large-preview{display:grid;gap:8px;margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:8px}.camera-picker-large-preview img{width:100%;max-height:240px;object-fit:contain;border-radius:5px;background:#0f1823}";
+    var dialog = document.createElement("dialog");
+    dialog.className = "camera-picker";
+    document.body.append(style, dialog);
+    dialog.addEventListener("close", function () { style.remove(); dialog.remove(); });
+    renderCameraPicker(dialog, row, col);
+    dialog.showModal();
+    (async function () {
+      for (var i = 0; i < panelCameraNames.length; i += 1) {
+        var cameraId = panelCameraNames[i];
+        if (cameraPreviewUrls.has(cameraId)) continue;
+        try {
+          await loadCameraPreview(cameraId);
+          if (dialog.open && dialog.dataset.view === "list") renderCameraPicker(dialog, row, col);
+        } catch (_) {}
+      }
+    })();
+  };
+  var renderCameraPicker = function (dialog, row, col) {
+    dialog.dataset.view = "list";
+    dialog.replaceChildren();
+    var title = document.createElement("h2");
+    title.textContent = "Выбор камеры для ячейки " + (row + 1) + " × " + (col + 1);
+    dialog.appendChild(title);
+    var hint = document.createElement("p");
+    hint.className = "muted";
+    hint.textContent = "Выберите камеру. В списке показаны снимок и панели, где камера уже используется.";
+    dialog.appendChild(hint);
+    var actions = document.createElement("div");
+    actions.className = "camera-picker-actions";
+    var clear = document.createElement("button");
+    clear.type = "button"; clear.className = "secondary"; clear.textContent = "Очистить область";
+    clear.addEventListener("click", function () {
+      clearPanelCameraRegion(row, col); dialog.close(); renderVisualPanelGrid(); syncPanelPayloadFields();
+    });
+    var cancel = document.createElement("button");
+    cancel.type = "button"; cancel.className = "secondary"; cancel.textContent = "Отмена";
+    cancel.addEventListener("click", function () { dialog.close(); });
+    actions.append(clear, cancel); dialog.appendChild(actions);
+    var table = document.createElement("table"); table.className = "camera-picker-table";
+    var thead = document.createElement("thead"); var header = document.createElement("tr");
+    ["Превью", "Имя камеры", "Уже используется"].forEach(function (label) {
+      var th = document.createElement("th"); th.textContent = label; header.appendChild(th);
+    });
+    thead.appendChild(header); table.appendChild(thead);
+    var tbody = document.createElement("tbody");
+    panelCameraNames.forEach(function (cameraId) {
+      var cameraName = panelCameraLabels[cameraId] || cameraId;
+      var tr = document.createElement("tr"); var previewCell = document.createElement("td");
+      var previewButton = document.createElement("button"); previewButton.type = "button"; previewButton.className = "camera-picker-preview";
+      var previewUrl = cameraPreviewUrls.get(cameraId);
+      if (previewUrl) {
+        var image = document.createElement("img"); image.alt = "Превью " + cameraName; image.src = previewUrl; previewButton.appendChild(image);
+      } else {
+        var placeholder = document.createElement("span"); placeholder.className = "camera-picker-placeholder";
+        placeholder.textContent = "Загружаю снимок…"; previewButton.appendChild(placeholder);
+      }
+      var openSize = function () { renderCameraSizePicker(dialog, row, col, cameraId); };
+      previewButton.addEventListener("click", openSize); previewCell.appendChild(previewButton);
+      var nameCell = document.createElement("td"); nameCell.className = "camera-picker-name"; nameCell.textContent = cameraName;
+      nameCell.addEventListener("click", openSize);
+      var usageCell = document.createElement("td"); usageCell.className = "muted";
+      usageCell.textContent = (cameraPanelReferencesById[cameraId] || []).join(", ") || "—";
+      tr.append(previewCell, nameCell, usageCell); tbody.appendChild(tr);
+    });
+    table.appendChild(tbody); dialog.appendChild(table);
+  };
+  var allowedCameraSpans = function (row, col, cameraId) {
+    var originalCameras = panelGridCameras.map(function (line) { return line.slice(); });
+    var originalSlots = panelGridSlots.map(function (line) { return line.slice(); });
+    var regions = getPanelCameraRegions(); var allowed = [];
+    [1, 2, 3, 4].forEach(function (side) {
+      if (row + side > panelGridRows || col + side > panelGridCols) return;
+      var candidateCells = [];
+      for (var y = row; y < row + side; y += 1) for (var x = col; x < col + side; x += 1) candidateCells.push(y + "," + x);
+      var candidateSet = new Set(candidateCells);
+      var overlaps = regions.filter(function (region) { return region.cells.some(function (cell) { return candidateSet.has(cell); }); });
+      panelGridCameras = originalCameras.map(function (line) { return line.slice(); });
+      panelGridSlots = originalSlots.map(function (line) { return line.slice(); });
+      overlaps.forEach(function (region) {
+        region.cells.forEach(function (position) {
+          var parts = position.split(",").map(Number); panelGridCameras[parts[0]][parts[1]] = null; panelGridSlots[parts[0]][parts[1]] = null;
+        });
+      });
+      candidateCells.forEach(function (position) {
+        var parts = position.split(",").map(Number); panelGridCameras[parts[0]][parts[1]] = cameraId; panelGridSlots[parts[0]][parts[1]] = "__candidate__";
+      });
+      try { getPanelCameraRegions(); allowed.push(side); } catch (_) {}
+    });
+    panelGridCameras = originalCameras; panelGridSlots = originalSlots;
+    return allowed;
+  };
+  var renderCameraSizePicker = function (dialog, row, col, cameraId) {
+    dialog.dataset.view = "size"; dialog.replaceChildren();
+    var cameraName = panelCameraLabels[cameraId] || cameraId;
+    var title = document.createElement("h2"); title.textContent = "Размер области камеры"; dialog.appendChild(title);
+    var name = document.createElement("p"); name.textContent = "Камера: " + cameraName; dialog.appendChild(name);
+    var preview = document.createElement("section"); preview.className = "camera-picker-large-preview";
+    var previewTitle = document.createElement("strong"); previewTitle.textContent = "Предпросмотр камеры"; preview.appendChild(previewTitle);
+    var previewUrl = cameraPreviewUrls.get(cameraId);
+    if (previewUrl) {
+      var image = document.createElement("img"); image.alt = "Кадр камеры " + cameraName; image.src = previewUrl; preview.appendChild(image);
+    } else {
+      var noPreview = document.createElement("p"); noPreview.className = "muted";
+      noPreview.textContent = "Кадр пока недоступен. Можно выбрать камеру без превью."; preview.appendChild(noPreview);
+    }
+    dialog.appendChild(preview);
+    var info = document.createElement("p"); info.className = "muted";
+    info.textContent = "Стартовая ячейка: " + (row + 1) + " × " + (col + 1) + ". Выберите размер области: 1×1, 2×2, 3×3 или 4×4.";
+    dialog.appendChild(info);
+    var choices = document.createElement("div"); choices.className = "camera-picker-actions";
+    var labels = { 1: "1 ячейка · 1×1", 2: "4 ячейки · 2×2", 3: "9 ячеек · 3×3", 4: "16 ячеек · 4×4" };
+    var allowed = allowedCameraSpans(row, col, cameraId);
+    allowed.forEach(function (side) {
+      var button = document.createElement("button"); button.type = "button"; button.className = "camera-picker-size"; button.textContent = labels[side];
+      button.addEventListener("click", function () {
+        var candidateCells = [];
+        for (var y = row; y < row + side; y += 1) for (var x = col; x < col + side; x += 1) candidateCells.push(y + "," + x);
+        var candidateSet = new Set(candidateCells); var regions = getPanelCameraRegions();
+        var overlaps = regions.filter(function (region) { return region.cells.some(function (cell) { return candidateSet.has(cell); }); });
+        var current = regions.find(function (region) { return region.cells.indexOf(row + "," + col) >= 0; });
+        var slot = current && current.camera === cameraId ? current.slot : makePanelSlotId(row, col);
+        var apply = function () {
+          overlaps.forEach(function (region) {
+            region.cells.forEach(function (position) {
+              var parts = position.split(",").map(Number); panelGridCameras[parts[0]][parts[1]] = null; panelGridSlots[parts[0]][parts[1]] = null;
+            });
+            if (region.slot !== slot) delete panelExtraFeedsBySlot[region.slot];
+          });
+          candidateCells.forEach(function (position) {
+            var parts = position.split(",").map(Number); panelGridCameras[parts[0]][parts[1]] = cameraId; panelGridSlots[parts[0]][parts[1]] = slot;
+          });
+          dialog.close(); renderVisualPanelGrid(); syncPanelPayloadFields();
+        };
+        if (!overlaps.length) { apply(); return; }
+        dialog.replaceChildren();
+        var confirmTitle = document.createElement("h2"); confirmTitle.textContent = "Область уже занята";
+        var confirmText = document.createElement("p"); confirmText.className = "muted";
+        confirmText.textContent = "Новая область " + side + "×" + side + " затронет камеры: " +
+          Array.from(new Set(overlaps.map(function (region) { return panelCameraLabels[region.camera] || region.camera; }))).join(", ") +
+          ". Их области будут удалены целиком. Продолжить?";
+        var confirmActions = document.createElement("div"); confirmActions.className = "camera-picker-actions";
+        var overwrite = document.createElement("button"); overwrite.type = "button"; overwrite.className = "danger"; overwrite.textContent = "Заменить области";
+        overwrite.addEventListener("click", apply);
+        var back = document.createElement("button"); back.type = "button"; back.className = "secondary"; back.textContent = "Назад";
+        back.addEventListener("click", function () { renderCameraSizePicker(dialog, row, col, cameraId); });
+        confirmActions.append(overwrite, back); dialog.append(confirmTitle, confirmText, confirmActions);
+      });
+      choices.appendChild(button);
+    });
+    if (!allowed.length) {
+      var unavailable = document.createElement("p"); unavailable.className = "muted error";
+      unavailable.textContent = "Из этой ячейки нет свободной области подходящего размера."; dialog.appendChild(unavailable);
+    } else dialog.appendChild(choices);
+    var actions = document.createElement("div"); actions.className = "camera-picker-actions";
+    var clear = document.createElement("button"); clear.type = "button"; clear.className = "secondary"; clear.textContent = "Очистить ячейку";
+    clear.addEventListener("click", function () { clearPanelCameraRegion(row, col); dialog.close(); renderVisualPanelGrid(); syncPanelPayloadFields(); });
+    var backToList = document.createElement("button"); backToList.type = "button"; backToList.className = "secondary"; backToList.textContent = "Назад к списку камер";
+    backToList.addEventListener("click", function () { renderCameraPicker(dialog, row, col); });
+    var cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "secondary"; cancel.textContent = "Отмена";
+    cancel.addEventListener("click", function () { dialog.close(); });
+    actions.append(clear, backToList, cancel); dialog.appendChild(actions);
+  };
   var loadPanelIntoEditor = function (panel) {
     var rows = String(panel.layout || "").split(/\r?\n/).map(function (line) {
       return line.trim().split(/\s+/).filter(Boolean);
     }).filter(function (row) { return row.length; });
-    panelGridRows = Math.max(1, Math.min(16, rows.length || 1));
-    panelGridCols = Math.max(1, Math.min(16, rows.length ? Math.max.apply(null, rows.map(function (row) { return row.length; })) : 1));
-    var cameraBySlot = {};
-    panelExtraFeedsBySlot = {};
+    var dimension = Math.max(1, Math.min(16, Math.max(rows.length || 1, rows.length ? Math.max.apply(null, rows.map(function (row) { return row.length; })) : 1)));
+    panelGridRows = dimension; panelGridCols = dimension;
+    var cameraBySlot = {}; panelExtraFeedsBySlot = {};
     (panel.viewports || []).forEach(function (viewport) {
       var feeds = Array.isArray(viewport.feeds) ? viewport.feeds : [];
       cameraBySlot[viewport.slot] = feeds.length ? feeds[0] : null;
       if (feeds.length > 1) panelExtraFeedsBySlot[viewport.slot] = feeds.slice(1);
     });
-    panelGridCameras = Array.from({ length: panelGridRows }, function (_, rowIndex) {
-      return Array.from({ length: panelGridCols }, function (_, colIndex) {
+    panelGridCameras = Array.from({ length: dimension }, function (_, rowIndex) {
+      return Array.from({ length: dimension }, function (_, colIndex) {
         var token = rows[rowIndex] && rows[rowIndex][colIndex];
         return token && token !== "." ? (cameraBySlot[token] || null) : null;
       });
     });
-    renderPanelPresets();
-    renderVisualPanelGrid();
-    syncPanelPayloadFields();
+    panelGridSlots = Array.from({ length: dimension }, function (_, rowIndex) {
+      return Array.from({ length: dimension }, function (_, colIndex) {
+        var token = rows[rowIndex] && rows[rowIndex][colIndex];
+        return token && token !== "." && cameraBySlot[token] ? token : null;
+      });
+    });
+    renderPanelPresets(); renderVisualPanelGrid(); syncPanelPayloadFields();
   };
-  var renderPanelPreview = function () {
-    renderVisualPanelGrid();
-    syncPanelPayloadFields();
-  };
+  var renderPanelPreview = function () { renderVisualPanelGrid(); syncPanelPayloadFields(); };
   var loadNetwork = async function () {
     var data = await api("/api/network");
     $("network-message").textContent = data.message || (data.available ? "NetworkManager доступен. Показаны все обнаруженные адаптеры." : "NetworkManager недоступен.");

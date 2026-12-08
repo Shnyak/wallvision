@@ -185,7 +185,9 @@ fn strip_ansi(input: &str) -> String {
             if chars.peek() == Some(&'[') {
                 chars.next();
                 for code in chars.by_ref() {
-                    if ('@'..='~').contains(&code) { break; }
+                    if ('@'..='~').contains(&code) {
+                        break;
+                    }
                 }
             }
             continue;

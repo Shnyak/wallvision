@@ -167,7 +167,11 @@ pub async fn install(
             ApiError::Unavailable(format!("update helper is not installed or active: {err}"))
         })?;
 
-    timeout(Duration::from_secs(2), socket.write_all(format!("INSTALL {}\n", if interface.is_empty() { "auto" } else { &interface }).as_bytes()))
+    let command = format!(
+        "INSTALL {}\n",
+        if interface.is_empty() { "auto" } else { &interface }
+    );
+    timeout(Duration::from_secs(2), socket.write_all(command.as_bytes()))
         .await
         .map_err(|_| ApiError::Unavailable("could not send update request".into()))?
         .map_err(|err| ApiError::Unavailable(format!("could not send update request: {err}")))?;

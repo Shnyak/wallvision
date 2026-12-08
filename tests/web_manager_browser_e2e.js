@@ -738,26 +738,26 @@ async function main() {
     assert(maskedUrl.includes("password=••••••"));
     await page.locator("#camera-cancel").click();
 
-    // The session survives a browser reload; explicit logout returns to the login form.
+    // The session survives a browser reload; ending it does not hide the read-only Manager.
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitFor(
       page,
       () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload"
     );
-    assert.equal(await page.locator("#login").isVisible(), false);
+    assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false);
     await page.locator("#logout").click();
-    await waitFor(
-      page,
-      () => !document.querySelector("#login").hidden && document.querySelector("#manager").hidden,
-      "Logout did not return to the login screen"
-    );
-    assert.equal(await page.locator("#connection").textContent(), "Не подключено");
+    assert.equal(await page.locator("#manager").isVisible(), true,
+      "Ending the camera session must not hide the Manager");
+    assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false);
+    await page.locator("#logout").click();
+    await waitFor(page, () => document.querySelector("#login")?.open === true,
+      "Camera configuration action did not reopen the password dialog");
     await page.locator("#master-password").fill(masterPassword);
     assert.equal(await page.locator("#master-password").getAttribute("autocomplete"), "current-password");
     await page.locator("#auth-submit").click();
-    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
-      "Login after logout did not restore the session");
+    await waitFor(page, () => document.querySelector("#login")?.open === false,
+      "Login after logout did not restore the camera session");
 
     // Backup export is available inside the authenticated Web Manager session.
     await page.locator('[data-tab="settings"]').click();
@@ -770,23 +770,27 @@ async function main() {
     assert(archive.subarray(0, 8).equals(Buffer.from("WVBACK1\0")));
     assert.equal(await page.locator("#backup-export-passphrase").inputValue(), "");
 
-    // A camera referenced by a panel must remain protected. Remove the test panel
-    // first, then verify that the authenticated session can delete the camera.
+    // Panel configuration is available without the camera password. Remove the test panel,
+    // then end the session and verify that deleting a camera requests the password.
     await page.locator('[data-tab="panels"]').click();
     const panelRemoval = await page.evaluate(async (id) => {
       const response = await fetch("/api/panels/" + encodeURIComponent(id), { method: "DELETE" });
       return { status: response.status, body: await response.text() };
     }, generatedPanelId);
     assert.equal(panelRemoval.status, 200,
-      "Test panel could not be removed before camera deletion: " + panelRemoval.body);
+      "Test panel could not be removed without camera login: " + panelRemoval.body);
 
-    // Camera deletion is protected by the same Web Manager login as every other API operation.
+    await page.locator("#logout").click();
     await page.locator('[data-tab="cameras"]').click();
     await page.locator('button.camera-delete[data-name="' + browserCameraId + '"]').click();
+    await waitFor(page, () => document.querySelector("#login")?.open === true,
+      "Deleting a camera did not request the master password");
+    await page.locator("#master-password").fill(masterPassword);
+    await page.locator("#auth-submit").click();
     await waitFor(
       page,
       () => !document.querySelector("#camera-list")?.textContent.includes("browser_cam"),
-      "Camera deletion did not complete in the authenticated session"
+      "Camera deletion did not complete after camera-specific authorization"
     );
 
     // Restore is also authenticated and writes encrypted camera credentials back to disk.

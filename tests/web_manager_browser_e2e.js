@@ -283,6 +283,22 @@ async function main() {
       }
       return route.continue();
     });
+    await page.route("**/api/discovery/nvr/channels", async (route) => {
+      if (route.request().method() === "POST") {
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            vendor: "Hikvision", model: "DS-7608",
+            channels: [{
+              channel: 2, name: "8-2", online: true, source_ip: "192.168.1.82",
+              main_stream_path: "/Streaming/Channels/201",
+              sub_stream_path: "/Streaming/Channels/202"
+            }]
+          })
+        });
+      }
+      return route.continue();
+    });
     await page.route("**/api/discovery/rtsp", async (route) => {
       if (route.request().method() === "POST") {
         rtspDiscoveryRequests.push(route.request().postDataJSON());
@@ -848,6 +864,34 @@ async function main() {
       "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101",
       "Manual Hikvision import must attach the main stream for fullscreen"
     );
+    await page.locator("#camera-cancel").click();
+
+    // Discovered NVR channels retain their recorder-provided name and both stream paths.
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#nvr-host").fill("192.168.50.20");
+    await page.locator("#nvr-username").fill("admin");
+    await page.locator("#nvr-password").fill("nvr-secret");
+    await page.locator("#nvr-discover").click();
+    await waitFor(page, () => document.querySelector("#nvr-channel-list")?.textContent.includes("8-2"),
+      "NVR discovery did not render the recorder channel name");
+    assert.match(await page.locator("#nvr-status").textContent(), /оба доступных потока/,
+      "NVR discovery status still asks users to choose one stream");
+    await page.locator(".nvr-add-stream").click();
+    await page.locator('[data-tab="cameras"]').click();
+    await waitFor(page, () => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-name").value === "8-2",
+      "NVR channel name was not prefilled into the camera name");
+    assert.equal(await page.locator("#camera-url").inputValue(),
+      "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/202");
+    assert.equal(await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/201");
+    await page.locator("#camera-submit").click();
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("8-2"),
+      "NVR channel was not saved with its source name");
+    const savedNvrCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "8-2"));
+    assert.equal(savedNvrCamera.url, "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/202");
+    assert.equal(savedNvrCamera.fullscreen_url, "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/201");
 
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.

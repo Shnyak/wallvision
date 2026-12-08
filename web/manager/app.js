@@ -1530,8 +1530,21 @@
   $("discovery-interface").addEventListener("change", updateDiscoverySubnet);
   $("discover-all").addEventListener("click", async function () {
     var button = $("discover-all");
+    var progressTimer = null;
+    var discoveryStartedAt = Date.now();
+    var onvifCompleted = 0;
+    var onvifTotal = 0;
+    var rtspCompleted = false;
+    var progressStage = "Подготовка поиска";
+    var updateDiscoveryProgress = function () {
+      var seconds = Math.floor((Date.now() - discoveryStartedAt) / 1000);
+      var elapsed = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+      $("discovery-progress").textContent = progressStage + " · ONVIF: " + onvifCompleted + "/" + onvifTotal +
+        " интерфейсов · RTSP: " + (rtspCompleted ? "завершён" : "выполняется") + " · прошло " + elapsed;
+    };
     button.disabled = true;
     $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
+    $("discovery-progress").textContent = "Подготовка поиска…";
     $("rtsp-discovery-status").textContent = "Выполняется поиск…";
     $("discovery-list").textContent = "";
     try {
@@ -1552,9 +1565,17 @@
           return (device.addresses || []).some(function (address) { return /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(address); });
         }).map(function (device) { return device.interface; })
         : [selectedInterface];
+      onvifTotal = interfaces.length || 1;
+      progressStage = "Сканирование сети";
+      updateDiscoveryProgress();
+      progressTimer = window.setInterval(updateDiscoveryProgress, 500);
       var rtspPromise = api("/api/discovery/rtsp", {
         method: "POST",
         body: JSON.stringify(Object.assign({}, request, { interface: selectedInterface === "all" ? null : selectedInterface }))
+      }).then(function (result) {
+        rtspCompleted = true;
+        updateDiscoveryProgress();
+        return result;
       });
       var onvifPromise = Promise.all((interfaces.length ? interfaces : [null]).map(function (iface) {
         return api("/api/discovery/onvif", {
@@ -1562,6 +1583,9 @@
           body: JSON.stringify(Object.assign({}, request, { interface: iface, timeout_ms: 5000 }))
         }).catch(function (error) {
           return { devices: [], elapsed_ms: 0, error: error.message || String(error), interface: iface };
+        }).finally(function () {
+          onvifCompleted += 1;
+          updateDiscoveryProgress();
         });
       }));
       var results = await Promise.all([rtspPromise, onvifPromise]);
@@ -1586,8 +1610,10 @@
         device.vendor = (device.rtsp.map(function (item) { return item.vendor; }).find(Boolean)) || vendorFromText(onvifText);
         return device;
       });
-      $("discovery-status").textContent = "Проверено сетей: " + (interfaces.length || 1) +
+      $("discovery-status").textContent = "Готово. Проверено сетей: " + (interfaces.length || 1) +
         " · RTSP-адресов: " + rtspResult.scanned_hosts + " · найдено устройств: " + devices.length + ".";
+      progressStage = "Готово";
+      updateDiscoveryProgress();
       var onvifErrors = onvifResults.filter(function (item) { return item.error; }).map(function (item) { return item.error; });
       $("rtsp-discovery-status").textContent = "RTSP: " + rtspResult.devices.length + " ответов · ONVIF: " +
         onvifResults.reduce(function (sum, item) { return sum + (item.devices || []).length; }, 0) + " устройств." +
@@ -1679,8 +1705,10 @@
       });
     } catch (error) {
       $("discovery-status").textContent = "Поиск не выполнен: " + (error.message || String(error));
+      $("discovery-progress").textContent = "Ошибка поиска. Проверьте параметры сети и повторите попытку.";
       $("rtsp-discovery-status").textContent = "Ошибка поиска: " + (error.message || String(error));
     } finally {
+      if (progressTimer !== null) window.clearInterval(progressTimer);
       button.disabled = false;
     }
   });

@@ -62,11 +62,18 @@ pub async fn create_camera(
     } else {
         dto.name.clone()
     };
-    if id.is_empty() || id.len() > 48 || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') {
+    if id.is_empty()
+        || id.len() > 48
+        || !id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
         return Err(ApiError::bad_request("camera ID must contain only ASCII letters, digits, '_' or '-' and be at most 48 characters"));
     }
     if candidate.feeds.contains_key(&id) {
-        return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+        return Err(ApiError::conflict(format!(
+            "camera ID {id:?} already exists"
+        )));
     }
     candidate.feeds.insert(id.clone(), dto.to_feed_config());
     candidate.validate()?;
@@ -92,7 +99,9 @@ pub async fn update_camera(
     Json(mut dto): Json<CameraDto>,
 ) -> Result<Json<OkResponse>, ApiError> {
     if !dto.id.is_empty() && dto.id != id {
-        return Err(ApiError::bad_request("camera ID in the request body must match the URL"));
+        return Err(ApiError::bad_request(
+            "camera ID in the request body must match the URL",
+        ));
     }
     let _config_guard = state.config_update_lock.lock().await;
     if state.feeds_pool.get(&id).await.is_none() {

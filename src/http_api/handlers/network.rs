@@ -123,7 +123,8 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
             continue;
         }
         let interface = fields[0].clone();
-        if interface.is_empty() || !is_visible_network_interface(&interface) || interface.len() > 15 {
+        if interface.is_empty() || !is_visible_network_interface(&interface) || interface.len() > 15
+        {
             continue;
         }
         let details = run_nmcli(

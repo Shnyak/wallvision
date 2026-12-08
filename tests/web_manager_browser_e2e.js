@@ -890,6 +890,7 @@ async function main() {
     await page.locator("#camera-add-toggle").click();
     assert.equal(await page.locator("#camera-form").isVisible(), true);
     await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#discovery-added-details").evaluate((node) => { node.open = true; });
     await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
       && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101"

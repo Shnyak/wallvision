@@ -25,7 +25,7 @@ mod layout;
 mod present;
 
 use self::config::Config;
-use self::decode::{Decoder, FeedStats, Refused};
+use self::decode::{Decoder, FeedStats, Refused, SoftwareScaler};
 use self::ffi::*;
 use self::present::{Card, DebugOverlay, Fb, ImportedFrame, Viewport};
 use drm::buffer::{Buffer, DrmFourcc, DrmModifier, Handle};
@@ -52,8 +52,12 @@ struct DecoderInfo {
     state: Option<String>,
     fallback_reason: Option<String>,
     codec: Option<String>,
+    /// Original decoded source dimensions.
     width: Option<u32>,
     height: Option<u32>,
+    /// Dimensions actually copied to a KMS scanout framebuffer.
+    output_width: Option<u32>,
+    output_height: Option<u32>,
     fps: Option<f64>,
     errors: u64,
 }
@@ -2989,8 +2993,8 @@ impl Backoff {
 /// One connection to a camera: decode until the stream stops, or say why the
 /// session could not go on.
 ///
-/// `limit` is the largest picture the display can show, and a stream larger
-/// than that is refused before anything decodes it.
+/// `limit` is the largest framebuffer the display can scan out. Oversized
+/// streams are decoded in software and scaled to fit before scanout.
 fn emit_decoder_status(source: &Source) {
     let info = source.decoder_info.lock().unwrap().clone();
     let wanted = source.wanted.load(Ordering::Relaxed);
@@ -3007,6 +3011,8 @@ fn emit_decoder_status(source: &Source) {
         "codec": info.codec,
         "width": info.width,
         "height": info.height,
+        "output_width": info.output_width,
+        "output_height": info.output_height,
         "fps": info.fps,
         "errors": source.stats.errors.load(Ordering::Relaxed).max(info.errors),
     });
@@ -3072,6 +3078,9 @@ fn feed_session(
 
     // Only allocated if this feed turns out to decode in software.
     let mut dumb: Option<Scanout> = None;
+    // Keep one scaler per source format/size for the life of the session.
+    let mut scaler: Option<SoftwareScaler> = None;
+    let mut scaler_key: Option<(i32, i32, i32, u32, u32)> = None;
     let mut gripe = Throttle::new();
     let mut announced: Option<bool> = None;
     // Read once, before the loop borrows the decoder: it cannot change while
@@ -3090,30 +3099,59 @@ fn feed_session(
         if !source.wanted.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let ptr = frame.as_ptr();
-        // The visible size, not the buffer's. A decoder pads to its own
-        // alignment, so 1080 becomes 1088 rows on a Pi, and scanning out the
-        // padding puts a band of whatever it contains along the edge of the
-        // viewport. Read outside the unsafe block, because the size travels
-        // with the frame into the source so the commit loop cannot pair it with
-        // another frame's buffer.
-        let (w, h) = unsafe {
+        let source_ptr = frame.as_ptr();
+        // Keep the source dimensions for diagnostics, but use a separate
+        // display-sized I420 frame when the KMS framebuffer limit is exceeded.
+        let (source_w, source_h) = unsafe {
             (
-                ((*ptr).width - (*ptr).crop_left as i32 - (*ptr).crop_right as i32) as u32,
-                ((*ptr).height - (*ptr).crop_top as i32 - (*ptr).crop_bottom as i32) as u32,
+                ((*source_ptr).width - (*source_ptr).crop_left as i32 - (*source_ptr).crop_right as i32) as u32,
+                ((*source_ptr).height - (*source_ptr).crop_top as i32 - (*source_ptr).crop_bottom as i32) as u32,
             )
         };
-        if w == 0 || h == 0 {
+        if source_w == 0 || source_h == 0 {
             continue;
         }
+        let mut scaled_frame = None;
+        let (ptr, w, h) = if let Some((out_w, out_h)) =
+            decode::fit_dimensions(source_w, source_h, limit)
+        {
+            let (coded_w, coded_h, format) = unsafe {
+                ((*source_ptr).width, (*source_ptr).height, (*source_ptr).format)
+            };
+            if format == AVPixelFormat_AV_PIX_FMT_DRM_PRIME {
+                return Err("oversized stream unexpectedly reached the hardware frame path".into());
+            }
+            let key = (coded_w, coded_h, format, out_w, out_h);
+            if scaler_key != Some(key) {
+                scaler = Some(SoftwareScaler::new(
+                    coded_w as u32,
+                    coded_h as u32,
+                    format,
+                    out_w,
+                    out_h,
+                ).map_err(Refused::Failed)?);
+                scaler_key = Some(key);
+            }
+            scaled_frame = Some(
+                scaler.as_ref().unwrap().scale(&frame).map_err(Refused::Failed)?
+            );
+            eprintln!(
+                "{name}: scaling oversized source {source_w}x{source_h} to {out_w}x{out_h} before DRM scanout"
+            );
+            (scaled_frame.as_ref().unwrap().as_ptr(), out_w, out_h)
+        } else {
+            (source_ptr, source_w, source_h)
+        };
         let now = Instant::now();
         if now.duration_since(telemetry_at) >= Duration::from_secs(2) {
             let decoded = source.stats.decoded.load(Ordering::Relaxed);
             let elapsed = now.duration_since(telemetry_at).as_secs_f64();
             {
                 let mut info = source.decoder_info.lock().unwrap();
-                info.width = Some(w);
-                info.height = Some(h);
+                info.width = Some(source_w);
+                info.height = Some(source_h);
+                info.output_width = Some(w);
+                info.output_height = Some(h);
                 info.fps = Some(decoded.saturating_sub(telemetry_frames) as f64 / elapsed);
                 info.errors = source.stats.errors.load(Ordering::Relaxed);
             }
@@ -3122,8 +3160,10 @@ fn feed_session(
             telemetry_frames = decoded;
         } else {
             let mut info = source.decoder_info.lock().unwrap();
-            info.width = Some(w);
-            info.height = Some(h);
+            info.width = Some(source_w);
+            info.height = Some(source_h);
+            info.output_width = Some(w);
+            info.output_height = Some(h);
         }
         let (fb, frame) = unsafe {
             // Report the path once, and again whenever it changes: a decoder

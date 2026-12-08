@@ -313,8 +313,7 @@ class _InterfaceHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(
             lambda host, **kwargs: _InterfaceHTTPSConnection(
                 host, interface=self.interface, **kwargs
-            ), request, context=self._context,
-            check_hostname=self._check_hostname
+            ), request, context=self._context
         )
 
 

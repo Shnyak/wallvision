@@ -51,6 +51,13 @@ class DebianIdentityTests(unittest.TestCase):
         self.assertIn("inputs.build_packages == true", workflow)
         self.assertIn("workflow_dispatch:", workflow)
 
+    def test_package_build_passes_source_date_into_minimal_chroot(self):
+        script = self.read("scripts/build-deb.sh")
+        self.assertIn('BUILD_DATE=$(git log -1 --format=%cI HEAD', script)
+        self.assertIn('BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)', script)
+        self.assertIn('WALLVISION_BUILD_DATE="$BUILD_DATE"', script)
+        self.assertNotIn('WALLVISION_BUILD_DATE="${WALLVISION_BUILD_DATE:-unknown}"', script)
+
     def test_postinst_creates_only_wallvision_system_account(self):
         postinst = self.read("debian/postinst")
         self.assertIn("WV_USER=wallvision", postinst)

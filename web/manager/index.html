@@ -48,8 +48,18 @@
 
     <section id="manager" hidden>
       <section id="tab-overview" class="tab-page">
-        <div class="section-heading"><div><h1>Состояние системы</h1><p class="muted">Текущее состояние WallVision</p></div><button id="refresh" class="secondary">Обновить</button></div>
+        <div class="section-heading"><div><h1>Состояние системы</h1><p class="muted">Версия, состояние WallVision и быстрый выбор изображения</p></div><div class="actions"><button id="overview-screen-toggle" type="button" class="screen-state-on" aria-pressed="false">Выключить экран</button><button id="refresh" class="secondary">Обновить</button></div></div>
         <div id="status-grid" class="stat-grid"></div>
+        <section class="panel overview-source-panel" id="overview-cameras-panel">
+          <h2>Камеры — основной поток</h2>
+          <p class="muted">Выберите камеру, чтобы открыть её основной поток на весь экран. Таймаут задаётся во вкладке «Экран».</p>
+          <div id="overview-camera-buttons" class="quick-source-buttons" role="group" aria-label="Выбор камеры"></div>
+        </section>
+        <section class="panel overview-source-panel" id="overview-panels-panel">
+          <h2>Панели</h2>
+          <p class="muted">Выберите раскладку видеостены. Одновременно активен только один источник: камера или панель.</p>
+          <div id="overview-panel-buttons" class="quick-source-buttons" role="group" aria-label="Выбор панели"></div>
+        </section>
         <section class="panel decoder-diagnostics">
           <h2>Состояние потоков и декодеров</h2>
           <div class="table-wrap">

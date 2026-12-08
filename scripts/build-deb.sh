@@ -34,6 +34,18 @@ if [ "$(dpkg --print-architecture)" != amd64 ]; then
     exit 2
 fi
 
+# Resolve build metadata on the host. The minimal chroot intentionally has no
+# git package, so build.rs cannot discover the source commit from inside it.
+BUILD_DATE=${WALLVISION_BUILD_DATE:-}
+case "$BUILD_DATE" in
+    ""|unknown|unavailable)
+        BUILD_DATE=$(git log -1 --format=%cI HEAD 2>/dev/null || true)
+        ;;
+esac
+if [ -z "$BUILD_DATE" ]; then
+    BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+fi
+
 sudo apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
 sudo apt-get install -y --no-install-recommends debootstrap debian-archive-keyring ca-certificates
 
@@ -67,7 +79,7 @@ for t in $targets; do
     echo "=== cross-building $t inside Debian $DISTRO chroot (no Docker) ==="
     sudo chroot "$ROOT" /usr/bin/env \
         ARCH="$t" GNU="$GNU" RUST="$RUST" DISTRO="$DISTRO" \
-        WALLVISION_BUILD_DATE="${WALLVISION_BUILD_DATE:-unknown}" \
+        WALLVISION_BUILD_DATE="$BUILD_DATE" \
         /bin/sh -euc '
             export DEBIAN_FRONTEND=noninteractive
             dpkg --add-architecture "$ARCH"

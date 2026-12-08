@@ -1,3 +1,22 @@
+wallvision (0.4.4-1) unstable; urgency=medium
+
+  * Adapt camera feeds to the native renderer schema, omitting Web Manager
+    display names while preserving URLs and decoder preferences.
+  * Add a regression test for named camera feeds passed to the native renderer.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Tue, 08 Dec 2026 14:32:00 +0300
+
+wallvision (0.4.3-1) unstable; urgency=medium
+
+  * Reduce camera previews in the panel editor picker and apply its styles
+    through the CSP-approved Web Manager stylesheet.
+  * Keep Overview camera and panel selection indicators synchronized with
+    user actions.
+  * Show the source commit time in build information and cover release update
+    checks and installation requests in browser E2E.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Tue, 08 Dec 2026 13:50:00 +0300
+
 wallvision (0.4.2-1) unstable; urgency=medium
 
   * Add a dedicated modal panel editor with square-only layouts, camera

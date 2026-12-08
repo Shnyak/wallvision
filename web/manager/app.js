@@ -370,6 +370,11 @@
     complete: "Обновление завершено",
     failed: "Ошибка обновления"
   };
+  var updateStepOrder = [
+    "queue", "starting", "release", "prepare", "download", "verify",
+    "metadata", "dependencies", "apt-update", "install", "verify-install",
+    "service-check", "complete", "failed"
+  ];
   var formatUpdateDuration = function (startedAt) {
     var started = startedAt ? Date.parse(startedAt) : NaN;
     if (!Number.isFinite(started)) return "—";
@@ -424,6 +429,21 @@
       details.push("Прошло: " + formatUpdateDuration(status.started_at));
       var logText = status.log || "";
       var logLines = logText.split("\n").filter(Boolean);
+      var seenPhases = {};
+      logLines.forEach(function (line) {
+        var match = line.match(/^\\S+ \\[([^\\]]+)\\]/);
+        if (match) seenPhases[match[1]] = true;
+      });
+      var stepList = $("update-steps");
+      stepList.innerHTML = updateStepOrder.map(function (step) {
+        var current = step === status.phase;
+        var failed = current && status.status === "failed";
+        var complete = seenPhases[step] && !current;
+        var stateClass = failed ? "failed" : (current ? "active" : (complete ? "done" : "pending"));
+        return '<li class="update-step ' + stateClass + '">' +
+          escapeHtml(updatePhaseLabels[step] || step) + '</li>';
+      }).join("");
+      stepList.hidden = status.status === "idle" && !logLines.length;
       var lastLine = logLines.length ? logLines[logLines.length - 1] : "";
       var lastLogMatch = lastLine.match(/^(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?)/);
       var lastActivityLabel = "нет записей";

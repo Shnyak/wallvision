@@ -588,8 +588,8 @@
         (cameraPanelReferencesById[camera.id] && cameraPanelReferencesById[camera.id].length
           ? " · " + cameraPanelReferencesById[camera.id].join(", ")
           : "") +
-        '</small><small>Основной поток: ' + escapeHtml(cameraStreamLabel(camera.url)) + '</small><small>Дополнительный поток: ' +
-        escapeHtml(cameraStreamLabel(camera.fullscreen_url)) + '</small><small class="camera-stream-metadata" data-camera-id="' + escapeAttr(camera.id) + '" data-has-secondary="' + (camera.fullscreen_url ? "true" : "false") + '">Основной поток: проверка метаданных… · Дополнительный поток: ' + (camera.fullscreen_url ? "проверка метаданных…" : "Отсутствует") + '</small>' +
+        '</small><small>Основной поток: ' + escapeHtml(cameraStreamLabel(camera.fullscreen_url || camera.url)) + '</small><small>Дополнительный поток: ' +
+        escapeHtml(camera.fullscreen_url ? cameraStreamLabel(camera.url) : "Отсутствует") + '</small><small class="camera-stream-metadata" data-camera-id="' + escapeAttr(camera.id) + '" data-has-secondary="' + (camera.fullscreen_url ? "true" : "false") + '">Основной поток: проверка метаданных… · Дополнительный поток: ' + (camera.fullscreen_url ? "проверка метаданных…" : "Отсутствует") + '</small>' +
         '<div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
         '</span><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
         '<button class="secondary camera-test" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Проверить</button>' +
@@ -2240,11 +2240,11 @@
           $("camera-id").value = makeCameraId();
           $("camera-name").value = "Камера " + device.host + " (" + mainCandidate.port + ")";
           $("camera-name").readOnly = false;
-          $("camera-url").value = mainCandidate.uri;
+          $("camera-url").value = subCandidate ? subCandidate.uri : mainCandidate.uri;
           $("camera-username").value = "";
           $("camera-password").value = "";
           $("camera-credential-profile").value = "";
-          $("camera-fullscreen").value = subCandidate ? subCandidate.uri : "";
+          $("camera-fullscreen").value = subCandidate ? mainCandidate.uri : "";
           $("camera-submit").textContent = "Сохранить камеру";
           $("camera-form").hidden = false;
           document.querySelector('#manager-nav [data-tab="cameras"]').click();
@@ -2304,9 +2304,9 @@
         return {
           name: "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + main.port,
           generate_id: true,
-          url: applyRtspCredentials(main.uri, credentials.username || "", credentials.password || ""),
+          url: applyRtspCredentials(sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? sub.uri : main.uri, credentials.username || "", credentials.password || ""),
           fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri)
-            ? applyRtspCredentials(sub.uri, credentials.username || "", credentials.password || "") : null,
+            ? applyRtspCredentials(main.uri, credentials.username || "", credentials.password || "") : null,
           decoder: "auto"
         };
       });
@@ -2355,8 +2355,8 @@
       ? channelName.trim()
       : "Камера " + host + " · канал " + channel;
     $("camera-name").readOnly = false;
-    $("camera-url").value = mainUrl;
-    $("camera-fullscreen").value = subUrl || "";
+    $("camera-url").value = subUrl || mainUrl;
+    $("camera-fullscreen").value = subUrl ? mainUrl : "";
     $("camera-submit").textContent = "Сохранить камеру";
     $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
     toast(subUrl

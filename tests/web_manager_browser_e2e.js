@@ -102,10 +102,45 @@ async function main() {
     const cameraBridgeApplyRequests = [];
     const cameraBridgeConfirmRequests = [];
     const cameraBridgeDeactivateRequests = [];
+    const updateInstallRequests = [];
     let cameraBridgeActive = false;
+    let updateInstallStarted = false;
     let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
+    // Exercise the browser update flow without invoking the privileged package installer.
+    await page.route("**/api/update/**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === "/api/update/check" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          installed_version: "0.4.2",
+          latest_version: "0.4.3",
+          update_available: true,
+          architecture: "arm64",
+          package_available: true,
+          checksum_available: true,
+          can_install: true,
+          release_url: "https://github.com/Shnyak/wallvision/releases/tag/v0.4.3",
+          release_notes: "Browser update simulation"
+        }) });
+      }
+      if (url.pathname === "/api/update/install" && request.method() === "POST") {
+        updateInstallRequests.push({ method: request.method(), pathname: url.pathname });
+        updateInstallStarted = true;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          ok: true,
+          status: "started",
+          message: "Тестовый установщик подтвердил запуск."
+        }) });
+      }
+      if (url.pathname === "/api/update/status" && request.method() === "GET") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(updateInstallStarted
+          ? { status: "complete", phase: "complete", message: "Установка обновления смоделирована", log: "" }
+          : { status: "idle", phase: "idle", message: "Обновление ещё не запускалось", log: "" }) });
+      }
+      return route.continue();
+    });
     await page.route("**/api/network**", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -318,6 +353,15 @@ async function main() {
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
     await page.locator('[data-admin-page="updates"]').click();
     assert.equal(await page.locator("#update-check").isVisible(), true);
+    await page.locator("#update-check").click();
+    await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("доступна 0.4.3"),
+      "Web Manager did not display the simulated release candidate");
+    assert.equal(await page.locator("#update-install").isEnabled(), true);
+    assert.equal(await page.locator("#update-install").getAttribute("data-version"), "0.4.3");
+    await page.locator("#update-install").click();
+    await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
+      "Web Manager did not display the simulated installation status");
+    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install" }]);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);
@@ -510,8 +554,12 @@ async function main() {
     await page.locator("#panel-visual-grid .panel-camera-cell").nth(0).click();
     await waitFor(page, () => {
       const images = Array.from(document.querySelectorAll("dialog.camera-picker .camera-picker-preview img"));
-      return images.length > 0 && images.every((image) => image.complete && image.naturalWidth === 1 &&
-        image.getBoundingClientRect().width > 0 && image.parentElement.getBoundingClientRect().width > 0);
+      return images.length === 3 && images.every((image) => {
+        const previewWidth = image.getBoundingClientRect().width;
+        const buttonWidth = image.parentElement.getBoundingClientRect().width;
+        const ratio = previewWidth / buttonWidth;
+        return image.complete && image.naturalWidth === 1 && buttonWidth > 0 && ratio >= 0.22 && ratio <= 0.28;
+      });
     }, "Camera picker did not load and lay out its preview images");
     const pickerPreviewRatios = await page.locator("dialog.camera-picker .camera-picker-preview img").evaluateAll((images) =>
       images.map((image) => image.getBoundingClientRect().width / image.parentElement.getBoundingClientRect().width));

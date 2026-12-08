@@ -1233,6 +1233,8 @@ class NetworkBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             state_path = root / "forwarding.json"
+            sysctl_path = root / "ip_forward"
+            sysctl_path.write_text("1", encoding="ascii")
             def fake_run(command, **_kwargs):
                 if command[1:4] == ["-4", "route", "get"]:
                     return "192.168.1.50 dev eth1 src 192.168.1.2"
@@ -1241,6 +1243,7 @@ class NetworkBrokerTests(unittest.TestCase):
                 return ""
             with patch.object(helper, "STATE_DIR", root), \
                  patch.object(helper, "CAMERA_BRIDGE_ACTIVE_PATH", root / "camera-bridge-active.json"), \
+                 patch.object(helper, "IP_FORWARD_PATH", sysctl_path), \
                  patch.object(helper, "FORWARDING_STATE_PATH", state_path), \
                  patch.object(helper, "device_snapshot", side_effect=[
                      {"mac": request["ingress_mac"]}, {"mac": request["egress_mac"]},

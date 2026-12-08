@@ -52,6 +52,9 @@ def log(message):
     ).isoformat()
     entry = f"{timestamp} {safe}"
     print(entry, file=sys.stderr, flush=True)
+    # Every worker message is also a heartbeat, including quiet package-manager
+    # phases that do not advance the high-level stage.
+    _write_status(heartbeat_at=timestamp)
     STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
     with LOG_PATH.open("a", encoding="utf-8") as stream:
         stream.write(entry + "\n")

@@ -707,9 +707,10 @@ async function main() {
       "Combined ONVIF/RTSP discovery result did not render");
     await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),
       "Discovery did not finish with an explicit Готово status");
-    assert.match(document.querySelector("#discovery-progress").textContent, /ONVIF: 1\/1 интерфейсов/);
-    assert.match(document.querySelector("#discovery-progress").textContent, /RTSP: завершён/);
-    assert.match(document.querySelector("#discovery-progress").textContent, /прошло \d{2}:\d{2}/);
+    const discoveryProgressText = await page.locator("#discovery-progress").textContent();
+    assert.match(discoveryProgressText, /ONVIF: 1\/1 интерфейсов/);
+    assert.match(discoveryProgressText, /RTSP: завершён/);
+    assert.match(discoveryProgressText, /прошло \d{2}:\d{2}/);
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
     await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });

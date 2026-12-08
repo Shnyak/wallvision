@@ -331,8 +331,13 @@
     }).join("");
     var decoderRows = Array.isArray(s.decoder_status) ? s.decoder_status : [];
     $("decoder-status-rows").innerHTML = decoderRows.map(function (item) {
+      var sourceSize = item.width && item.height ? item.width + "×" + item.height : "—";
+      var outputSize = item.output_width && item.output_height ? item.output_width + "×" + item.output_height : sourceSize;
+      var resolution = sourceSize === outputSize ? sourceSize : sourceSize + " → " + outputSize;
+      var fps = Number.isFinite(Number(item.fps)) && item.fps != null ? Number(item.fps).toFixed(1) : "—";
       return "<tr><td>" + escapeHtml(panelCameraLabels[item.camera] || item.camera || "—") + "</td><td>" + escapeHtml(item.decoder || "—") +
-        "</td><td>" + escapeHtml(item.mode || "—") + "</td><td>" + escapeHtml(item.state || "—") +
+        "</td><td>" + escapeHtml(item.mode || "—") + "</td><td>" + escapeHtml(resolution) +
+        "</td><td>" + escapeHtml(fps) + "</td><td>" + escapeHtml(item.state || "—") +
         "</td><td>" + escapeHtml(item.fallback_reason || "—") + "</td></tr>";
     }).join("");
     $("decoder-status-empty").hidden = decoderRows.length > 0;

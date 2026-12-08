@@ -90,6 +90,7 @@ for t in $targets; do
                 "libavcodec-dev:$ARCH" \
                 "libavformat-dev:$ARCH" \
                 "libavutil-dev:$ARCH" \
+                "libswscale-dev:$ARCH" \
                 "libssl-dev:$ARCH" \
                 libclang-dev clang
 

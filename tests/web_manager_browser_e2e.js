@@ -810,7 +810,6 @@ async function main() {
     await page.locator("#nvr-password").fill("p@ss:word");
     await page.locator("#nvr-manual-vendor").selectOption("dahua");
     await page.locator("#nvr-manual-channel").fill("2");
-    await page.locator("#nvr-manual-stream").selectOption("sub");
     await page.locator("#nvr-manual-add").click();
     await page.locator('[data-tab="cameras"]').click();
     await waitFor(
@@ -821,18 +820,17 @@ async function main() {
     );
     assert.equal(
       await page.locator("#camera-url").inputValue(),
-      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=0"
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=1"
     );
     assert.equal(
       await page.locator("#camera-fullscreen").inputValue(),
-      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=1",
-      "Manual NVR import must keep the main stream primary and attach the selected secondary stream"
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=0",
+      "Manual NVR import must attach the main stream for fullscreen"
     );
     await page.locator("#camera-cancel").click();
     await page.locator('[data-tab="discovery"]').click();
     await page.locator("#nvr-manual-vendor").selectOption("hikvision");
     await page.locator("#nvr-manual-channel").fill("1");
-    await page.locator("#nvr-manual-stream").selectOption("main");
     await page.locator("#nvr-manual-add").click();
     await page.locator('[data-tab="cameras"]').click();
     await waitFor(
@@ -843,7 +841,12 @@ async function main() {
     );
     assert.equal(
       await page.locator("#camera-url").inputValue(),
-      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101"
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/102"
+    );
+    assert.equal(
+      await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101",
+      "Manual Hikvision import must attach the main stream for fullscreen"
     );
 
     // RTSP scan results transfer a suggested path into the camera editor

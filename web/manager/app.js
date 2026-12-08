@@ -415,7 +415,8 @@
       progress.hidden = status.status !== "running" && typeof status.progress_percent !== "number";
       progressText.hidden = !progressText.textContent;
       var details = [];
-      if (status.installed_version) details.push("Установлена до обновления: " + status.installed_version);
+      if (status.previous_version) details.push("Версия до обновления: " + status.previous_version);
+      if (status.installed_version) details.push("Установленная версия: " + status.installed_version);
       if (status.version) details.push("Целевая версия: " + status.version);
       if (status.package_version) details.push("Пакет: " + status.package_version);
       if (status.os_codename || status.architecture) details.push("Платформа: " +

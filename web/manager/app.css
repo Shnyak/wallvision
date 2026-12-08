@@ -91,3 +91,5 @@ details label{margin-top:8px}
 .panel-camera-cell-select{min-width:0;width:100%;height:100%;padding:2px;font-size:clamp(7px,1.2vw,12px)}
 #panel-id{opacity:.72;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 #panel-id+small{font-size:11px;color:var(--muted)}
+
+.toast{display:flex;align-items:flex-start;gap:12px;max-width:min(760px,calc(100vw - 32px));white-space:pre-wrap;overflow-wrap:anywhere}.toast-copy{flex:0 0 auto;padding:7px 10px;font-size:12px}.toast.error-toast{pointer-events:auto;align-items:center}

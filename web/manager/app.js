@@ -537,6 +537,20 @@
       details.hidden = addedCount === 0;
     }
   };
+  var cameraStreamLabel = function (rawUrl) {
+    if (!rawUrl) return "Отсутствует";
+    try {
+      var parsed = new URL(rawUrl);
+      return parsed.protocol.replace(":", "").toUpperCase() + " · " +
+        parsed.hostname + (parsed.port ? ":" + parsed.port : "") +
+        (parsed.pathname || "/") + (parsed.search || "");
+    } catch (_) {
+      return "Адрес потока недоступен для разбора";
+    }
+  };
+  var cameraHostAddress = function (rawUrl) {
+    try { return new URL(rawUrl).hostname; } catch (_) { return "не определён"; }
+  };
   var loadCameras = async function () {
     var cameras = await api("/api/cameras");
     overviewCameras = cameras;
@@ -563,12 +577,14 @@
       });
     } catch (_) { /* camera CRUD remains available if panel references cannot be loaded */ }
     $("camera-list").innerHTML = cameras.map(function (camera) {
-      return '<article class="list-item"><div><strong>' + escapeHtml(camera.name) + '</strong><small>ID: ' + escapeHtml(camera.id) + '</small><small>' +
+      return '<article class="list-item"><div><strong>' + escapeHtml(camera.name) + '</strong><small>ID: ' + escapeHtml(camera.id) + '</small><small>IP-адрес: ' + escapeHtml(cameraHostAddress(camera.url)) + '</small><small>' +
         (camera.running ? "Поток активен" : "Ожидает") + " · используется панелями: " + camera.ref_count +
         (cameraPanelReferencesById[camera.id] && cameraPanelReferencesById[camera.id].length
           ? " · " + cameraPanelReferencesById[camera.id].join(", ")
           : "") +
-        '</small><div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
+        '</small><small>Основной поток: ' + escapeHtml(cameraStreamLabel(camera.url)) + '</small><small>Дополнительный поток: ' +
+        escapeHtml(cameraStreamLabel(camera.fullscreen_url)) + '</small><small>Разрешение и FPS: будут показаны после проверки метаданных потока</small>' +
+        '<div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
         '</span><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
         '<button class="secondary camera-test" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Проверить</button>' +
         '<button class="secondary camera-edit" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Изменить</button>' +

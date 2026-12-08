@@ -393,7 +393,7 @@
       var status = await api("/api/update/status");
       var phase = status.phase ? (updatePhaseLabels[status.phase] || status.phase) : "Состояние неизвестно";
       var stateLabel = status.status === "running" ? "ВЫПОЛНЯЕТСЯ" :
-        (status.status === "success" ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
+        (["success", "complete"].indexOf(status.status) >= 0 ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
       $("update-message").textContent = stateLabel + " · " + phase + " · " +
         (status.message || "Нет дополнительной информации");
       var progress = $("update-progress");

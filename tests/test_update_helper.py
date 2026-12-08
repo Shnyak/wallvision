@@ -197,10 +197,10 @@ class UpdateHelperTests(unittest.TestCase):
 
     def test_selected_interface_failure_never_falls_back_to_default_route(self):
         request = urllib.request.Request("https://example.invalid/release")
-        with patch.object(helper, "_bound_socket", side_effect=OSError("interface disconnected")), \\
-             patch.object(urllib.request, "urlopen", side_effect=AssertionError("default route fallback")):
-            with self.assertRaisesRegex(OSError, "interface disconnected"):
-                helper.open_update_url(request, 1, "wlan1")
+        with patch.object(helper, "_bound_socket", side_effect=OSError("interface disconnected")):
+            with patch.object(urllib.request, "urlopen", side_effect=AssertionError("default route fallback")):
+                with self.assertRaisesRegex(OSError, "interface disconnected"):
+                    helper.open_update_url(request, 1, "wlan1")
 
     def test_updater_state_is_separate_from_credential_vault(self):
         self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-update"))

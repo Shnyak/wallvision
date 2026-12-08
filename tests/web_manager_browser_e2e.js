@@ -816,7 +816,12 @@ async function main() {
     );
     assert.equal(
       await page.locator("#camera-url").inputValue(),
-      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=1"
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=0"
+    );
+    assert.equal(
+      await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=1",
+      "Manual NVR import must keep the main stream primary and attach the selected secondary stream"
     );
     await page.locator("#camera-cancel").click();
     await page.locator('[data-tab="discovery"]').click();

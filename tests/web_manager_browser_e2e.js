@@ -465,6 +465,9 @@ async function main() {
 
     // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
     // silently select wlan0 or mutate any NetworkManager profile.
+    // Expose the second connected uplink before opening the Network tab so the
+    // bridge selector receives the same inventory as the updater multi-uplink test.
+    networkHasSecondUplink = true;
     await page.locator('[data-tab="network"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");

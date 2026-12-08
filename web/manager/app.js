@@ -588,13 +588,23 @@
           ? " · " + cameraPanelReferencesById[camera.id].join(", ")
           : "") +
         '</small><small>Основной поток: ' + escapeHtml(cameraStreamLabel(camera.url)) + '</small><small>Дополнительный поток: ' +
-        escapeHtml(cameraStreamLabel(camera.fullscreen_url)) + '</small><small>Разрешение и FPS: будут показаны после проверки метаданных потока</small>' +
+        escapeHtml(cameraStreamLabel(camera.fullscreen_url)) + '</small><small class="camera-stream-metadata" data-camera-id="' + escapeAttr(camera.id) + '">Основной поток: проверка метаданных… · Дополнительный поток: ' + (camera.fullscreen_url ? "проверка метаданных…" : "Отсутствует") + '</small>' +
         '<div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
         '</span><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
         '<button class="secondary camera-test" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Проверить</button>' +
         '<button class="secondary camera-edit" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Изменить</button>' +
         '<button class="danger camera-delete" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Удалить</button></div></article>';
     }).join("") || '<p class="muted">Камеры ещё не добавлены.</p>';
+    Array.prototype.forEach.call(document.querySelectorAll(".camera-stream-metadata"), function (node) {
+      var cameraId = node.dataset.cameraId;
+      api("/api/cameras/" + encodeURIComponent(cameraId) + "/metadata").then(function (metadata) {
+        var describe = function (stream) {
+          return stream ? stream.width + "×" + stream.height + " · " + stream.fps + " FPS" : "не удалось определить";
+        };
+        node.textContent = "Основной поток: " + describe(metadata.main) +
+          " · Дополнительный поток: " + (metadata.secondary ? describe(metadata.secondary) : "Отсутствует");
+      }).catch(function () { node.textContent = "Метаданные потоков временно недоступны"; });
+    });
     Array.prototype.forEach.call(document.querySelectorAll(".camera-edit"), function (button) {
       button.addEventListener("click", async function () {
         try {

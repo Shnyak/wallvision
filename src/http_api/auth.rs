@@ -248,8 +248,8 @@ fn origin_matches(origin: &str, host: &str, expected_scheme: &str) -> bool {
 
 fn origin_is_same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) else {
-        // Non-browser clients may authenticate with the installation Bearer token.
-        return true;
+        // Non-browser state-changing clients must use the private service token.
+        return bearer_authorized(headers);
     };
     let Some(host) = headers.get(HOST).and_then(|value| value.to_str().ok()) else {
         return false;
@@ -577,8 +577,8 @@ mod tests {
     }
 
     #[test]
-    fn requests_without_origin_remain_compatible_with_cli_clients() {
-        assert!(origin_is_same_origin(&HeaderMap::new()));
+    fn requests_without_origin_require_the_private_service_token() {
+        assert!(!origin_is_same_origin(&HeaderMap::new()));
     }
 
     #[test]

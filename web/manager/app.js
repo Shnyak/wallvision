@@ -426,7 +426,15 @@
       var logLines = logText.split("\n").filter(Boolean);
       var lastLine = logLines.length ? logLines[logLines.length - 1] : "";
       var lastLogMatch = lastLine.match(/^(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?)/);
-      details.push("Последняя активность: " + (lastLogMatch ? lastLogMatch[1].replace("T", " ").replace("Z", "") : "нет записей"));
+      var lastActivityLabel = "нет записей";
+      if (lastLogMatch) {
+        var lastActivityDate = Date.parse(lastLogMatch[1]);
+        var secondsSinceActivity = Number.isFinite(lastActivityDate) ?
+          Math.max(0, Math.floor((Date.now() - lastActivityDate) / 1000)) : null;
+        lastActivityLabel = lastLogMatch[1].replace("T", " ").replace("Z", "") +
+          (secondsSinceActivity === null ? "" : " (" + formatUpdateDuration(new Date(Date.now() - secondsSinceActivity * 1000).toISOString()) + " назад)");
+      }
+      details.push("Последняя активность: " + lastActivityLabel);
       $("update-meta").textContent = details.join(" · ");
       var logElement = $("update-log");
       var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;
@@ -439,6 +447,7 @@
     } catch (error) {
       $("update-message").textContent = "Нет связи со службой обновления: " + (error.message || String(error));
       $("update-meta").textContent = "Не удалось получить актуальное состояние. Повторная проверка продолжится автоматически.";
+      startUpdatePolling();
     } finally {
       updateStatusRequestActive = false;
     }

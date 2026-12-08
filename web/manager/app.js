@@ -504,6 +504,9 @@
   };
   var refreshDiscoveryCameraStates = function (cameras) {
     var devices = window.wallvisionDiscoveryDevices || [];
+    var pending = $("discovery-list");
+    var addedList = $("discovery-added-list");
+    var addedCount = 0;
     devices.forEach(function (device, deviceIndex) {
       var card = document.querySelector('[data-discovery-device-index="' + deviceIndex + '"]');
       if (!card) return;
@@ -511,8 +514,8 @@
         return normalizeRtspIdentity(candidate.uri);
       }).filter(Boolean);
       var exists = (cameras || []).some(function (camera) {
-        var cameraIdentity = normalizeRtspIdentity(camera.url || "");
-        return cameraIdentity && identities.indexOf(cameraIdentity) >= 0;
+        var cameraIdentities = [camera.url, camera.fullscreen_url].filter(Boolean).map(normalizeRtspIdentity);
+        return cameraIdentities.some(function (identity) { return identity && identities.indexOf(identity) >= 0; });
       });
       var status = card.querySelector(".discovery-camera-status");
       if (status) {
@@ -520,7 +523,18 @@
         status.classList.toggle("online", exists);
         status.classList.toggle("muted", !exists);
       }
+      if (exists) {
+        addedCount += 1;
+        if (addedList && card.parentElement !== addedList) addedList.appendChild(card);
+      } else if (pending && card.parentElement !== pending) {
+        pending.appendChild(card);
+      }
     });
+    var details = $("discovery-added-details");
+    if (details) {
+      details.querySelector("summary").textContent = "Уже добавлены (" + addedCount + ")";
+      details.hidden = addedCount === 0;
+    }
   };
   var loadCameras = async function () {
     var cameras = await api("/api/cameras");
@@ -2210,32 +2224,32 @@
       var credentials = { username: "", password: "" };
       var profileId = $("discovery-credential-profile").value;
       if (profileId) credentials = await api("/api/camera-credentials/" + encodeURIComponent(profileId));
-      var added = 0;
-      var failures = [];
-      for (var index = 0; index < selected.length; index += 1) {
-        var deviceIndex = Number(selected[index].dataset.deviceIndex);
+      var batch = selected.map(function (checkbox) {
+        var deviceIndex = Number(checkbox.dataset.deviceIndex);
         var device = window.wallvisionDiscoveryDevices[deviceIndex];
         var streamSelect = document.querySelector('.discovery-stream-select[data-device-index="' + deviceIndex + '"]');
-        var candidate = device.allCandidates[Number(streamSelect.value)];
-        var name = "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + candidate.port;
-        try {
-          var url = applyRtspCredentials(candidate.uri, credentials.username || "", credentials.password || "");
-          await api("/api/cameras", {
-            method: "POST",
-            body: JSON.stringify({ name: name, generate_id: true, url: url, fullscreen_url: null, decoder: "auto" })
-          });
-          added += 1;
-        } catch (error) {
-          failures.push(device.host + ": " + error.message);
-        }
-      }
+        var chosen = device.allCandidates[Number(streamSelect.value)];
+        var main = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); }) || chosen;
+        var sub = device.allCandidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
+        return {
+          name: "Камера " + device.host,
+          generate_id: true,
+          url: applyRtspCredentials(main.uri, credentials.username || "", credentials.password || ""),
+          fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri)
+            ? applyRtspCredentials(sub.uri, credentials.username || "", credentials.password || "") : null,
+          decoder: "auto"
+        };
+      });
+      var result = await api("/api/cameras/bulk", {
+        method: "POST",
+        body: JSON.stringify({ cameras: batch })
+      });
       selected.forEach(function (checkbox) { checkbox.checked = false; });
       await loadCameras();
       await loadStatus();
-      $("rtsp-discovery-status").textContent = "Добавлено камер: " + added + ". Ошибок: " + failures.length +
-        (failures.length ? " · " + failures.join("; ") : "");
-      if (failures.length) toast("Добавлено " + added + " камер; не удалось добавить " + failures.length + ". Подробности в результатах поиска.", true);
-      else toast("Групповое добавление завершено: " + added + " камер.");
+      $("rtsp-discovery-status").textContent = "Добавлено камер: " + result.ids.length +
+        ". Для каждой камеры сохранены доступные основной и дополнительный потоки.";
+      toast("Групповое добавление завершено: " + result.ids.length + " камер.");
     } catch (error) {
       $("rtsp-discovery-status").textContent = "Групповое добавление не выполнено: " + error.message;
       toast(error.message, true);

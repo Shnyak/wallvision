@@ -90,10 +90,10 @@
     return parsed.toString();
   };
   var connect = async function () {
-    $("login").hidden = true;
     $("manager").hidden = false;
     $("manager-nav").hidden = false;
     $("logout").hidden = false;
+    $("logout").textContent = cameraSession ? "Завершить сеанс настройки" : "Настройка камер";
     $("connection").textContent = "Подключено";
     $("connection").classList.add("online");
     armIdleLogout();
@@ -117,10 +117,7 @@
     $("reset-show").hidden = !authConfigured;
     $("reset-form").hidden = true;
     $("reset-confirmation").value = "";
-    $("login").hidden = false;
-    $("manager").hidden = true;
-    $("manager-nav").hidden = true;
-    $("logout").hidden = true;
+    if (!$("login").open) $("login").showModal();
   };
   var ensureCameraAuthorization = function () {
     if (cameraSession) return Promise.resolve(true);

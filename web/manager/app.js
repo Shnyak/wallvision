@@ -200,14 +200,10 @@
     idleLogoutTimer = null;
     try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (_) {}
     cameraSession = false;
-    $("manager").hidden = true;
-    $("manager-nav").hidden = true;
-    $("logout").hidden = true;
-    $("connection").textContent = "Не подключено";
-    $("connection").classList.remove("online");
-    configureCameraAuthPrompt();
-    if (automatic) $("login-error").textContent = "Сессия завершена после часа бездействия. Войдите снова.";
-    else toast("Вы вышли из Web Manager.");
+    $("logout").hidden = false;
+    $("logout").textContent = "Настройка камер";
+    if (automatic) toast("Сеанс настройки камер завершён. Просмотр и управление WallVision продолжают работать.");
+    else toast("Сеанс настройки камер завершён.");
   };
   var loadCameraCredentials = async function () {
     var profiles = await api("/api/camera-credentials");

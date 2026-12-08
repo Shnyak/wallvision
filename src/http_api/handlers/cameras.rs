@@ -24,7 +24,7 @@ use crate::http_api::models::{
 };
 use crate::http_api::state::{AppState, WallCommand};
 
-static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);
+static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);\nstatic METADATA_SEMAPHORE: Semaphore = Semaphore::const_new(2);
 
 /// `GET /api/cameras` — list all cameras with runtime info.
 pub async fn list_cameras(State(state): State<AppState>) -> Result<Json<Vec<CameraDto>>, ApiError> {

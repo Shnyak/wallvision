@@ -2132,11 +2132,15 @@
     panelGridRows = 1;
     panelGridCols = 1;
     panelGridCameras = [[null]];
+    panelGridSlots = [[null]];
     panelExtraFeedsBySlot = {};
     renderPanelPresets();
     renderVisualPanelGrid();
     syncPanelPayloadFields();
     $("panel-name").focus();
+  });
+  $("panel-editor-view").addEventListener("cancel", function () {
+    editingPanel = null;
   });
   $("panel-cancel").addEventListener("click", function () {
     editingPanel = null;

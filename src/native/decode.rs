@@ -985,6 +985,30 @@ mod interrupt_tests {
     }
 
     #[test]
+    fn software_scaler_produces_a_display_sized_i420_frame() {
+        unsafe {
+            let mut raw = av_frame_alloc();
+            assert!(!raw.is_null());
+            (*raw).format = AVPixelFormat_AV_PIX_FMT_YUV420P as c_int;
+            (*raw).width = 64;
+            (*raw).height = 48;
+            assert_eq!(av_frame_get_buffer(raw, 32), 0);
+            let source = Frame(raw);
+            let scaler = SoftwareScaler::new(
+                64,
+                48,
+                AVPixelFormat_AV_PIX_FMT_YUV420P,
+                32,
+                24,
+            ).expect("scaler should initialize");
+            let scaled = scaler.scale(&source).expect("frame should scale");
+            assert_eq!((*scaled.as_ptr()).width, 32);
+            assert_eq!((*scaled.as_ptr()).height, 24);
+            assert_eq!((*scaled.as_ptr()).format, AVPixelFormat_AV_PIX_FMT_YUV420P as c_int);
+        }
+    }
+
+    #[test]
     fn picture_timeout_bounds_a_repeated_rtsp_eagain_read() {
         let now = Instant::now();
         assert!(!picture_timeout_expired(now - Duration::from_secs(14), now));

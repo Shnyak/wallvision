@@ -1475,7 +1475,7 @@ class CameraBridgePlannerTests(unittest.TestCase):
         planner = self.load_planner()
         unit = planner.render_dnsmasq_systemd_unit()
         self.assertIn("Description=WallVision camera LAN DHCP service", unit)
-        self.assertIn("--keep-in-foreground --conf-file=/var/lib/wallvision/network/camera-dhcp.conf", unit)
+        self.assertIn("--keep-in-foreground --conf-file=/var/lib/wallvision-network/camera-dhcp.conf", unit)
         self.assertIn("NoNewPrivileges=true", unit)
         self.assertIn("ProtectSystem=strict", unit)
         self.assertIn("ReadWritePaths=/var/lib/wallvision/network", unit)
@@ -1490,11 +1490,11 @@ class CameraBridgePlannerTests(unittest.TestCase):
         with self.assertRaises(planner.BridgeConfigError):
             planner.render_dnsmasq_systemd_unit("/etc/dnsmasq.conf")
         with self.assertRaises(planner.BridgeConfigError):
-            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/../dnsmasq.conf")
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision-network/../dnsmasq.conf")
         with self.assertRaises(planner.BridgeConfigError):
-            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/bad\nExecStart=/bin/sh")
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision-network/bad\nExecStart=/bin/sh")
         with self.assertRaises(planner.BridgeConfigError):
-            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision/network/bad\x00.conf")
+            planner.render_dnsmasq_systemd_unit("/var/lib/wallvision-network/bad\x00.conf")
 
     def test_policy_routing_and_masquerade_are_scoped_to_camera_subnet(self):
         planner = self.load_planner()

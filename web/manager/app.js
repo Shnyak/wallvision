@@ -462,7 +462,8 @@
           (secondsSinceActivity === null ? "" : " (" + formatUpdateDuration(new Date(Date.now() - secondsSinceActivity * 1000).toISOString()) + " назад)");
       }
       details.push("Последняя активность: " + lastActivityLabel);
-      if (status.network_interface) details.push("Сеть загрузки: " + status.network_interface);
+      if (status.network_interface) details.push("Сеть загрузки: " + status.network_interface +
+        (status.network_address ? " · IP " + status.network_address : ""));
       $("update-meta").textContent = details.join(" · ");
       var logElement = $("update-log");
       var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;

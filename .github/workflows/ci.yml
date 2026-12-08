@@ -12,10 +12,10 @@ on:
         required: true
         type: boolean
         default: false
-  # Development branches are intentionally quiet: collect fixes, then merge
-  # one complete batch. The main-branch CI run validates and publishes it.
+  # Codex task branches run tests before review; package builds and publishing
+  # remain restricted to main.
   push:
-    branches: ["main"]
+    branches: ["main", "codex/**"]
 
 jobs:
   test:
@@ -76,6 +76,8 @@ jobs:
         run: cargo test --locked -- --test-threads=1
       - name: Run native-pipeline unit tests serially
         run: cargo test --locked --features native-pipeline --lib -- --test-threads=1
+      - name: Test native renderer feed adapter
+        run: cargo test --locked --features native-pipeline --bin wallvision-native -- --test-threads=1
       - name: Compile the native FFmpeg/DRM renderer
         run: cargo check --locked --features native-pipeline --bin wallvision-native
       - name: Build headless server for browser E2E

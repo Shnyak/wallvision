@@ -2227,24 +2227,29 @@
           var device = devices[Number(streamButton.dataset.deviceIndex)];
           var rtsp = device.rtsp[Number(streamButton.dataset.rtspIndex)];
           var candidate = rtsp.candidates[Number(streamButton.dataset.candidateIndex)];
+          var mainCandidate = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); }) || candidate;
+          var subCandidate = device.allCandidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
+          if (subCandidate && normalizeRtspIdentity(subCandidate.uri) === normalizeRtspIdentity(mainCandidate.uri)) subCandidate = null;
           // Open the editor idempotently: clicking the toggle could close it when
           // a previous edit left the form visible.
           if (!$("camera-form").hidden) $("camera-cancel").click();
           $("camera-form").reset();
           editingCamera = null;
           $("camera-id").value = makeCameraId();
-          $("camera-name").value = "Камера " + device.host + " (" + rtsp.port + ")";
+          $("camera-name").value = "Камера " + device.host + " (" + mainCandidate.port + ")";
           $("camera-name").readOnly = false;
-          $("camera-url").value = candidate.uri;
+          $("camera-url").value = mainCandidate.uri;
           $("camera-username").value = "";
           $("camera-password").value = "";
           $("camera-credential-profile").value = "";
-          $("camera-fullscreen").value = "";
+          $("camera-fullscreen").value = subCandidate ? subCandidate.uri : "";
           $("camera-submit").textContent = "Сохранить камеру";
           $("camera-form").hidden = false;
           document.querySelector('#manager-nav [data-tab="cameras"]').click();
           $("camera-form").scrollIntoView({ behavior: "auto", block: "start" });
-          toast("Предварительный RTSP URL подставлен. Выберите сохранённый набор учётных данных или введите их вручную.");
+          toast(subCandidate
+            ? "Подставлены основной и дополнительный RTSP-потоки. Выберите учётные данные и сохраните камеру."
+            : "Подставлен основной RTSP-поток. Дополнительный поток не обнаружен; камера будет добавлена без него.");
         });
       });
       Array.prototype.forEach.call(document.querySelectorAll(".discovery-configure"), function (configureButton) {

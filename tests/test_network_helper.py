@@ -44,7 +44,7 @@ class NetworkBrokerTests(unittest.TestCase):
             unit = (ROOT / "debian" / unit_name).read_text(encoding="utf-8")
             self.assertIn("StateDirectory=wallvision-network", unit)
             self.assertIn("StateDirectoryMode=0700", unit)
-            self.assertNotIn("StateDirectory=wallvision\\n", unit)
+            self.assertNotIn("StateDirectory=wallvision\n", unit)
 
     def camera_bridge_request(self):
         return {

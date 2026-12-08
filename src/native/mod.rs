@@ -2536,8 +2536,11 @@ fn debug_overlay_lines(sources: &[Arc<Source>], fullscreen_camera: Option<&str>)
             _ => "—",
         };
         let codec = info.codec.unwrap_or_else(|| "—".to_string());
-        let resolution = match (info.width, info.height) {
-            (Some(width), Some(height)) => format!("{width}x{height}"),
+        let resolution = match (info.width, info.height, info.output_width, info.output_height) {
+            (Some(width), Some(height), Some(out_w), Some(out_h)) if width != out_w || height != out_h => {
+                format!("{width}x{height} -> {out_w}x{out_h}")
+            }
+            (Some(width), Some(height), _, _) => format!("{width}x{height}"),
             _ => "—".to_string(),
         };
         let fps = info
@@ -3051,6 +3054,8 @@ fn feed_session(
         info.codec = Some(dec.codec().to_string());
         info.width = None;
         info.height = None;
+        info.output_width = None;
+        info.output_height = None;
         info.fps = None;
         info.errors = source.stats.errors.load(Ordering::Relaxed);
     }

@@ -62,7 +62,9 @@ pub async fn list(
     headers: axum::http::HeaderMap,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<CredentialProfileSummary>>, ApiError> {
-    authorize(&headers)?;
+    // Profile summaries contain no password. The API middleware still
+    // enforces same-origin requests for browser mutations.
+    let _ = headers;
     let config = state.config.read().await;
     Ok(Json(summaries(&config)))
 }

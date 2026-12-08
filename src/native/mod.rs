@@ -2536,8 +2536,15 @@ fn debug_overlay_lines(sources: &[Arc<Source>], fullscreen_camera: Option<&str>)
             _ => "—",
         };
         let codec = info.codec.unwrap_or_else(|| "—".to_string());
-        let resolution = match (info.width, info.height, info.output_width, info.output_height) {
-            (Some(width), Some(height), Some(out_w), Some(out_h)) if width != out_w || height != out_h => {
+        let resolution = match (
+            info.width,
+            info.height,
+            info.output_width,
+            info.output_height,
+        ) {
+            (Some(width), Some(height), Some(out_w), Some(out_h))
+                if width != out_w || height != out_h =>
+            {
                 format!("{width}x{height} -> {out_w}x{out_h}")
             }
             (Some(width), Some(height), _, _) => format!("{width}x{height}"),
@@ -3109,8 +3116,12 @@ fn feed_session(
         // display-sized I420 frame when the KMS framebuffer limit is exceeded.
         let (source_w, source_h) = unsafe {
             (
-                ((*source_ptr).width - (*source_ptr).crop_left as i32 - (*source_ptr).crop_right as i32) as u32,
-                ((*source_ptr).height - (*source_ptr).crop_top as i32 - (*source_ptr).crop_bottom as i32) as u32,
+                ((*source_ptr).width
+                    - (*source_ptr).crop_left as i32
+                    - (*source_ptr).crop_right as i32) as u32,
+                ((*source_ptr).height
+                    - (*source_ptr).crop_top as i32
+                    - (*source_ptr).crop_bottom as i32) as u32,
             )
         };
         if source_w == 0 || source_h == 0 {
@@ -3121,7 +3132,11 @@ fn feed_session(
             decode::fit_dimensions(source_w, source_h, limit)
         {
             let (coded_w, coded_h, format) = unsafe {
-                ((*source_ptr).width, (*source_ptr).height, (*source_ptr).format)
+                (
+                    (*source_ptr).width,
+                    (*source_ptr).height,
+                    (*source_ptr).format,
+                )
             };
             if format == AVPixelFormat_AV_PIX_FMT_DRM_PRIME {
                 return Err("oversized stream unexpectedly reached the hardware frame path".into());
@@ -3129,20 +3144,27 @@ fn feed_session(
             let key = (coded_w, coded_h, format, out_w, out_h);
             let scaler_changed = scaler_key != Some(key);
             if scaler_changed {
-                scaler = Some(SoftwareScaler::new(
-                    coded_w as u32,
-                    coded_h as u32,
-                    format as AVPixelFormat,
-                    out_w,
-                    out_h,
-                ).map_err(Refused::Failed)?);
+                scaler = Some(
+                    SoftwareScaler::new(
+                        coded_w as u32,
+                        coded_h as u32,
+                        format as AVPixelFormat,
+                        out_w,
+                        out_h,
+                    )
+                    .map_err(Refused::Failed)?,
+                );
                 scaler_key = Some(key);
                 eprintln!(
                     "{name}: scaling oversized source {source_w}x{source_h} to {out_w}x{out_h} before DRM scanout"
                 );
             }
             scaled_frame = Some(
-                scaler.as_ref().unwrap().scale(&frame).map_err(Refused::Failed)?
+                scaler
+                    .as_ref()
+                    .unwrap()
+                    .scale(&frame)
+                    .map_err(Refused::Failed)?,
             );
             (scaled_frame.as_ref().unwrap().as_ptr(), out_w, out_h)
         } else {

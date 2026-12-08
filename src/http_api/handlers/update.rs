@@ -154,9 +154,9 @@ pub async fn install(
     let interface = request.interface.unwrap_or_default();
     if !interface.is_empty()
         && (interface.len() > 15
-            || !interface.chars().all(|ch| {
-                ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-')
-            }))
+            || !interface
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-')))
     {
         return Err(ApiError::bad_request("invalid network interface name"));
     }
@@ -169,7 +169,11 @@ pub async fn install(
 
     let command = format!(
         "INSTALL {}\n",
-        if interface.is_empty() { "auto" } else { &interface }
+        if interface.is_empty() {
+            "auto"
+        } else {
+            &interface
+        }
     );
     timeout(Duration::from_secs(2), socket.write_all(command.as_bytes()))
         .await

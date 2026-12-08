@@ -106,6 +106,7 @@ async function main() {
     let cameraBridgeActive = false;
     let updateInstallStarted = false;
     let updateStatusPollsAfterStart = 0;
+    let networkHasSecondUplink = false;
     let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
@@ -181,12 +182,12 @@ async function main() {
               interface: "lo", kind: "loopback", state: "connected",
               connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
               addresses: ["127.0.0.1/8"], gateway: null, routes: []
-            }, {
+            }].concat(networkHasSecondUplink ? [{
               interface: "wlan1", kind: "wifi", state: "connected",
               connection: "Guest", mac: "02:00:00:00:50:02", driver: "test",
               ssid: "Guest", wifi_signal: 75, wifi_security: "WPA2",
               addresses: ["192.168.2.20/24"], gateway: "192.168.2.1", routes: []
-            }]
+            }] : [])
           })
         });
       }
@@ -377,6 +378,7 @@ async function main() {
       "Web Manager log page did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    networkHasSecondUplink = true;
     await page.locator('[data-admin-page="updates"]').click();
     assert.equal(await page.locator("#update-check").isVisible(), true);
     await page.locator("#update-check").click();
@@ -404,6 +406,7 @@ async function main() {
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
     assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: "wlan1" } }]);
+    networkHasSecondUplink = false;
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);

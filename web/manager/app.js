@@ -373,7 +373,7 @@
   var updateStepOrder = [
     "queue", "starting", "release", "prepare", "download", "verify",
     "metadata", "dependencies", "apt-update", "install", "verify-install",
-    "service-check", "complete", "failed"
+    "service-check", "complete", "reboot", "failed"
   ];
   var formatUpdateDuration = function (startedAt) {
     var started = startedAt ? Date.parse(startedAt) : NaN;

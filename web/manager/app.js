@@ -112,11 +112,11 @@
     $("login-form").hidden = false;
     $("login-error").textContent = "";
     $("master-password").autocomplete = authConfigured ? "current-password" : "new-password";
-    $("master-password").minLength = 6;
+    $("master-password").minLength = 12;
     $("auth-title").textContent = authConfigured ? "Вход в WallVision" : "Создание пароля WallVision";
     $("auth-description").textContent = authConfigured
       ? "Введите пароль"
-      : "Придумайте пароль длиной не менее 6 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
+      : "Придумайте пароль длиной не менее 12 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
     $("auth-submit").textContent = authConfigured ? "Войти" : "Создать пароль";
     $("reset-show").hidden = !authConfigured;
     $("reset-form").hidden = true;
@@ -1758,8 +1758,8 @@
     $("login-error").textContent = "";
     var password = $("master-password").value;
     var isSetup = !authConfigured;
-    if (password.length < 6 || !/^[\x20-\x7E]{6,}$/.test(password)) {
-      showError("login-error", new Error("Пароль должен содержать не менее 6 символов в английской раскладке."));
+    if (password.length < 12 || !/^[\x20-\x7E]{12,}$/.test(password)) {
+      showError("login-error", new Error("Новый пароль должен содержать не менее 12 символов в английской раскладке."));
       return;
     }
     try {

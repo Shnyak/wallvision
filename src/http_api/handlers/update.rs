@@ -2,6 +2,7 @@
 //! GitHub release discovery and narrowly-scoped package installation.
 use axum::http::HeaderMap;
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -136,11 +137,26 @@ pub async fn update_status() -> Result<Json<Value>, ApiError> {
     Ok(Json(status))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct UpdateInstallRequest {
+    #[serde(default)]
+    pub interface: Option<String>,
+}
+
 /// Ask the root-owned socket-activated helper to install the latest verified
 /// package. The helper independently resolves the release and validates its
 /// SHA-256 digest; the HTTP client cannot supply an arbitrary URL or package.
-pub async fn install(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn install(
+    headers: HeaderMap,
+    Json(request): Json<UpdateInstallRequest>,
+) -> Result<Json<Value>, ApiError> {
     authorize(&headers)?;
+    let interface = request.interface.unwrap_or_default();
+    if !interface.is_empty() && (interface.len() > 15 || !interface.chars().all(|ch| {
+        ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-')
+    })) {
+        return Err(ApiError::bad_request("invalid network interface name"));
+    }
     let mut socket = timeout(Duration::from_secs(3), UnixStream::connect(UPDATE_SOCKET))
         .await
         .map_err(|_| ApiError::Unavailable("update helper connection timed out".into()))?

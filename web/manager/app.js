@@ -1172,12 +1172,12 @@
     if (updateInterface) {
       var eligible = networkDevices.filter(function (device) {
         return device.state === "connected" && !!device.gateway &&
-          (device.addresses || []).some(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); });
+          (device.addresses || []).some(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); });
       });
       var previousUpdateInterface = updateInterface.value || "auto";
       updateInterface.innerHTML = '<option value="auto">Автоматически (маршрут по умолчанию)</option>' +
         eligible.map(function (device) {
-          var ip = (device.addresses || []).find(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); }) || "";
+          var ip = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || "";
           var kind = device.kind === "wifi" ? "Wi-Fi" : "Ethernet";
           var defaultRoute = (device.routes || []).some(function (route) { return route.is_default; });
           return '<option value="' + escapeAttr(device.interface) + '">' +

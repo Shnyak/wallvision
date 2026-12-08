@@ -2293,10 +2293,10 @@
       var batch = selected.map(function (checkbox) {
         var deviceIndex = Number(checkbox.dataset.deviceIndex);
         var device = window.wallvisionDiscoveryDevices[deviceIndex];
-        var streamSelect = document.querySelector('.discovery-stream-select[data-device-index="' + deviceIndex + '"]');
-        var chosen = device.allCandidates[Number(streamSelect.value)];
-        var main = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); }) || chosen;
+        var main = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); })
+          || device.allCandidates[0];
         var sub = device.allCandidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
+        if (!main) throw new Error("У камеры не найден основной RTSP-поток.");
         return {
           name: "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + main.port,
           generate_id: true,

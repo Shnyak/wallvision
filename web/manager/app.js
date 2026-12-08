@@ -29,20 +29,14 @@
       }
     };
     var response = await sendRequest();
-    if (response.status === 401 && cameraSession) {
-      // Retry once before prompting; this also handles a transient upstream 401.
-      response = await sendRequest();
-    }
     if (response.status === 401) {
-      cameraSession = false;
-      if (!(await ensureCameraAuthorization())) {
-        throw new Error("Для выполнения операции требуется вход в Web Manager.\nEnglish: authentication is required.");
-      }
-      // Retry the exact request once after the user signs in again.
-      response = await sendRequest();
-      if (response.status === 401) {
+      var method = String(options.method || "GET").toUpperCase();
+      var cameraMutation = (method === "POST" && (path === "/api/cameras" || path === "/api/cameras/bulk" || path === "/api/camera-credentials"))
+        || ((method === "PUT" || method === "DELETE") && (/^\\/api\\/cameras\\/[^/]+$/.test(path) || /^\\/api\\/camera-credentials\\/[^/]+$/.test(path)));
+      if (cameraMutation) {
         cameraSession = false;
-        throw new Error("Сервер отклонил сессию. Войдите в Web Manager повторно.\nEnglish: the server rejected the session.");
+        if (!(await ensureCameraAuthorization())) throw new Error("Для изменения камер требуется пароль.");
+        response = await sendRequest();
       }
     }
     var type = response.headers.get("content-type") || "";

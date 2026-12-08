@@ -171,7 +171,9 @@ pub async fn create_cameras_bulk(
                     "bulk camera creation failed and config rollback failed: {rollback}"
                 ))
             })?;
-            return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+            return Err(ApiError::conflict(format!(
+                "camera ID {id:?} already exists"
+            )));
         }
         created.push(id.clone());
         info!(camera_id = %id, camera_name = %name, "camera registered by bulk import");

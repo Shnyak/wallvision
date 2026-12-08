@@ -3122,21 +3122,22 @@ fn feed_session(
                 return Err("oversized stream unexpectedly reached the hardware frame path".into());
             }
             let key = (coded_w, coded_h, format, out_w, out_h);
-            if scaler_key != Some(key) {
+            let scaler_changed = scaler_key != Some(key);
+            if scaler_changed {
                 scaler = Some(SoftwareScaler::new(
                     coded_w as u32,
                     coded_h as u32,
-                    format,
+                    format as AVPixelFormat,
                     out_w,
                     out_h,
                 ).map_err(Refused::Failed)?);
                 scaler_key = Some(key);
+                eprintln!(
+                    "{name}: scaling oversized source {source_w}x{source_h} to {out_w}x{out_h} before DRM scanout"
+                );
             }
             scaled_frame = Some(
                 scaler.as_ref().unwrap().scale(&frame).map_err(Refused::Failed)?
-            );
-            eprintln!(
-                "{name}: scaling oversized source {source_w}x{source_h} to {out_w}x{out_h} before DRM scanout"
             );
             (scaled_frame.as_ref().unwrap().as_ptr(), out_w, out_h)
         } else {

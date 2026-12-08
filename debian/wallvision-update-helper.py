@@ -396,8 +396,10 @@ def install_latest_release(preserve_log=False):
             event("verify-install", "Проверяю установленную версию пакета и запуск службы WallVision")
             verified_version = verify_installed_release(version, installed_package)
             _write_status(installed_version=verified_version)
-            event("complete", "Обновление WallVision завершено: " + version, "success",
-                  reboot_pending=True, exit_code=0,
+            event("complete", "Установка и проверка WallVision завершены: " + version,
+                  reboot_pending=True, exit_code=0)
+            event("reboot", "Перезагрузка Raspberry Pi после успешного обновления",
+                  "success", reboot_pending=True, exit_code=0,
                   finished_at=__import__("datetime").datetime.now(
                       __import__("datetime").timezone.utc
                   ).isoformat())

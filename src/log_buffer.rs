@@ -181,7 +181,7 @@ fn strip_ansi(input: &str) -> String {
     let mut output = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
-        if ch == '\\u{1b}' {
+        if ch == '\u{1b}' {
             if chars.peek() == Some(&'[') {
                 chars.next();
                 for code in chars.by_ref() {

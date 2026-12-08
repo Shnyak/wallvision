@@ -898,8 +898,16 @@ async function main() {
       "RTSP main and secondary candidates were not transferred to the camera editor");
     const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
     assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
+    await page.locator("#camera-submit").click();
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30 (554)"),
+      "Single-camera RTSP import did not save the selected camera");
+    const importedSingleCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "Камера 192.168.1.30 (554)"));
+    assert.equal(importedSingleCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/102",
+      "Single import must save the secondary stream for grid view");
+    assert.equal(importedSingleCamera.fullscreen_url, "rtsp://192.168.1.30:554/Streaming/Channels/101",
+      "Single import must save the main stream for fullscreen");
     assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
-    await page.locator("#camera-cancel").click();
 
     // Mobile viewport smoke check: the navigation and Manager remain available.
     await page.setViewportSize({ width: 390, height: 844 });

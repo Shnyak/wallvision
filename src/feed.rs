@@ -417,6 +417,7 @@ mod tests {
 
     fn feed(url_sfx: &str) -> FeedConfig {
         FeedConfig {
+            name: url_sfx.to_string(),
             url: format!("rtsp://cam/{url_sfx}_sub"),
             fullscreen_url: Some(format!("rtsp://cam/{url_sfx}_main")),
             decoder: crate::config::DecoderPreference::Auto,
@@ -536,6 +537,7 @@ mod tests {
         pool.add_feed(
             "g".into(),
             FeedConfig {
+                name: "g".into(),
                 url: "rtsp://cam/g".into(),
                 fullscreen_url: None,
                 decoder: crate::config::DecoderPreference::Auto,

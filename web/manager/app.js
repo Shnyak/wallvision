@@ -225,7 +225,8 @@
     }
   };
   var refreshAll = async function () {
-    await Promise.all([loadStatus(), loadCameras(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadMatterSettings(), loadMatterAdmin(), loadCameraCredentials()]);
+    await loadCameras();
+    await Promise.all([loadStatus(), loadPanels(), loadSettings(), loadMonitorDisplay(), loadMatterSettings(), loadMatterAdmin(), loadCameraCredentials()]);
   };
   var loadStatus = async function () {
     var s = await api("/api/status");
@@ -255,7 +256,7 @@
     }).join("");
     var decoderRows = Array.isArray(s.decoder_status) ? s.decoder_status : [];
     $("decoder-status-rows").innerHTML = decoderRows.map(function (item) {
-      return "<tr><td>" + escapeHtml(item.camera || "—") + "</td><td>" + escapeHtml(item.decoder || "—") +
+      return "<tr><td>" + escapeHtml(panelCameraLabels[item.camera] || item.camera || "—") + "</td><td>" + escapeHtml(item.decoder || "—") +
         "</td><td>" + escapeHtml(item.mode || "—") + "</td><td>" + escapeHtml(item.state || "—") +
         "</td><td>" + escapeHtml(item.fallback_reason || "—") + "</td></tr>";
     }).join("");
@@ -660,7 +661,7 @@
   var loadNetwork = async function () {
     var data = await api("/api/network");
     $("network-message").textContent = data.message || (data.available ? "NetworkManager доступен. Показаны все обнаруженные адаптеры." : "NetworkManager недоступен.");
-    networkDevices = data.devices || [];
+    networkDevices = (data.devices || []).filter(function (device) { return device.interface !== "lo"; });
     var savedProfiles = await api("/api/network/profiles").catch(function (error) {
       $("network-saved-profiles").innerHTML = '<p class="muted">' + escapeHtml(error.message || String(error)) + '</p>';
       return { profiles: [] };
@@ -1544,7 +1545,7 @@
     var onvifCompleted = 0;
     var onvifTotal = 0;
     var rtspCompleted = false;
-    var progressStage = "Подготовка поиска";
+    var progressStage = "Обновляю список сетевых интерфейсов";
     var updateDiscoveryProgress = function () {
       var seconds = Math.floor((Date.now() - discoveryStartedAt) / 1000);
       var elapsed = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
@@ -1553,11 +1554,17 @@
     };
     button.disabled = true;
     $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
-    $("discovery-progress").textContent = "Подготовка поиска…";
     $("rtsp-discovery-status").textContent = "Выполняется поиск…";
     $("discovery-list").textContent = "";
+    updateDiscoveryProgress();
+    progressTimer = window.setInterval(updateDiscoveryProgress, 500);
     try {
       var selectedInterface = $("discovery-interface").value || "all";
+      await loadNetwork();
+      if (selectedInterface !== "all" && !Array.prototype.some.call($("discovery-interface").options, function (option) {
+        return option.value === selectedInterface;
+      })) selectedInterface = "all";
+      $("discovery-interface").value = selectedInterface;
       var mainCidrs = parseNetworkList($("discovery-subnet").value);
       var extraCidrs = parseNetworkList($("discovery-additional-cidrs").value);
       var cidrs = mainCidrs.concat(extraCidrs).filter(function (cidr, index, all) {
@@ -1575,9 +1582,8 @@
         }).map(function (device) { return device.interface; })
         : [selectedInterface];
       onvifTotal = interfaces.length || 1;
-      progressStage = "Сканирование сети";
+      progressStage = "Идёт сканирование ONVIF и RTSP";
       updateDiscoveryProgress();
-      progressTimer = window.setInterval(updateDiscoveryProgress, 500);
       var rtspPromise = api("/api/discovery/rtsp", {
         method: "POST",
         body: JSON.stringify(Object.assign({}, request, { interface: selectedInterface === "all" ? null : selectedInterface }))

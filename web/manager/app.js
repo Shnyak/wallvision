@@ -552,33 +552,33 @@
   var renderPanelPresets = function () {
     var root = $("panel-layout-presets");
     root.textContent = "";
-    for (var rows = 1; rows <= 16; rows += 1) {
-      for (var cols = 1; cols <= 16; cols += 1) {
-        var button = document.createElement("button");
-        button.type = "button";
-        button.className = "panel-preset" + (rows === panelGridRows && cols === panelGridCols ? " active" : "");
-        button.textContent = rows + "×" + cols;
-        button.setAttribute("aria-pressed", String(rows === panelGridRows && cols === panelGridCols));
-        button.addEventListener("click", function (r, c) {
-          return function () {
-            panelGridRows = r;
-            panelGridCols = c;
-            var previousCameras = [];
-        panelGridCameras.forEach(function (row) {
-          row.forEach(function (cameraName) { previousCameras.push(cameraName); });
-        });
-        panelGridCameras = Array.from({ length: r }, function (_, rowIndex) {
-          return Array.from({ length: c }, function (_, colIndex) {
-            return previousCameras[rowIndex * c + colIndex] || null;
+    for (var size = 1; size <= 16; size += 1) {
+      var rows = size;
+      var cols = size;
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "panel-preset" + (rows === panelGridRows && cols === panelGridCols ? " active" : "");
+      button.textContent = rows + "×" + cols;
+      button.setAttribute("aria-pressed", String(rows === panelGridRows && cols === panelGridCols));
+      button.addEventListener("click", function (dimension) {
+        return function () {
+          panelGridRows = dimension;
+          panelGridCols = dimension;
+          var previousCameras = [];
+          panelGridCameras.forEach(function (row) {
+            row.forEach(function (cameraName) { previousCameras.push(cameraName); });
           });
-        });
-            renderPanelPresets();
-            renderVisualPanelGrid();
-            syncPanelPayloadFields();
-          };
-        }(rows, cols));
-        root.appendChild(button);
-      }
+          panelGridCameras = Array.from({ length: dimension }, function (_, rowIndex) {
+            return Array.from({ length: dimension }, function (_, colIndex) {
+              return previousCameras[rowIndex * dimension + colIndex] || null;
+            });
+          });
+          renderPanelPresets();
+          renderVisualPanelGrid();
+          syncPanelPayloadFields();
+        };
+      }(size));
+      root.appendChild(button);
     }
   };
   var renderVisualPanelGrid = function () {

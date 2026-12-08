@@ -18,7 +18,7 @@ use tokio::sync::Semaphore;
 use tracing::{info, warn};
 
 use crate::http_api::errors::ApiError;
-use crate::http_api::models::{CameraCreatedResponse, CameraDto, CameraTestResponse, OkResponse};
+use crate::http_api::models::{CameraBulkCreateRequest, CameraBulkCreatedResponse, CameraCreatedResponse, CameraDto, CameraTestResponse, OkResponse};
 use crate::http_api::state::{AppState, WallCommand};
 
 static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);
@@ -92,6 +92,73 @@ pub async fn create_camera(
     state.publish_config(candidate).await;
     info!(camera_id = %id, camera_name = %dto.name, "camera registered");
     Ok((StatusCode::CREATED, Json(CameraCreatedResponse { id })))
+}
+
+
+/// `POST /api/cameras/bulk` — validate and register a group in one config transaction.
+pub async fn create_cameras_bulk(
+    State(state): State<AppState>,
+    Json(request): Json<CameraBulkCreateRequest>,
+) -> Result<(StatusCode, Json<CameraBulkCreatedResponse>), ApiError> {
+    if request.cameras.is_empty() || request.cameras.len() > 64 {
+        return Err(ApiError::bad_request("bulk import must contain between 1 and 64 cameras"));
+    }
+    let _config_guard = state.config_update_lock.lock().await;
+    let old_config = state.config.read().await.clone();
+    let mut candidate = old_config.clone();
+    let mut entries = Vec::with_capacity(request.cameras.len());
+    let mut ids = std::collections::HashSet::new();
+
+    for dto in request.cameras {
+        if dto.name.trim().is_empty() || dto.url.is_empty() {
+            return Err(ApiError::bad_request("every camera needs a name and main RTSP URL"));
+        }
+        if !dto.url.starts_with("rtsp://") && !dto.url.starts_with("rtspt://") {
+            return Err(ApiError::bad_request("camera url must be an rtsp:// URL"));
+        }
+        if dto.fullscreen_url.as_deref().is_some_and(|url| {
+            !url.starts_with("rtsp://") && !url.starts_with("rtspt://")
+        }) {
+            return Err(ApiError::bad_request("fullscreen_url must be an rtsp:// URL"));
+        }
+        let id = if dto.generate_id {
+            format!("cam_{}", uuid::Uuid::new_v4().simple())
+        } else if !dto.id.trim().is_empty() {
+            dto.id.clone()
+        } else {
+            dto.name.clone()
+        };
+        if id.is_empty() || id.len() > 48 || !id.chars().all(|ch| {
+            ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'
+        }) {
+            return Err(ApiError::bad_request("camera ID must contain only ASCII letters, digits, '_' or '-' and be at most 48 characters"));
+        }
+        if candidate.feeds.contains_key(&id) || !ids.insert(id.clone()) {
+            return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+        }
+        let config = dto.to_feed_config();
+        candidate.feeds.insert(id.clone(), config.clone());
+        entries.push((id, config, dto.name));
+    }
+
+    candidate.validate()?;
+    state.persist_config(&candidate)?;
+    let mut created = Vec::with_capacity(entries.len());
+    for (id, config, name) in &entries {
+        if !state.add_camera(id.clone(), config.clone()).await {
+            for created_id in &created {
+                let _ = state.feeds_pool.remove_feed(created_id).await;
+            }
+            state.persist_config(&old_config).map_err(|rollback| {
+                ApiError::Internal(format!("bulk camera creation failed and config rollback failed: {rollback}"))
+            })?;
+            return Err(ApiError::conflict(format!("camera ID {id:?} already exists")));
+        }
+        created.push(id.clone());
+        info!(camera_id = %id, camera_name = %name, "camera registered by bulk import");
+    }
+    state.publish_config(candidate).await;
+    Ok((StatusCode::CREATED, Json(CameraBulkCreatedResponse { ids: created })))
 }
 
 /// `PUT /api/cameras/{id}` — update camera settings without changing its ID.

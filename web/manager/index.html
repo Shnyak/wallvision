@@ -177,7 +177,7 @@
           <div class="section-heading"><div><h1>Панели</h1><p class="muted">Созданные раскладки видеостены</p></div><button id="panel-add-toggle" type="button">Добавить панель</button></div>
           <div id="panel-list" class="list"></div>
         </div>
-        <section id="panel-editor-view" class="panel panel-editor-view" hidden>
+        <dialog id="panel-editor-view" class="panel panel-editor-view" aria-labelledby="panel-editor-title">
           <div class="section-heading"><div><h1 id="panel-editor-title">Новая панель</h1><p class="muted">Выберите раскладку и назначьте камеры ячейкам</p></div></div>
           <form id="panel-form" class="form-grid">
             <label class="wide">ID панели <input id="panel-id" readonly aria-readonly="true"><small>Создаётся автоматически. Нужен программе для внутренней идентификации.</small></label>
@@ -196,7 +196,7 @@
             <div class="actions wide"><button id="panel-submit" type="submit">Сохранить панель</button><button type="button" id="panel-cancel" class="secondary">Отмена</button></div>
             <p id="panel-error" class="error wide" role="alert"></p>
           </form>
-        </section>
+        </dialog>
       </section>
 
       <section id="tab-settings" class="tab-page" hidden>

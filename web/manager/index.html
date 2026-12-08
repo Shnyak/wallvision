@@ -91,6 +91,12 @@
         <section id="admin-page-updates" class="admin-page" hidden>
           <div class="panel system-tools">
             <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и обслуживание Raspberry Pi</p></div></div>
+            <div class="form-grid">
+              <label id="update-interface-wrap" class="wide" hidden>Сетевой интерфейс для загрузки
+                <select id="update-interface"><option value="auto">Автоматически (маршрут по умолчанию)</option></select>
+                <small>Выбор действует только на текущее обновление. Системные маршруты не изменяются.</small>
+              </label>
+            </div>
             <div class="actions">
               <button id="update-check" class="secondary" type="button">Проверить обновления</button>
               <button id="update-install" type="button" disabled>Установить обновление</button>

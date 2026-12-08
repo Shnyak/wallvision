@@ -127,6 +127,7 @@ impl IntoResponse for ApiError {
             ApiError::Display(m) => format!("Ошибка управления дисплеем. Подробности: {m}"),
             ApiError::Feed(m) => format!("Ошибка видеопотока камеры. Подробности: {m}"),
             ApiError::Panel(m) => format!("Ошибка панели. Подробности: {m}"),
+            ApiError::Internal(m) if m.contains("credential vault is unavailable") => format!("Не удалось сохранить состояние экрана: защищённое хранилище паролей недоступно. Проверьте владельца и права каталога /var/lib/wallvision и файла credentials.key. Подробности: {m}"),
             ApiError::Internal(m) => format!("Внутренняя ошибка WallVision. Подробности: {m}"),
         };
         let body = json!({ "ok": false, "error": message, "error_ru": error_ru });

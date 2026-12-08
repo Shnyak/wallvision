@@ -51,9 +51,35 @@
     return body;
   };
   var toast = function (message, isError) {
-    $("toast").textContent = message;
-    $("toast").className = "toast show" + (isError ? " error-toast" : "");
-    window.setTimeout(function () { $("toast").className = "toast"; }, 3500);
+    var host = $("toast");
+    host.replaceChildren();
+    var text = document.createElement("span");
+    text.textContent = message;
+    host.appendChild(text);
+    if (isError) {
+      var copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "toast-copy secondary";
+      copy.textContent = "Копировать";
+      copy.addEventListener("click", async function () {
+        try {
+          await navigator.clipboard.writeText(message);
+          copy.textContent = "Скопировано";
+        } catch (_) {
+          var area = document.createElement("textarea");
+          area.value = message;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          try { document.execCommand("copy"); copy.textContent = "Скопировано"; }
+          finally { area.remove(); }
+        }
+      });
+      host.appendChild(copy);
+    }
+    host.className = "toast show" + (isError ? " error-toast" : "");
+    window.setTimeout(function () { host.className = "toast"; }, isError ? 15000 : 3500);
   };
   var showError = function (id, error) { $(id).textContent = error.message || String(error); };
   var applyRtspCredentials = function (rawUrl, username, password) {
@@ -259,10 +285,18 @@
     }).join("");
     $("decoder-status-empty").hidden = decoderRows.length > 0;
   };
+  var formatLogEntry = function (line) {
+    var clean = String(line).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+    var level = /\bERROR\b/.test(clean) ? "ОШИБКА" :
+      (/\bWARN\b/.test(clean) ? "ВНИМАНИЕ" : (/\bDEBUG\b/.test(clean) ? "ОТЛАДКА" : "ИНФО"));
+    var timestamp = clean.match(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?/);
+    var message = clean.replace(/^.*?\b(?:INFO|WARN|ERROR|DEBUG)\b\s*/, "");
+    return (timestamp ? timestamp[0].replace("T", " ").replace("Z", "") + " · " : "") + "[" + level + "] " + message;
+  };
   var loadLogs = async function () {
     var limit = Number($("logs-limit").value || 200);
     var result = await api("/api/logs?limit=" + encodeURIComponent(limit));
-    $("logs-output").textContent = (result.entries || []).join("\\n") || "Журнал пока пуст.";
+    $("logs-output").textContent = (result.entries || []).map(formatLogEntry).join("\n") || "Журнал пока пуст.";
   };
   var loadUpdateStatus = async function () {
     try {

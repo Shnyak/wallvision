@@ -30,6 +30,7 @@ fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,wallvision=debug"));
     tracing_subscriber::fmt()
+        .with_ansi(false)
         .with_env_filter(filter)
         .with_writer(wallvision::log_buffer::LogBufferMakeWriter::default())
         .init();

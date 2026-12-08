@@ -125,7 +125,8 @@ impl Write for LogBufferWriter {
 }
 
 fn redact_line(line: &str) -> String {
-    let mut output = redact_rtsp_urls(line);
+    let clean = strip_ansi(line);
+    let mut output = redact_rtsp_urls(&clean);
     for key in [
         "password=",
         "passwd=",
@@ -172,6 +173,26 @@ fn redact_line(line: &str) -> String {
                 break;
             }
         }
+    }
+    output
+}
+
+fn strip_ansi(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for code in chars.by_ref() {
+                    if ('@'..='~').contains(&code) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        output.push(ch);
     }
     output
 }
@@ -223,7 +244,7 @@ fn redact_rtsp_url(url: &str, scheme: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{redact_line, LogBuffer, MAX_LINES};
+    use super::{redact_line, strip_ansi, LogBuffer, MAX_LINES};
 
     #[test]
     fn log_buffer_is_bounded_and_returns_oldest_first() {
@@ -232,6 +253,11 @@ mod tests {
             buffer.push(format!("line {index}").as_bytes());
         }
         assert_eq!(buffer.snapshot(2), vec!["line 501", "line 502"]);
+    }
+
+    #[test]
+    fn ansi_control_sequences_are_removed_from_logs() {
+        assert_eq!(strip_ansi("\u{1b}[0m\u{1b}[32mINFO\u{1b}[0m"), "INFO");
     }
 
     #[test]

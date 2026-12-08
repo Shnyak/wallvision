@@ -127,12 +127,12 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.release_guard.outputs.version }}
         run: |
-          version=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -1)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "$version" != "$RELEASE_VERSION" ]; then
             echo "Cargo.toml version $version does not match release version $RELEASE_VERSION" >&2
             exit 1
           fi
-          changelog=$(sed -n '1s/^wallvision (\\(.*\\)-[^-]*).*/\\1/p' debian/changelog)
+          changelog=$(sed -n '1s/^wallvision (\(.*\)-[^-]*).*/\1/p' debian/changelog)
           if [ "$changelog" != "$RELEASE_VERSION" ]; then
             echo "debian/changelog version $changelog does not match release version $RELEASE_VERSION" >&2
             exit 1

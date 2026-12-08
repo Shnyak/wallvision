@@ -98,7 +98,6 @@ pub async fn create_camera(
     Ok((StatusCode::CREATED, Json(CameraCreatedResponse { id })))
 }
 
-
 /// `POST /api/cameras/bulk` — validate and register a group in one config transaction.
 pub async fn create_cameras_bulk(
     State(state): State<AppState>,

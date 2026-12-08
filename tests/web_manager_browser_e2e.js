@@ -968,10 +968,11 @@ async function main() {
     // Forgotten-password recovery: reset from the login screen, verify that
     // app configuration and credentials are cleared, then complete first-run setup again.
     await page.locator("#logout").click();
-    await waitFor(page, () => !document.querySelector("#login").hidden,
-      "Login screen did not appear after logout");
+    await page.locator("#logout").click();
+    await waitFor(page, () => document.querySelector("#login")?.open === true,
+      "Camera password dialog did not open on demand");
     assert.equal(await page.locator("#reset-show").isVisible(), true,
-      "settings reset link is not available on the login screen");
+      "settings reset link is not available in the camera password dialog");
     assert.equal(await page.locator("#reset-confirmation").isVisible(), false,
       "reset confirmation must be hidden before choosing settings reset");
     await page.locator("#password-visibility").click();
@@ -988,16 +989,14 @@ async function main() {
     // Simulate returning to the login screen without logging out on the server:
     // the reset must revoke this still-valid session as well.
     await page.evaluate(() => {
-      document.querySelector("#login").hidden = false;
-      document.querySelector("#manager").hidden = true;
-      document.querySelector("#manager-nav").hidden = true;
-      document.querySelector("#logout").hidden = true;
+      const dialog = document.querySelector("#login");
+      if (!dialog.open) dialog.showModal();
       document.querySelector("#reset-show").hidden = false;
       document.querySelector("#login-form").hidden = false;
       document.querySelector("#reset-form").hidden = true;
     });
-    await waitFor(page, () => !document.querySelector("#login").hidden,
-      "Login screen did not appear for forgotten-password recovery");
+    await waitFor(page, () => document.querySelector("#login")?.open === true,
+      "Camera password dialog did not appear for forgotten-password recovery");
     assert.equal(await page.locator("#reset-show").isVisible(), true);
     await page.locator("#reset-show").click();
     assert.equal(await page.locator("#login-form").isVisible(), false,
@@ -1024,10 +1023,17 @@ async function main() {
     const resetAuthStatus = await page.evaluate(async () => (await fetch("/api/auth/status")).json());
     assert.equal(resetAuthStatus.configured, false, "factory reset left the master password configured");
     assert.equal(resetAuthStatus.session_valid, false, "factory reset did not invalidate the old browser session");
-    const staleSessionResponse = await fetch(baseUrl + "/api/status", {
-      headers: { Cookie: staleSessionCookie.name + "=" + staleSessionCookie.value }
+    const staleSessionResponse = await fetch(baseUrl + "/api/cameras", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: staleSessionCookie.name + "=" + staleSessionCookie.value
+      },
+      body: JSON.stringify({})
     });
-    assert.equal(staleSessionResponse.status, 401, "factory reset left the previous session authorized");
+    assert.equal(staleSessionResponse.status, 401, "factory reset left the previous camera-configuration session authorized");
+    const publicStatusResponse = await fetch(baseUrl + "/api/status");
+    assert.equal(publicStatusResponse.status, 200, "factory reset incorrectly blocked read-only status without a camera session");
     assert.equal(fs.existsSync(authPath), false, "factory reset did not remove the password record");
     const resetConfig = fs.readFileSync(configPath, "utf8");
     assert(!resetConfig.includes("yard"), "factory reset retained camera/panel configuration");

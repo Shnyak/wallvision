@@ -17,7 +17,7 @@ on:
   # Codex task branches run tests before review; package builds and publishing
   # remain restricted to main.
   push:
-    branches: ["main", "codex/**"]
+    branches: ["main", "codex/**", "feature/**"]
 
 jobs:
   test:

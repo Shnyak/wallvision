@@ -147,8 +147,8 @@ jobs:
           package=$(find dist -maxdepth 1 -name '*.deb' -print -quit)
           test -n "$package"
           sudo cp "$package" /tmp/wallvision-trixie/tmp/wallvision.deb
-          sudo chroot /tmp/wallvision-trixie apt-get update
-          sudo chroot /tmp/wallvision-trixie apt-get install -y /tmp/wallvision.deb
+          sudo chroot /tmp/wallvision-trixie apt-get update -o Acquire::Retries=5 -o Acquire::https::Pipeline-Depth=0 -o Acquire::https::Timeout=60
+          sudo chroot /tmp/wallvision-trixie apt-get install -y -o Acquire::Retries=5 -o Acquire::https::Pipeline-Depth=0 -o Acquire::https::Timeout=60 --fix-missing /tmp/wallvision.deb
           sudo chroot /tmp/wallvision-trixie dpkg --audit
           sudo chroot /tmp/wallvision-trixie getent passwd wallvision
           sudo chroot /tmp/wallvision-trixie test -s /etc/wallvision/wallvision.yaml

@@ -1031,8 +1031,11 @@ async function main() {
 
     await page.locator('[data-tab="admin"]').click();
     await page.locator('[data-admin-page="logs"]').click();
+    await page.locator("#settings-open").click();
+    await waitFor(page, () => document.querySelector("#settings-dialog")?.open === true,
+      "Settings dialog did not open for administrator-only factory reset");
     assert.equal(await page.locator("#reset-panel").isVisible(), true,
-      "factory reset must be visible in the administrator area after authentication");
+      "factory reset must be visible in Settings after authentication");
     await page.locator("#reset-confirmation").fill("reset");
     await page.locator("#reset-submit").click();
     await waitFor(page, () => document.querySelector("#reset-message")?.textContent.includes("Сброс не выполнен"),

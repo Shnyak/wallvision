@@ -61,6 +61,14 @@ impl Frame {
 /// rather than allocating a filter context for every picture.
 /// Fit an oversized source into the largest supported scanout dimensions,
 /// preserving its aspect ratio and keeping I420 dimensions even.
+/// Restrict a display's scanout limit for a particular feed without ever
+/// raising the limit reported by KMS.
+pub fn bounded_limit(limit: (u32, u32), maximum: Option<(u32, u32)>) -> (u32, u32) {
+    maximum.map_or(limit, |maximum| {
+        (limit.0.min(maximum.0), limit.1.min(maximum.1))
+    })
+}
+
 pub fn fit_dimensions(width: u32, height: u32, limit: (u32, u32)) -> Option<(u32, u32)> {
     if width == 0 || height == 0 || limit.0 < 2 || limit.1 < 2 {
         return None;
@@ -982,6 +990,12 @@ mod interrupt_tests {
     fn oversized_landscape_is_fitted_without_changing_aspect_ratio() {
         assert_eq!(fit_dimensions(3840, 2160, (2048, 2048)), Some((2048, 1152)));
         assert_eq!(fit_dimensions(2560, 1440, (2048, 2048)), Some((2048, 1152)));
+    }
+
+    #[test]
+    fn fullscreen_limit_caps_scanout_at_1920_by_1080() {
+        assert_eq!(bounded_limit((2048, 1152), Some((1920, 1080))), (1920, 1080));
+        assert_eq!(bounded_limit((1280, 720), Some((1920, 1080))), (1280, 720));
     }
 
     #[test]

@@ -353,6 +353,38 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         .set(cookie.clone())
         .expect("browser session cookie should only be initialized once");
 
+    // Credential-profile reads expose metadata only, never the stored secret.
+    let profile_body = serde_json::json!({
+        "name": "integration-profile",
+        "username": "camera-user",
+        "password": "camera-secret-integration"
+    })
+    .to_string();
+    let profile = request_with_cookie(
+        "POST",
+        "/api/camera-credentials",
+        Some(&profile_body),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        profile.status, 201,
+        "credential profile creation failed: {}",
+        profile.body
+    );
+    let profile_id = profile.json()["id"].as_str().unwrap().to_string();
+    let profile_read = request_without_token(
+        "GET",
+        &format!("/api/camera-credentials/{profile_id}"),
+        None,
+    );
+    assert_eq!(profile_read.status, 200);
+    let profile_json = profile_read.json();
+    assert_eq!(profile_json["username"], "camera-user");
+    assert_eq!(profile_json["has_password"], true);
+    assert!(profile_json.get("password").is_none());
+    assert!(profile_json.get("secret").is_none());
+
     assert_eq!(
         request_with_cookie("GET", "/api/status", None, &cookie, Some(&same_origin)).status,
         200

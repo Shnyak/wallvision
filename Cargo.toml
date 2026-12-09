@@ -1,7 +1,7 @@
 [package]
 # Release target: Raspberry Pi OS Trixie ARM64 [build-packages].
 name = "wallvision"
-version = "0.4.7"
+version = "0.4.8"
 edition = "2021"
 description = "WallVision camera wall with HTTP REST API, panels and dynamic configuration"
 license = "GPL-3.0-or-later"

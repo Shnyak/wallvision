@@ -2356,6 +2356,10 @@
     $("camera-name").readOnly = false;
     $("camera-url").value = subUrl || mainUrl;
     $("camera-fullscreen").value = subUrl ? mainUrl : "";
+    $("camera-credential-profile").value = $("nvr-credential-profile").value || "";
+    if ($("camera-credential-profile").value) {
+      applyCredentialProfile($("camera-credential-profile").value, "camera");
+    }
     $("camera-submit").textContent = "Сохранить камеру";
     $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
     toast(subUrl

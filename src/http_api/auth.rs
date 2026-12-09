@@ -681,6 +681,8 @@ mod tests {
             (Method::POST, "/api/camera-credentials"),
             (Method::PUT, "/api/camera-credentials/profile-1"),
             (Method::DELETE, "/api/camera-credentials/profile-1"),
+            (Method::POST, "/api/backup/export"),
+            (Method::POST, "/api/backup/restore"),
         ] {
             assert!(
                 requires_master_session(&method, path),

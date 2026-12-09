@@ -1,5 +1,5 @@
 [package]
-# Release target: Raspberry Pi OS Trixie ARM64.
+# Release target: Raspberry Pi OS Trixie ARM64 [build-packages].
 name = "wallvision"
 version = "0.4.5"
 edition = "2021"

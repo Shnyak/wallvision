@@ -56,7 +56,10 @@ fn apply_profile_to_url(
     }
     let username = encode_userinfo(&profile.username);
     let password = encode_userinfo(&profile.password);
-    Ok(format!("{scheme}://{username}:{password}@{host}{}", &remainder[authority_end..]))
+    Ok(format!(
+        "{scheme}://{username}:{password}@{host}{}",
+        &remainder[authority_end..]
+    ))
 }
 
 fn apply_credential_profile(

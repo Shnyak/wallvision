@@ -239,9 +239,7 @@
       var passwordId = target === "nvr" ? "nvr-password" : "camera-password";
       $(usernameId).value = profile.username || "";
       $(passwordId).value = "";
-      toast(target === "camera"
-        ? "Выбран набор «" + profile.name + "». Пароль останется на сервере и будет применён при сохранении камеры."
-        : "Выбран набор «" + profile.name + "». Для поиска каналов NVR пока введите пароль вручную; он не раскрывается из профиля.");
+      toast("Выбран набор «" + profile.name + "». Пароль останется на сервере и будет применён при поиске NVR и сохранении камеры.");
     } catch (error) {
       toast("Не удалось выбрать набор учётных данных: " + error.message, true);
     }
@@ -2378,8 +2376,9 @@
           http_port: Number($("nvr-http-port").value || 80),
           rtsp_port: Number($("nvr-rtsp-port").value || 554),
           vendor: $("nvr-vendor").value,
-          username: $("nvr-username").value.trim() || null,
-          password: $("nvr-password").value || null
+          credential_profile_id: $("nvr-credential-profile").value || null,
+          username: $("nvr-credential-profile").value ? null : ($("nvr-username").value.trim() || null),
+          password: $("nvr-credential-profile").value ? null : ($("nvr-password").value || null)
         })
       });
       $("nvr-manual-vendor").value = result.vendor.toLowerCase();

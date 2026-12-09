@@ -6,6 +6,10 @@ The camera master password protects camera inventory and saved camera credential
 
 Open **Администрирование → Журнал WallVision → Смена мастер-пароля**. Enter the current password and a new password of at least 12 printable ASCII characters. A successful change revokes all other active camera-configuration sessions and keeps the current browser session active. Camera configuration and saved credentials are preserved.
 
+## Encrypted backups
+
+Exporting or restoring a configuration backup also requires an active camera-configuration session because the archive contains camera addresses and encrypted credential profiles. The separate backup passphrase encrypts the archive; it does not replace the Web Manager camera session. Safe read-only Manager operations and panel/display/network controls remain available without this session.
+
 ## Recover access when the current password is lost
 
 For the standard Debian package installation, the password verifier is stored separately from the WallVision configuration in `/etc/wallvision/auth.json`. Removing only this verifier does not remove camera definitions, panels, encrypted credential profiles, or other WallVision settings.

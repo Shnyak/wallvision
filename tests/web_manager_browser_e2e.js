@@ -1037,9 +1037,9 @@ async function main() {
     assert(staleSessionCookie, "authenticated browser session cookie was not created");
 
     await page.locator('[data-tab="admin"]').click();
-    await page.locator('[data-admin-page="logs"]').click();
+    await page.locator('[data-admin-page="settings"]').click();
     assert.equal(await page.locator("#reset-panel").isVisible(), true,
-      "factory reset must be visible in the administrator area after authentication");
+      "factory reset must be visible in Settings after authentication");
     await page.locator("#reset-confirmation").fill("reset");
     await page.locator("#reset-submit").click();
     await waitFor(page, () => document.querySelector("#reset-message")?.textContent.includes("Сброс не выполнен"),

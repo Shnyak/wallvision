@@ -130,7 +130,7 @@ jobs:
   # The Trixie install smoke test retries mirror transport errors.
   # Install the resulting package in a native ARM64 Debian Trixie root.
   install-smoke:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[build-packages]')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/')) && contains(github.event.head_commit.message, '[build-packages]')
     needs: build
     runs-on: ubuntu-24.04-arm
     steps:
@@ -163,7 +163,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]'))
-    needs: build
+    needs: [build, install-smoke]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

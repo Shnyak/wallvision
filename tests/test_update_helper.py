@@ -66,6 +66,7 @@ class UpdateHelperTests(unittest.TestCase):
             Path("/tmp/wallvision-new.deb"), "7:5.1.8-0+deb12u1+rpt1"
         )
         self.assertIn("/tmp/wallvision-new.deb", command)
+        self.assertIn("--allow-downgrades", command)
         self.assertEqual(command[-1], "ffmpeg=7:5.1.8-0+deb12u1+rpt1")
         self.assertNotIn("--no-upgrade", command)
 

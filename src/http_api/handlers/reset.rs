@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Deliberate factory reset for a forgotten Web Manager password.
+//! Deliberate factory reset for authenticated Web Manager administrators.
 use axum::{
     extract::{Json, State},
     http::HeaderMap,
@@ -44,10 +44,10 @@ pub async fn reset_configuration(
     let _config_guard = state.config_update_lock.lock().await;
     let empty = Config::default();
 
-    // Remove the password first. If persisting the empty configuration then
-    // fails, a reload still allows first-run setup without losing the old YAML.
-    auth::clear_master_password().map_err(ApiError::Internal)?;
+    // Persist the empty configuration before removing the password verifier.
+    // If persistence fails, the existing password and session remain valid.
     state.persist_config(&empty)?;
+    auth::clear_master_password().map_err(ApiError::Internal)?;
 
     // Stop decoders and clear the live camera/panel registries before
     // publishing the empty configuration. OS-level network settings are

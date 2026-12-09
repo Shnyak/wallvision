@@ -34,6 +34,9 @@ pub struct CameraDto {
     /// Request-only flag: ask the server to generate a new immutable ID.
     #[serde(default, skip_serializing)]
     pub generate_id: bool,
+    /// Optional saved credential profile applied server-side; never returned to clients.
+    #[serde(default, skip_serializing)]
+    pub credential_profile_id: Option<String>,
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fullscreen_url: Option<String>,
@@ -131,6 +134,7 @@ impl CameraDto {
             id: s.name.clone(),
             name: s.config.name.clone(),
             generate_id: false,
+            credential_profile_id: None,
             // Never serialize RTSP credentials to the browser. The masked marker is
             // understood by update_camera so an unchanged password is preserved.
             url: mask_rtsp_credentials(&s.config.url),
@@ -386,6 +390,7 @@ mod tests {
         let dto = CameraDto {
             id: "yard".into(),
             generate_id: false,
+            credential_profile_id: None,
             name: "yard".into(),
             url: "rtsp://x/y".into(),
             fullscreen_url: Some("rtsp://x/ym".into()),

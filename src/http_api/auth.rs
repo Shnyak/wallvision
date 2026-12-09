@@ -49,6 +49,12 @@ pub struct PasswordRequest {
     pub password: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PasswordChangeRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct AuthStatus {
     pub configured: bool,
@@ -248,8 +254,8 @@ fn origin_matches(origin: &str, host: &str, expected_scheme: &str) -> bool {
 
 fn origin_is_same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) else {
-        // Non-browser clients may authenticate with the installation Bearer token.
-        return true;
+        // Non-browser state-changing clients must use the private service token.
+        return bearer_authorized(headers);
     };
     let Some(host) = headers.get(HOST).and_then(|value| value.to_str().ok()) else {
         return false;
@@ -272,7 +278,6 @@ fn public_auth_route(method: &Method, path: &str) -> bool {
     (method == Method::GET && path == "/api/auth/status")
         || (method == Method::POST && path == "/api/auth/login")
         || (method == Method::POST && path == "/api/auth/logout")
-        || (method == Method::POST && path == "/api/auth/reset")
 }
 
 /// Remove the configured Web Manager password and invalidate every session.
@@ -302,7 +307,7 @@ pub async fn setup_master_password(
     headers: HeaderMap,
     Json(input): Json<PasswordRequest>,
 ) -> Result<Response, ApiError> {
-    if input.password.len() < 6
+    if input.password.len() < 12
         || input.password.len() > 1024
         || !input
             .password
@@ -310,7 +315,7 @@ pub async fn setup_master_password(
             .all(|byte| (0x20..=0x7e).contains(&byte))
     {
         return Err(ApiError::bad_request(
-            "password must contain 6-1024 ASCII characters",
+            "password must contain 12-1024 ASCII characters",
         ));
     }
     let _guard = SETUP_LOCK.lock().await;
@@ -408,6 +413,77 @@ pub async fn login(
     Ok(response)
 }
 
+pub async fn change_master_password(
+    headers: HeaderMap,
+    Json(input): Json<PasswordChangeRequest>,
+) -> Result<Response, ApiError> {
+    if !valid_session(&headers) {
+        return Err(ApiError::Unauthorized);
+    }
+    if input.new_password.len() < 12
+        || input.new_password.len() > 1024
+        || !input
+            .new_password
+            .bytes()
+            .all(|byte| (0x20..=0x7e).contains(&byte))
+    {
+        return Err(ApiError::bad_request(
+            "new password must contain 12-1024 ASCII characters",
+        ));
+    }
+    let record = read_password_record()
+        .map_err(ApiError::Internal)?
+        .ok_or(ApiError::Unauthorized)?;
+    if record.version != 1 || !(PASSWORD_ITERATIONS..=2_000_000).contains(&record.iterations) {
+        return Err(ApiError::Internal(
+            "unsupported master-password record parameters".into(),
+        ));
+    }
+    let salt = hex_decode(&record.salt).map_err(ApiError::Internal)?;
+    let expected = hex_decode(&record.hash).map_err(ApiError::Internal)?;
+    if salt.len() != 16 || expected.len() != 32 {
+        return Err(ApiError::Internal(
+            "invalid master-password record lengths".into(),
+        ));
+    }
+    let password = input.current_password;
+    let iterations = record.iterations;
+    let actual =
+        tokio::task::spawn_blocking(move || derive_password_hash(&password, &salt, iterations))
+            .await
+            .map_err(|error| ApiError::Internal(error.to_string()))?
+            .map_err(ApiError::Internal)?;
+    if !constant_time_eq(&expected, &actual) {
+        return Err(ApiError::Unauthorized);
+    }
+
+    let mut salt = [0u8; 16];
+    rand_bytes(&mut salt).map_err(|error| ApiError::Internal(error.to_string()))?;
+    let password = input.new_password;
+    let salt_for_hash = salt.to_vec();
+    let hash = tokio::task::spawn_blocking(move || {
+        derive_password_hash(&password, &salt_for_hash, PASSWORD_ITERATIONS)
+    })
+    .await
+    .map_err(|error| ApiError::Internal(error.to_string()))?
+    .map_err(ApiError::Internal)?;
+    write_password_record(&PasswordRecord {
+        version: 1,
+        iterations: PASSWORD_ITERATIONS,
+        salt: hex_encode(&salt),
+        hash: hex_encode(&hash),
+    })
+    .map_err(ApiError::Internal)?;
+
+    SESSIONS.lock().expect("session mutex poisoned").clear();
+    let token = make_session();
+    let mut response = (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response();
+    response
+        .headers_mut()
+        .insert(SET_COOKIE, cookie_header(&token, &headers).parse().unwrap());
+    Ok(response)
+}
+
 pub async fn logout(headers: HeaderMap) -> Response {
     clear_session(&headers);
     let mut response = (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response();
@@ -420,11 +496,42 @@ pub async fn logout(headers: HeaderMap) -> Response {
     response
 }
 
+fn single_path_segment(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|tail| !tail.is_empty() && !tail.contains('/'))
+}
+
+/// The master password protects camera inventory, credential mutations and
+/// destructive factory reset. Read-only status, panel switching, display controls,
+/// networking and integrations remain available without a camera session.
 fn requires_master_session(method: &Method, path: &str) -> bool {
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
     }
-    !(method == &Method::POST && path == "/api/auth/setup")
+
+    if *method == Method::POST
+        && (path == "/api/auth/change-password"
+            || matches!(
+                path,
+                "/api/auth/reset"
+                    | "/api/cameras"
+                    | "/api/cameras/bulk"
+                    | "/api/camera-credentials"
+                    | "/api/backup/export"
+                    | "/api/backup/restore"
+            ))
+    {
+        return true;
+    }
+
+    if (*method == Method::PUT || *method == Method::DELETE)
+        && (single_path_segment(path, "/api/cameras/")
+            || single_path_segment(path, "/api/camera-credentials/"))
+    {
+        return true;
+    }
+
+    false
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
@@ -437,7 +544,10 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
     let refreshed_session = if method == Method::POST
         && matches!(
             path.as_str(),
-            "/api/auth/logout" | "/api/auth/login" | "/api/auth/setup" | "/api/auth/reset"
+            "/api/auth/logout"
+                | "/api/auth/login"
+                | "/api/auth/setup"
+                | "/api/auth/change-password"
         ) {
         None
     } else {
@@ -461,9 +571,13 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
         return next.run(request).await;
     }
 
+    let password_change_session_valid = method == Method::POST
+        && path == "/api/auth/change-password"
+        && valid_session(request.headers());
     if requires_master_session(&method, &path)
         && !bearer_authorized(request.headers())
         && refreshed_session.is_none()
+        && !password_change_session_valid
     {
         return ApiError::Unauthorized.into_response();
     }
@@ -552,20 +666,50 @@ mod tests {
     }
 
     #[test]
-    fn requests_without_origin_remain_compatible_with_cli_clients() {
-        assert!(origin_is_same_origin(&HeaderMap::new()));
+    fn requests_without_origin_require_the_private_service_token() {
+        assert!(!origin_is_same_origin(&HeaderMap::new()));
     }
 
     #[test]
-    fn configuration_and_system_mutations_require_master_session() {
+    fn only_camera_configuration_mutations_require_master_session() {
         for (method, path) in [
             (Method::POST, "/api/cameras"),
-            (Method::GET, "/api/camera-credentials"),
+            (Method::POST, "/api/cameras/bulk"),
+            (Method::PUT, "/api/cameras/front"),
+            (Method::DELETE, "/api/cameras/front"),
             (Method::POST, "/api/camera-credentials"),
             (Method::PUT, "/api/camera-credentials/profile-1"),
             (Method::DELETE, "/api/camera-credentials/profile-1"),
-            (Method::PUT, "/api/cameras/front"),
-            (Method::DELETE, "/api/cameras/front"),
+            (Method::POST, "/api/backup/export"),
+            (Method::POST, "/api/backup/restore"),
+        ] {
+            assert!(
+                requires_master_session(&method, path),
+                "camera configuration must require master-password protection: {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_only_panel_and_operational_routes_do_not_require_master_session() {
+        for (method, path) in [
+            (Method::GET, "/api/cameras"),
+            (Method::GET, "/api/camera-credentials"),
+            (Method::GET, "/api/camera-credentials/profile-1"),
+            (Method::GET, "/api/panels"),
+            (Method::GET, "/api/status"),
+            (Method::GET, "/api/logs"),
+            (Method::GET, "/api/network"),
+            (Method::GET, "/api/matter/status"),
+            (Method::POST, "/api/pause"),
+            (Method::POST, "/api/resume"),
+            (Method::POST, "/api/tv/show"),
+            (Method::POST, "/api/tv/return"),
+            (Method::POST, "/api/grid"),
+            (Method::POST, "/api/fullscreen"),
+            (Method::POST, "/api/cameras/front/test"),
+            (Method::POST, "/api/network/wifi/scan"),
+            (Method::POST, "/api/discovery/rtsp"),
             (Method::POST, "/api/panels"),
             (Method::PUT, "/api/panels/garage"),
             (Method::DELETE, "/api/panels/garage"),
@@ -576,62 +720,20 @@ mod tests {
             (Method::POST, "/api/matter/admin/commissioning/revoke"),
             (Method::DELETE, "/api/matter/admin/fabrics/2"),
             (Method::POST, "/api/matter/admin/reset"),
-            (Method::POST, "/api/matter/commissioning/open"),
-            (Method::POST, "/api/matter/commissioning/close"),
             (Method::POST, "/api/network/apply"),
-            (Method::POST, "/api/network/confirm"),
-            (Method::POST, "/api/network/rollback"),
             (Method::POST, "/api/network/camera-bridge/apply"),
-            (Method::POST, "/api/network/camera-bridge/confirm"),
-            (Method::POST, "/api/network/camera-bridge/rollback"),
-            (Method::DELETE, "/api/network/camera-bridge"),
-            (Method::POST, "/api/network/forwarding"),
-            (Method::POST, "/api/network/forwarding/rule-1/confirm"),
-            (Method::DELETE, "/api/network/forwarding/rule-1"),
-            (Method::PUT, "/api/network/profiles/uuid-1"),
-            (Method::DELETE, "/api/network/profiles/uuid-1"),
             (Method::POST, "/api/restart"),
             (Method::POST, "/api/update/install"),
-            (Method::POST, "/api/reload"),
         ] {
             assert!(
-                requires_master_session(&method, path),
-                "expected master-password protection: {method} {path}"
+                !requires_master_session(&method, path),
+                "non-camera operation must not require the camera master password: {method} {path}"
             );
         }
     }
 
     #[test]
-    fn discovery_and_playback_routes_require_web_login() {
-        for path in [
-            "/api/backup/export",
-            "/api/backup/restore",
-            "/api/discovery/onvif",
-            "/api/discovery/onvif/device-info",
-            "/api/discovery/onvif/profiles",
-            "/api/discovery/onvif/stream-uri",
-            "/api/discovery/nvr/channels",
-            "/api/discovery/rtsp",
-            "/api/network/wifi/scan",
-            "/api/network/camera-bridge/validate",
-            "/api/pause",
-            "/api/resume",
-            "/api/tv/show",
-            "/api/tv/return",
-            "/api/grid",
-            "/api/fullscreen",
-            "/api/cameras/front/test",
-            "/api/panels/garage/activate",
-        ] {
-            assert!(
-                requires_master_session(&Method::POST, path),
-                "operational route must be protected by Web Manager login: POST {path}"
-            );
-        }
-    }
-
-    #[test]
-    fn unclassified_mutations_are_protected_by_default() {
+    fn unclassified_routes_do_not_accidentally_become_camera_password_gates() {
         for (method, path) in [
             (Method::POST, "/api/new-feature/mutate"),
             (Method::PATCH, "/api/cameras/front"),
@@ -641,31 +743,8 @@ mod tests {
             (Method::POST, "/api/panels/garage/activate/extra"),
         ] {
             assert!(
-                requires_master_session(&method, path),
-                "unclassified mutation must default to protected: {method} {path}"
-            );
-        }
-    }
-
-    #[test]
-    fn read_only_and_operational_routes_require_web_login() {
-        for (method, path) in [
-            (Method::GET, "/api/cameras"),
-            (Method::GET, "/api/matter/admin/fabrics"),
-            (Method::GET, "/api/status"),
-            (Method::GET, "/api/logs"),
-            (Method::POST, "/api/cameras/front/test"),
-            (Method::POST, "/api/network/wifi/scan"),
-            (Method::POST, "/api/discovery/rtsp"),
-            (Method::POST, "/api/pause"),
-            (Method::POST, "/api/resume"),
-            (Method::POST, "/api/tv/show"),
-            (Method::POST, "/api/tv/return"),
-            (Method::POST, "/api/panels/garage/activate"),
-        ] {
-            assert!(
-                requires_master_session(&method, path),
-                "Web Manager API route must require login: {method} {path}"
+                !requires_master_session(&method, path),
+                "unclassified operation is not a camera configuration mutation: {method} {path}"
             );
         }
     }
@@ -682,7 +761,8 @@ mod tests {
             HeaderValue::from_static("http://wallvision.local"),
         );
         assert!(same_origin_browser_request(&headers));
-        assert!(requires_master_session(&Method::POST, "/api/restart"));
+        assert!(requires_master_session(&Method::POST, "/api/cameras"));
+        assert!(!requires_master_session(&Method::POST, "/api/restart"));
         assert!(requires_master_session(&Method::POST, "/api/backup/export"));
         headers.insert(
             axum::http::header::ORIGIN,

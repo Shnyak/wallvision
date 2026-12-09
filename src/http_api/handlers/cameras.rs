@@ -708,6 +708,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saved_credential_profile_replaces_userinfo_and_percent_encodes_reserved_characters() {
+        let profile = crate::config::CameraCredentialProfile {
+            name: "test".into(),
+            username: "cam user".into(),
+            password: "p@ss:word".into(),
+        };
+        assert_eq!(
+            apply_profile_to_url("rtsp://old:secret@10.0.0.6:554/stream?channel=2", &profile)
+                .unwrap(),
+            "rtsp://cam%20user:p%40ss%3Aword@10.0.0.6:554/stream?channel=2"
+        );
+    }
+
+    #[test]
     fn masked_url_preserves_existing_credentials() {
         assert_eq!(
             restore_masked_credentials(

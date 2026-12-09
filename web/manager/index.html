@@ -68,32 +68,15 @@
           <nav class="tabs admin-subnav" aria-label="Инструменты администрирования">
             <button class="tab active" type="button" data-admin-page="logs">Журнал WallVision</button>
             <button class="tab" type="button" data-admin-page="updates">Обновление или Откат</button>
+            <button class="tab" type="button" data-admin-page="settings">Настройки</button>
           </nav>
           <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
         </div>
         <section id="admin-page-logs" class="admin-page">
+          
+          
           <div class="panel system-tools">
-            <h2>Смена мастер-пароля</h2>
-            <p class="muted">Изменяет пароль настройки камер. Конфигурация камер и сохранённые учётные данные не затрагиваются.</p>
-            <form id="master-password-change-form" class="form-grid">
-              <label>Текущий пароль<input id="master-password-current" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required></label>
-              <label>Новый пароль<input id="master-password-new" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
-              <label>Повторите новый пароль<input id="master-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
-              <div class="actions wide"><button type="submit">Изменить мастер-пароль</button></div>
-              <p id="master-password-change-message" class="muted wide" role="status"></p>
-            </form>
-          </div>
-          <div id="reset-panel" class="panel system-tools" hidden>
-            <h2>Полный сброс WallVision</h2>
-            <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся. Для выполнения требуется активный сеанс настройки камер.</p>
-            <form id="reset-form" class="form-grid">
-              <label>Для подтверждения введите: WV<input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required></label>
-              <div class="actions wide"><button id="reset-submit" class="danger" type="submit">Выполнить полный сброс</button></div>
-              <p id="reset-message" class="muted wide" role="status"></p>
-            </form>
-          </div>
-          <div class="panel system-tools">
-            <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
+            <div class="section-heading"><div><h2>Журнал WallVision</h2></div></div>
             <div class="actions">
               <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>
               <button id="logs-refresh" class="secondary" type="button">Обновить журнал</button>
@@ -110,12 +93,42 @@
             <p id="update-message" class="muted">Сведения об обновлении появятся после открытия списка версий.</p>
             <ol id="update-steps" class="update-steps" aria-label="Этапы обновления"></ol>
             <p id="update-result" class="update-result" hidden></p>
-            <progress id="update-progress" class="update-progress" max="100" hidden></progress>
-            <p id="update-progress-text" class="muted" hidden></p>
             <h3>Журнал установки</h3>
             <pre id="update-log" class="update-log" hidden></pre>
           </div>
         </section>
+        <section id="admin-page-settings" class="admin-page" hidden>
+          <div class="panel system-tools">
+            <h2>Настройки</h2>
+            <button id="password-change-open" type="button">Сменить пароль</button>
+          </div>
+          <div id="reset-panel" class="panel system-tools" hidden>
+            <h2>Полный сброс WallVision</h2>
+            <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся. Для выполнения требуется активный сеанс настройки камер.</p>
+            <form id="reset-form" class="form-grid">
+              <label>Для подтверждения введите: WV<input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required></label>
+              <div class="actions wide"><button id="reset-submit" class="danger" type="submit">Выполнить полный сброс</button></div>
+              <p id="reset-message" class="muted wide" role="status"></p>
+            </form>
+          </div>
+        </section>
+        <dialog id="master-password-change-dialog" class="manager-dialog password-change-dialog" aria-labelledby="master-password-change-title">
+          <div class="dialog-content">
+            <h2 id="master-password-change-title">Смена пароля WEB</h2>
+            <form id="master-password-change-form" class="password-change-form">
+              <div class="password-change-fields">
+                <label>Текущий пароль<input id="master-password-current" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required></label>
+                <label>Новый пароль<input id="master-password-new" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+                <label>Повторите новый пароль<input id="master-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+              </div>
+              <p id="master-password-change-message" class="muted" role="status"></p>
+              <div class="actions dialog-actions">
+                <button id="master-password-change-close" class="secondary" type="button">Закрыть</button>
+                <button type="submit">Сменить пароль</button>
+              </div>
+            </form>
+          </div>
+        </dialog>
         <dialog id="update-version-dialog" class="manager-dialog">
           <div class="dialog-content">
             <div class="section-heading"><div><h2>Выбор версии WallVision</h2><p id="update-current-version" class="muted"></p></div></div>

@@ -6,6 +6,7 @@ service account, then starts a separate transient systemd worker. The worker
 survives package hooks restarting the API and updater socket units.
 """
 import fcntl
+import http.client
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import re
 import selectors
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -52,6 +54,9 @@ def log(message):
     ).isoformat()
     entry = f"{timestamp} {safe}"
     print(entry, file=sys.stderr, flush=True)
+    # Every worker message is also a heartbeat, including quiet package-manager
+    # phases that do not advance the high-level stage.
+    _write_status(heartbeat_at=timestamp)
     STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
     with LOG_PATH.open("a", encoding="utf-8") as stream:
         stream.write(entry + "\n")
@@ -164,6 +169,24 @@ def get_installed_package_version(name):
         timeout=10,
     ).strip()
 
+
+def verify_installed_release(version, package_name):
+    """Confirm dpkg installed the requested release and systemd started it."""
+    installed_version = get_installed_package_version(package_name)
+    installed_release = installed_version.rsplit("-", 1)[0]
+    if installed_release != version:
+        raise RuntimeError(
+            "Installed package version mismatch: expected "
+            + version + ", found " + installed_version
+        )
+    run_logged(
+        ["systemctl", "is-active", "wallvision.service"],
+        timeout_seconds=30,
+        phase="service-check",
+    )
+    return installed_version
+
+
 def installed_package_name():
     """Return the sole supported package identity."""
     return "wallvision" if is_package_installed("wallvision") else None
@@ -207,11 +230,109 @@ def package_install_command(package, ffmpeg_version):
     ]
 
 
-def request_json(url):
+def _interface_ipv4_address(interface):
+    """Require the selected device to exist and own a usable IPv4 address."""
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+        raise OSError("Invalid network interface name")
+    try:
+        socket.if_nametoindex(interface)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            request = struct.pack("256s", interface.encode("ascii")[:15])
+            response = fcntl.ioctl(probe.fileno(), 0x8915, request)
+        address = socket.inet_ntoa(response[20:24])
+    except OSError as error:
+        raise OSError("Selected network interface is unavailable or has no IPv4 address: " + interface) from error
+    if address == "0.0.0.0" or address.startswith("127."):
+        raise OSError("Selected network interface has no usable IPv4 address: " + interface)
+    return address
+
+
+def _bound_socket(host, port, timeout_seconds, interface):
+    """Create a TCP socket pinned to one Linux network device."""
+    _interface_ipv4_address(interface)
+    last_error = None
+    for family, socktype, proto, _canonname, address in socket.getaddrinfo(
+        host, port, 0, socket.SOCK_STREAM
+    ):
+        sock = socket.socket(family, socktype, proto)
+        try:
+            sock.settimeout(timeout_seconds)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
+                            interface.encode("ascii") + b"\0")
+            sock.connect(address)
+            return sock
+        except OSError as error:
+            last_error = error
+            sock.close()
+    raise OSError("Could not connect through interface " + interface + ": " + str(last_error))
+
+
+class _InterfaceHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, interface, **kwargs):
+        self.interface = interface
+        super().__init__(host, **kwargs)
+
+    def connect(self):
+        self.sock = _bound_socket(self.host, self.port, self.timeout, self.interface)
+        if self._tunnel_host:
+            self._tunnel()
+
+
+class _InterfaceHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, interface, **kwargs):
+        self.interface = interface
+        super().__init__(host, **kwargs)
+
+    def connect(self):
+        self.sock = _bound_socket(self.host, self.port, self.timeout, self.interface)
+        if self._tunnel_host:
+            self._tunnel()
+        server_hostname = self._tunnel_host or self.host
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
+
+
+class _InterfaceHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, interface):
+        super().__init__()
+        self.interface = interface
+
+    def http_open(self, request):
+        return self.do_open(
+            lambda host, **kwargs: _InterfaceHTTPConnection(
+                host, interface=self.interface, **kwargs
+            ), request
+        )
+
+
+class _InterfaceHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, interface):
+        super().__init__()
+        self.interface = interface
+
+    def https_open(self, request):
+        return self.do_open(
+            lambda host, **kwargs: _InterfaceHTTPSConnection(
+                host, interface=self.interface, **kwargs
+            ), request, context=self._context
+        )
+
+
+def open_update_url(request, timeout_seconds, interface=None):
+    if not interface:
+        return urllib.request.urlopen(request, timeout=timeout_seconds)
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+        raise RuntimeError("Invalid network interface name")
+    opener = urllib.request.build_opener(
+        _InterfaceHTTPHandler(interface), _InterfaceHTTPSHandler(interface)
+    )
+    return opener.open(request, timeout=timeout_seconds)
+
+
+def request_json(url, interface=None):
     req = urllib.request.Request(
         url, headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
     )
-    with urllib.request.urlopen(req, timeout=20) as response:
+    with open_update_url(req, 20, interface) as response:
         return json.load(response)
 
 
@@ -258,8 +379,13 @@ def install_latest_release(preserve_log=False):
         if not preserve_log:
             LOG_PATH.write_text("", encoding="utf-8")
             os.chmod(LOG_PATH, 0o644)
+        interface = os.environ.get("WALLVISION_UPDATE_INTERFACE", "").strip() or None
+        if interface and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+            raise RuntimeError("Invalid selected network interface")
+        network_address = _interface_ipv4_address(interface) if interface else None
+        _write_status(network_interface=interface or "automatic", network_address=network_address)
         event("release", "$ GET " + RELEASE_API)
-        release = request_json(RELEASE_API)
+        release = request_json(RELEASE_API, interface)
         tag = str(release.get("tag_name", ""))
         version = tag[1:] if tag.startswith("v") else tag
         if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version):
@@ -279,6 +405,7 @@ def install_latest_release(preserve_log=False):
             raise RuntimeError("WallVision package is not installed")
         event("prepare", "$ dpkg-query -W -f=${Version} " + installed_package)
         current_package_version = get_installed_package_version(installed_package)
+        _write_status(previous_version=current_package_version)
         installed_release_version = current_package_version.rsplit("-", 1)[0]
         if installed_release_version == version:
             event("complete", "Уже установлена последняя версия " + version, "success",
@@ -309,7 +436,7 @@ def install_latest_release(preserve_log=False):
                 asset["browser_download_url"], headers={"User-Agent": USER_AGENT}
             )
             hasher = hashlib.sha256()
-            with urllib.request.urlopen(req, timeout=60) as response, package.open("wb") as out:
+            with open_update_url(req, 60, interface) as response, package.open("wb") as out:
                 total = int(response.headers.get("Content-Length", "0") or 0)
                 downloaded = 0
                 last_reported = -10
@@ -374,8 +501,13 @@ def install_latest_release(preserve_log=False):
                 timeout_seconds=900,
                 phase="install",
             )
-            event("complete", "Обновление WallVision завершено: " + version, "success",
-                  reboot_pending=True, exit_code=0,
+            event("verify-install", "Проверяю установленную версию пакета и запуск службы WallVision")
+            verified_version = verify_installed_release(version, installed_package)
+            _write_status(installed_version=verified_version)
+            event("complete", "Установка и проверка WallVision завершены: " + version,
+                  reboot_pending=True, exit_code=0)
+            event("reboot", "Перезагрузка Raspberry Pi после успешного обновления",
+                  "success", reboot_pending=True, exit_code=0,
                   finished_at=__import__("datetime").datetime.now(
                       __import__("datetime").timezone.utc
                   ).isoformat())
@@ -405,7 +537,12 @@ def main():
     connection, _ = server.accept()
     with connection:
         command = connection.makefile("rb").readline(64).decode("ascii", "replace").strip()
-        if command != "INSTALL":
+        parts = command.split(" ", 1)
+        if len(parts) != 2 or parts[0] != "INSTALL":
+            connection.sendall(b"0")
+            return 2
+        interface = "" if parts[1] == "auto" else parts[1]
+        if interface and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
             connection.sendall(b"0")
             return 2
 
@@ -447,6 +584,7 @@ def main():
                     "--collect",
                     "--unit=" + unit,
                     "--setenv=WALLVISION_UPDATE_UNIT=" + unit,
+                    *(["--setenv=WALLVISION_UPDATE_INTERFACE=" + interface] if interface else []),
                     "/usr/bin/python3",
                     __file__,
                     "--apply",

@@ -46,7 +46,7 @@ jobs:
                 -o Acquire::Retries=3 \
                 -o Acquire::http::Timeout=20 \
                 -o Acquire::https::Timeout=20 \
-                pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+                pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
                 libclang-dev libssl-dev clang; then
                 exit 0
               fi

@@ -64,7 +64,7 @@
           <h2>Состояние потоков и декодеров</h2>
           <div class="table-wrap">
             <table class="diagnostic-table">
-              <thead><tr><th>Камера</th><th>Декодер</th><th>Режим</th><th>Состояние</th><th>Причина fallback</th></tr></thead>
+              <thead><tr><th>Камера</th><th>Декодер</th><th>Режим</th><th>Разрешение источника → вывод</th><th>FPS</th><th>Состояние</th><th>Причина fallback</th></tr></thead>
               <tbody id="decoder-status-rows"></tbody>
             </table>
           </div>
@@ -91,12 +91,23 @@
         <section id="admin-page-updates" class="admin-page" hidden>
           <div class="panel system-tools">
             <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и обслуживание Raspberry Pi</p></div></div>
+            <div class="form-grid">
+              <label id="update-interface-wrap" class="wide" hidden>Сетевой интерфейс для загрузки
+                <select id="update-interface"><option value="auto">Автоматически (маршрут по умолчанию)</option></select>
+                <small>Выбор действует только на текущее обновление. Системные маршруты не изменяются.</small>
+              </label>
+            </div>
             <div class="actions">
               <button id="update-check" class="secondary" type="button">Проверить обновления</button>
               <button id="update-install" type="button" disabled>Установить обновление</button>
               <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
             </div>
             <p id="update-message" class="muted">Проверка обновлений выполняется вручную.</p>
+            <ol id="update-steps" class="update-steps" aria-label="Этапы обновления"></ol>
+            <p id="update-meta" class="muted">Длительность и последняя активность появятся после запуска.</p>
+            <progress id="update-progress" class="update-progress" max="100" hidden></progress>
+            <p id="update-progress-text" class="muted" hidden></p>
+            <h3>Подробный журнал установки</h3>
             <pre id="update-log" class="update-log" hidden></pre>
           </div>
         </section>
@@ -107,7 +118,7 @@
         <form id="camera-form" class="panel form-grid" hidden>
           <label>ID камеры<input id="camera-id" readonly placeholder="Создаётся автоматически"></label>
           <label>Имя камеры<input id="camera-name" required maxlength="64" placeholder="Например, Входная дверь"></label>
-          <label class="wide">RTSP URL<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
+          <label class="wide">RTSP URL для сетки (дополнительный поток; если его нет — основной)<input id="camera-url" type="text" required placeholder="rtsp://camera/stream"></label>
           <label>Логин RTSP<input id="camera-username" autocomplete="off"></label>
           <label>Пароль RTSP<input id="camera-password" type="password" autocomplete="new-password"></label>
           <label class="wide">Сохранённые учётные данные<select id="camera-credential-profile"><option value="">Не использовать набор</option></select></label>
@@ -150,6 +161,10 @@
             <button id="discovery-add-selected" type="button" disabled>Добавить выбранные</button>
           </div>
           <div id="discovery-list" class="list"></div>
+          <details id="discovery-added-details" class="discovery-added-details" hidden>
+            <summary>Уже добавлены (0)</summary>
+            <div id="discovery-added-list" class="list"></div>
+          </details>
         </section>
         <div id="nvr-panel" class="panel nvr-panel">
           <div class="section-heading">
@@ -175,7 +190,6 @@
             <div class="form-grid">
               <label>Производитель<select id="nvr-manual-vendor"><option value="hikvision">Hikvision</option><option value="dahua">Dahua</option></select></label>
               <label>Номер канала<input id="nvr-manual-channel" type="number" min="1" max="64" value="1"></label>
-              <label>Поток<select id="nvr-manual-stream"><option value="main">Основной</option><option value="sub">Дополнительный</option></select></label>
               <button id="nvr-manual-add" type="button">Подставить RTSP URL в форму камеры</button>
             </div>
           </details>

@@ -42,9 +42,12 @@ fn main() {
     let mut builder = bindgen::Builder::default()
         .header("src/native/wrapper.h")
         .allowlist_type("AV.*")
+        .allowlist_type("Sws.*")
         .allowlist_type("cec_.*")
         .allowlist_function("av.*")
+        .allowlist_function("sws.*")
         .allowlist_var("AV.*")
+        .allowlist_var("SWS_.*")
         .allowlist_var("CEC_.*")
         .layout_tests(false)
         .generate_comments(false)
@@ -75,4 +78,5 @@ fn main() {
     println!("cargo:rustc-link-lib=avcodec");
     println!("cargo:rustc-link-lib=avformat");
     println!("cargo:rustc-link-lib=avutil");
+    println!("cargo:rustc-link-lib=swscale");
 }

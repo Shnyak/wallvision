@@ -2,7 +2,11 @@
 import ast
 import importlib.util
 import inspect
+import http.server
+import threading
 import subprocess
+import ssl
+import urllib.request
 import sys
 import time
 import unittest
@@ -83,6 +87,23 @@ class UpdateHelperTests(unittest.TestCase):
         with patch.object(helper, "is_package_installed", side_effect=lambda name: name == "ffmpeg"):
             self.assertEqual(helper.missing_runtime_packages(), ["fonts-dejavu-core"])
 
+    def test_verify_installed_release_checks_package_version_and_service(self):
+        with patch.object(helper, "get_installed_package_version", return_value="0.4.5-1"), \
+             patch.object(helper, "run_logged") as run_logged:
+            self.assertEqual(helper.verify_installed_release("0.4.5", "wallvision"), "0.4.5-1")
+        run_logged.assert_called_once_with(
+            ["systemctl", "is-active", "wallvision.service"],
+            timeout_seconds=30,
+            phase="service-check",
+        )
+
+    def test_verify_installed_release_rejects_wrong_package_version(self):
+        with patch.object(helper, "get_installed_package_version", return_value="0.4.4-1"), \
+             patch.object(helper, "run_logged") as run_logged:
+            with self.assertRaisesRegex(RuntimeError, "version mismatch"):
+                helper.verify_installed_release("0.4.5", "wallvision")
+        run_logged.assert_not_called()
+
 
     def test_installed_package_accepts_only_wallvision(self):
         with patch.object(helper, "is_package_installed", side_effect=lambda name: name == "wallvision"):
@@ -110,6 +131,76 @@ class UpdateHelperTests(unittest.TestCase):
             [],
         )
 
+
+    def test_selected_interface_requires_existing_ipv4_address(self):
+        with patch.object(helper.socket, "if_nametoindex", return_value=7):
+            with patch.object(helper.socket, "socket") as socket_factory:
+                with patch.object(helper.fcntl, "ioctl", return_value=b"\0" * 20 + bytes([192, 168, 1, 23])):
+                    socket_factory.return_value.__enter__.return_value.fileno.return_value = 5
+                    self.assertEqual(helper._interface_ipv4_address("wlan1"), "192.168.1.23")
+        with patch.object(helper.socket, "if_nametoindex", side_effect=OSError("missing")):
+            with self.assertRaisesRegex(OSError, "unavailable or has no IPv4"):
+                helper._interface_ipv4_address("wlan9")
+
+    def test_selected_interface_name_is_validated_before_network_access(self):
+        request = urllib.request.Request("https://example.invalid/release")
+        with self.assertRaisesRegex(RuntimeError, "Invalid network interface"):
+            helper.open_update_url(request, 1, "wlan 0")
+
+    def test_interface_https_handler_keeps_certificate_verification_enabled(self):
+        handler = helper._InterfaceHTTPSHandler("wlan0")
+        self.assertTrue(handler._context.check_hostname)
+        self.assertEqual(handler._context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_selected_interface_is_used_for_each_http_redirect(self):
+        requests = []
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            target = None
+            def do_GET(self):
+                if self.path == "/start":
+                    self.send_response(302)
+                    self.send_header("Location", self.target)
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"asset")
+            def log_message(self, *_args):
+                pass
+
+        destination = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        destination_thread = threading.Thread(target=destination.serve_forever, daemon=True)
+        destination_thread.start()
+        source = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        RedirectHandler.target = "http://127.0.0.1:%d/asset" % destination.server_port
+        source_thread = threading.Thread(target=source.serve_forever, daemon=True)
+        source_thread.start()
+        original_connect = helper.socket.create_connection
+
+        def fake_bound_socket(host, port, timeout, interface):
+            requests.append((port, interface))
+            return original_connect((host, port), timeout=timeout)
+
+        try:
+            request = urllib.request.Request("http://127.0.0.1:%d/start" % source.server_port)
+            with patch.object(helper, "_bound_socket", side_effect=fake_bound_socket):
+                with helper.open_update_url(request, 3, "wlan1") as response:
+                    self.assertEqual(response.read(), b"asset")
+            self.assertEqual([port for port, _iface in requests],
+                             [source.server_port, destination.server_port])
+            self.assertEqual([iface for _port, iface in requests], ["wlan1", "wlan1"])
+        finally:
+            source.shutdown()
+            destination.shutdown()
+            source.server_close()
+            destination.server_close()
+
+    def test_selected_interface_failure_never_falls_back_to_default_route(self):
+        request = urllib.request.Request("https://example.invalid/release")
+        with patch.object(helper, "_bound_socket", side_effect=OSError("interface disconnected")):
+            with patch.object(urllib.request, "urlopen", side_effect=AssertionError("default route fallback")):
+                with self.assertRaisesRegex(OSError, "interface disconnected"):
+                    helper.open_update_url(request, 1, "wlan1")
 
     def test_updater_state_is_separate_from_credential_vault(self):
         self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-update"))

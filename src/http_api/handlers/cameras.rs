@@ -18,10 +18,14 @@ use tokio::sync::Semaphore;
 use tracing::{info, warn};
 
 use crate::http_api::errors::ApiError;
-use crate::http_api::models::{CameraCreatedResponse, CameraDto, CameraTestResponse, OkResponse};
+use crate::http_api::models::{
+    CameraBulkCreateRequest, CameraBulkCreatedResponse, CameraCreatedResponse, CameraDto,
+    CameraTestResponse, OkResponse,
+};
 use crate::http_api::state::{AppState, WallCommand};
 
 static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);
+static METADATA_SEMAPHORE: Semaphore = Semaphore::const_new(2);
 
 /// `GET /api/cameras` — list all cameras with runtime info.
 pub async fn list_cameras(State(state): State<AppState>) -> Result<Json<Vec<CameraDto>>, ApiError> {
@@ -92,6 +96,92 @@ pub async fn create_camera(
     state.publish_config(candidate).await;
     info!(camera_id = %id, camera_name = %dto.name, "camera registered");
     Ok((StatusCode::CREATED, Json(CameraCreatedResponse { id })))
+}
+
+/// `POST /api/cameras/bulk` — validate and register a group in one config transaction.
+pub async fn create_cameras_bulk(
+    State(state): State<AppState>,
+    Json(request): Json<CameraBulkCreateRequest>,
+) -> Result<(StatusCode, Json<CameraBulkCreatedResponse>), ApiError> {
+    if request.cameras.is_empty() || request.cameras.len() > 64 {
+        return Err(ApiError::bad_request(
+            "bulk import must contain between 1 and 64 cameras",
+        ));
+    }
+    let _config_guard = state.config_update_lock.lock().await;
+    let old_config = state.config.read().await.clone();
+    let mut candidate = old_config.clone();
+    let mut entries = Vec::with_capacity(request.cameras.len());
+    let mut ids = std::collections::HashSet::new();
+
+    for dto in request.cameras {
+        if dto.name.trim().is_empty() || dto.url.is_empty() {
+            return Err(ApiError::bad_request(
+                "every camera needs a name and main RTSP URL",
+            ));
+        }
+        if !dto.url.starts_with("rtsp://") && !dto.url.starts_with("rtspt://") {
+            return Err(ApiError::bad_request("camera url must be an rtsp:// URL"));
+        }
+        if dto
+            .fullscreen_url
+            .as_deref()
+            .is_some_and(|url| !url.starts_with("rtsp://") && !url.starts_with("rtspt://"))
+        {
+            return Err(ApiError::bad_request(
+                "fullscreen_url must be an rtsp:// URL",
+            ));
+        }
+        let id = if dto.generate_id {
+            format!("cam_{}", uuid::Uuid::new_v4().simple())
+        } else if !dto.id.trim().is_empty() {
+            dto.id.clone()
+        } else {
+            dto.name.clone()
+        };
+        if id.is_empty()
+            || id.len() > 48
+            || !id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+        {
+            return Err(ApiError::bad_request("camera ID must contain only ASCII letters, digits, '_' or '-' and be at most 48 characters"));
+        }
+        if candidate.feeds.contains_key(&id) || !ids.insert(id.clone()) {
+            return Err(ApiError::conflict(format!(
+                "camera ID {id:?} already exists"
+            )));
+        }
+        let config = dto.to_feed_config();
+        candidate.feeds.insert(id.clone(), config.clone());
+        entries.push((id, config, dto.name));
+    }
+
+    candidate.validate()?;
+    state.persist_config(&candidate)?;
+    let mut created: Vec<String> = Vec::with_capacity(entries.len());
+    for (id, config, name) in &entries {
+        if !state.add_camera(id.clone(), config.clone()).await {
+            for created_id in &created {
+                let _ = state.feeds_pool.remove_feed(created_id).await;
+            }
+            state.persist_config(&old_config).map_err(|rollback| {
+                ApiError::Internal(format!(
+                    "bulk camera creation failed and config rollback failed: {rollback}"
+                ))
+            })?;
+            return Err(ApiError::conflict(format!(
+                "camera ID {id:?} already exists"
+            )));
+        }
+        created.push(id.clone());
+        info!(camera_id = %id, camera_name = %name, "camera registered by bulk import");
+    }
+    state.publish_config(candidate).await;
+    Ok((
+        StatusCode::CREATED,
+        Json(CameraBulkCreatedResponse { ids: created }),
+    ))
 }
 
 /// `PUT /api/cameras/{id}` — update camera settings without changing its ID.
@@ -200,6 +290,96 @@ pub async fn delete_camera(
     let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
     info!(camera_id = id, "camera removed");
     Ok(Json(OkResponse::ok()))
+}
+
+/// GET /api/cameras/{name}/metadata — inspect main and secondary RTSP video streams.
+pub async fn camera_metadata(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let feed = state
+        .feeds_pool
+        .get(&name)
+        .await
+        .ok_or_else(|| ApiError::not_found(format!("camera {name:?} not found")))?;
+    let main_url = feed
+        .config
+        .fullscreen_url
+        .clone()
+        .unwrap_or_else(|| feed.config.url.clone());
+    let secondary_url = feed
+        .config
+        .fullscreen_url
+        .as_ref()
+        .map(|_| feed.config.url.clone());
+    let (main, secondary) = tokio::join!(probe_video_metadata(&main_url), async {
+        match secondary_url.as_deref() {
+            Some(url) if !url.is_empty() => probe_video_metadata(url).await,
+            _ => None,
+        }
+    });
+    Ok(Json(
+        serde_json::json!({ "main": main, "secondary": secondary }),
+    ))
+}
+
+/// Return only public video characteristics; never expose URLs or ffprobe diagnostics.
+async fn probe_video_metadata(url: &str) -> Option<serde_json::Value> {
+    let _permit = METADATA_SEMAPHORE.acquire().await.ok()?;
+    let mut command = Command::new("ffprobe");
+    command
+        .args([
+            "-v",
+            "error",
+            "-rtsp_transport",
+            "tcp",
+            "-timeout",
+            "5000000",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,avg_frame_rate,r_frame_rate",
+            "-of",
+            "json",
+        ])
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(8), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    let stream = parsed.get("streams")?.as_array()?.first()?;
+    let width = stream.get("width")?.as_u64()?;
+    let height = stream.get("height")?.as_u64()?;
+    let rate = stream
+        .get("avg_frame_rate")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| *value != "0/0")
+        .or_else(|| {
+            stream
+                .get("r_frame_rate")
+                .and_then(serde_json::Value::as_str)
+        })?;
+    let mut parts = rate.split('/');
+    let numerator = parts.next()?.parse::<f64>().ok()?;
+    let denominator = parts.next()?.parse::<f64>().ok()?;
+    if !numerator.is_finite() || !denominator.is_finite() || denominator <= 0.0 {
+        return None;
+    }
+    let fps = numerator / denominator;
+    if !fps.is_finite() || fps <= 0.0 {
+        return None;
+    }
+    Some(
+        serde_json::json!({ "width": width, "height": height, "fps": (fps * 100.0).round() / 100.0 }),
+    )
 }
 
 /// GET /api/cameras/{name}/snapshot — decode one small JPEG and exit.

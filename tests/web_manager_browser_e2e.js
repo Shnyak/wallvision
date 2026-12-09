@@ -105,6 +105,8 @@ async function main() {
     const updateInstallRequests = [];
     let cameraBridgeActive = false;
     let updateInstallStarted = false;
+    let updateStatusPollsAfterStart = 0;
+    let networkHasSecondUplink = false;
     let networkApplyUnauthorizedOnce = true;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
@@ -126,7 +128,7 @@ async function main() {
         }) });
       }
       if (url.pathname === "/api/update/install" && request.method() === "POST") {
-        updateInstallRequests.push({ method: request.method(), pathname: url.pathname });
+        updateInstallRequests.push({ method: request.method(), pathname: url.pathname, body: request.postDataJSON() });
         updateInstallStarted = true;
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
           ok: true,
@@ -135,9 +137,24 @@ async function main() {
         }) });
       }
       if (url.pathname === "/api/update/status" && request.method() === "GET") {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(updateInstallStarted
-          ? { status: "complete", phase: "complete", message: "Установка обновления смоделирована", log: "" }
-          : { status: "idle", phase: "idle", message: "Обновление ещё не запускалось", log: "" }) });
+        if (updateInstallStarted) {
+          updateStatusPollsAfterStart += 1;
+          const running = updateStatusPollsAfterStart === 1;
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(running
+            ? {
+                status: "running", phase: "install", message: "Установка пакета через APT/DPKG",
+                started_at: "2026-12-08T12:00:00Z",
+                log: "2026-12-08T12:00:01Z [install] dpkg начал распаковку пакета"
+              }
+            : {
+                status: "complete", phase: "complete", message: "Установка обновления смоделирована",
+                started_at: "2026-12-08T12:00:00Z",
+                log: "2026-12-08T12:00:01Z [install] dpkg начал распаковку пакета"
+              }) });
+        }
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          status: "idle", phase: "idle", message: "Обновление ещё не запускалось", log: ""
+        }) });
       }
       return route.continue();
     });
@@ -165,12 +182,12 @@ async function main() {
               interface: "lo", kind: "loopback", state: "connected",
               connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
               addresses: ["127.0.0.1/8"], gateway: null, routes: []
-            }, {
-              interface: "wlan1", kind: "wifi", state: "disconnected",
-              connection: null, mac: "02:00:00:00:50:02", driver: "test",
-              ssid: null, wifi_signal: null, wifi_security: null,
-              addresses: [], gateway: null, routes: []
-            }]
+            }].concat(networkHasSecondUplink ? [{
+              interface: "wlan1", kind: "wifi", state: "connected",
+              connection: "Guest", mac: "02:00:00:00:50:02", driver: "test",
+              ssid: "Guest", wifi_signal: 75, wifi_security: "WPA2",
+              addresses: ["192.168.2.20/24"], gateway: "192.168.2.1", routes: []
+            }] : [])
           })
         });
       }
@@ -253,11 +270,32 @@ async function main() {
       }) });
     });
 
+    await page.route("**/api/cameras/*/metadata", (route) => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ main: { width: 2560, height: 1440, fps: 25 }, secondary: { width: 640, height: 360, fps: 15 } })
+    }));
     await page.route("**/api/discovery/onvif", async (route) => {
       if (route.request().method() === "POST") {
         return route.fulfill({
           status: 200, contentType: "application/json",
           body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [] })
+        });
+      }
+      return route.continue();
+    });
+    await page.route("**/api/discovery/nvr/channels", async (route) => {
+      if (route.request().method() === "POST"
+          && route.request().postDataJSON()?.host === "192.168.50.20") {
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            vendor: "Hikvision", model: "DS-7608",
+            channels: [{
+              channel: 2, name: "8-2", online: true, source_ip: "192.168.1.82",
+              main_stream_path: "/Streaming/Channels/201",
+              sub_stream_path: "/Streaming/Channels/202"
+            }]
+          })
         });
       }
       return route.continue();
@@ -272,8 +310,12 @@ async function main() {
             devices: [{
               host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
               vendor: "Hikvision", requires_auth: true,
-              candidates: [{ label: "Основной поток", path: "/Streaming/Channels/101",
-                uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" }]
+              candidates: [
+                { label: "Основной поток", path: "/Streaming/Channels/101",
+                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" },
+                { label: "Дополнительный поток", path: "/Streaming/Channels/102",
+                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/102" }
+              ]
             }]
           })
         });
@@ -302,6 +344,8 @@ async function main() {
       () => document.querySelector("#camera-list")?.textContent.includes("yard"),
       "Initial camera list did not load"
     );
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("2560×1440 · 25 FPS"),
+      "Camera list did not render independently probed main/secondary stream metadata");
     const buildDateValue = await page.locator("#status-grid .stat")
       .filter({ hasText: "Сборка по коммиту" }).locator("strong").textContent();
     assert.match(buildDateValue, /^\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}$/,
@@ -351,6 +395,7 @@ async function main() {
       "Web Manager log page did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    networkHasSecondUplink = true;
     await page.locator('[data-admin-page="updates"]').click();
     assert.equal(await page.locator("#update-check").isVisible(), true);
     await page.locator("#update-check").click();
@@ -358,10 +403,26 @@ async function main() {
       "Web Manager did not display the simulated release candidate");
     assert.equal(await page.locator("#update-install").isEnabled(), true);
     assert.equal(await page.locator("#update-install").getAttribute("data-version"), "0.4.3");
+    await waitFor(page, () => document.querySelector("#update-interface option[value='wlan1']") !== null,
+      "Updater did not load the eligible network interfaces");
+    assert.equal(await page.locator("#update-interface-wrap").isVisible(), true,
+      "Updater must ask which uplink to use when multiple eligible interfaces exist");
+    assert.match(await page.locator("#update-interface option[value='wlan1']").textContent(), /Guest.*192\.168\.2\.20.*шлюз 192\.168\.2\.1/);
+    await page.locator("#update-interface").selectOption("wlan1");
     await page.locator("#update-install").click();
+    await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("ВЫПОЛНЯЕТСЯ"),
+      "Web Manager did not show the active installation state");
+    assert.equal(await page.locator("#update-progress").isVisible(), true,
+      "Web Manager did not show indeterminate progress during package installation");
+    assert.match(await page.locator("#update-progress-text").textContent(), /Точный процент.*недоступен/);
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
-      "Web Manager did not display the simulated installation status");
-    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install" }]);
+      "Web Manager did not automatically refresh to the completed installation state", 10000);
+    assert.match(await page.locator("#update-log").textContent(), /dpkg начал распаковку/);
+    assert.match(await page.locator("#update-meta").textContent(), /Последняя активность/);
+    assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
+      "Web Manager did not mark completed updater stages in the timeline");
+    assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
+    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: "wlan1" } }]);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);
@@ -421,6 +482,9 @@ async function main() {
 
     // Camera Bridge preflight is explicit, MAC-bound and read-only. It must not
     // silently select wlan0 or mutate any NetworkManager profile.
+    // Expose the second connected uplink before opening the Network tab so the
+    // bridge selector receives the same inventory as the updater multi-uplink test.
+    networkHasSecondUplink = true;
     await page.locator('[data-tab="network"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");
@@ -763,7 +827,6 @@ async function main() {
     await page.locator("#nvr-password").fill("p@ss:word");
     await page.locator("#nvr-manual-vendor").selectOption("dahua");
     await page.locator("#nvr-manual-channel").fill("2");
-    await page.locator("#nvr-manual-stream").selectOption("sub");
     await page.locator("#nvr-manual-add").click();
     await page.locator('[data-tab="cameras"]').click();
     await waitFor(
@@ -776,11 +839,15 @@ async function main() {
       await page.locator("#camera-url").inputValue(),
       "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=1"
     );
+    assert.equal(
+      await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/cam/realmonitor?channel=2&subtype=0",
+      "Manual NVR import must attach the main stream for fullscreen"
+    );
     await page.locator("#camera-cancel").click();
     await page.locator('[data-tab="discovery"]').click();
     await page.locator("#nvr-manual-vendor").selectOption("hikvision");
     await page.locator("#nvr-manual-channel").fill("1");
-    await page.locator("#nvr-manual-stream").selectOption("main");
     await page.locator("#nvr-manual-add").click();
     await page.locator('[data-tab="cameras"]').click();
     await waitFor(
@@ -791,12 +858,50 @@ async function main() {
     );
     assert.equal(
       await page.locator("#camera-url").inputValue(),
-      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101"
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/102"
     );
+    assert.equal(
+      await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://admin:p%40ss%3Aword@192.168.50.10:554/Streaming/Channels/101",
+      "Manual Hikvision import must attach the main stream for fullscreen"
+    );
+    await page.locator("#camera-cancel").click();
+
+    // Discovered NVR channels retain their recorder-provided name and both stream paths.
+    await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#nvr-host").fill("192.168.50.20");
+    await page.locator("#nvr-username").fill("admin");
+    await page.locator("#nvr-password").fill("nvr-secret");
+    await page.locator("#nvr-discover").click();
+    await waitFor(page, () => document.querySelector("#nvr-channel-list")?.textContent.includes("8-2"),
+      "NVR discovery did not render the recorder channel name");
+    assert.match(await page.locator("#nvr-status").textContent(), /оба доступных потока/,
+      "NVR discovery status still asks users to choose one stream");
+    await page.locator(".nvr-add-stream").click();
+    await page.locator('[data-tab="cameras"]').click();
+    await waitFor(page, () => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-name").value === "8-2",
+      "NVR channel name was not prefilled into the camera name");
+    assert.equal(await page.locator("#camera-url").inputValue(),
+      "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/202");
+    assert.equal(await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://admin:nvr-secret@192.168.50.20:554/Streaming/Channels/201");
+    await page.locator("#camera-submit").click();
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("8-2"),
+      "NVR channel was not saved with its source name");
+    const savedNvrCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "8-2"));
+    assert.equal(savedNvrCamera.url, "rtsp://••••••@192.168.50.20:554/Streaming/Channels/202",
+      "Camera API must redact RTSP credentials in the grid stream URL");
+    assert.equal(savedNvrCamera.fullscreen_url, "rtsp://••••••@192.168.50.20:554/Streaming/Channels/201",
+      "Camera API must redact RTSP credentials in the fullscreen stream URL");
 
     // RTSP scan results transfer a suggested path into the camera editor
     // without guessing credentials or embedding a password in the URI.
     await page.locator('[data-tab="discovery"]').click();
+    await waitFor(page, () => document.querySelector('#discovery-interface option[value="wlan0"]') !== null,
+      "Discovery did not load the connected Wi-Fi adapter");
+    await page.locator("#discovery-interface").selectOption("wlan0");
     await waitFor(page, () => document.querySelector("#discovery-subnet")?.value === "192.168.1.0/24",
       "Primary discovery subnet was not derived from the selected network adapter");
     assert.equal(await page.locator("#discovery-interface option").first().textContent(), "Все");
@@ -804,6 +909,8 @@ async function main() {
     await page.locator("#discover-all").click();
     await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
       "Combined ONVIF/RTSP discovery result did not render");
+    assert.equal(await page.locator(".discovery-camera-status").first().textContent(), "Не добавлена",
+      "Newly discovered camera must be marked as not added");
     await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),
       "Discovery did not finish with an explicit Готово status");
     const discoveryProgressText = await page.locator("#discovery-progress").textContent();
@@ -817,6 +924,14 @@ async function main() {
     await page.locator("#discovery-add-selected").click();
     await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),
       "Bulk camera import did not create the selected camera");
+    await waitFor(page, () => document.querySelector(".discovery-camera-status")?.textContent === "Уже добавлена в WallVision",
+      "Discovery result did not refresh its already-added status after camera creation");
+    const importedDiscoveryCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "camera_192_168_1_30_p554"));
+    assert.equal(importedDiscoveryCamera.url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102",
+      "Bulk import must use the detected secondary stream for grid view and keep credentials masked");
+    assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101",
+      "Bulk import must use the detected main stream for fullscreen and keep credentials masked");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
     // Exercise RTSP handoff while the camera editor is already open. The
@@ -825,14 +940,24 @@ async function main() {
     await page.locator("#camera-add-toggle").click();
     assert.equal(await page.locator("#camera-form").isVisible(), true);
     await page.locator('[data-tab="discovery"]').click();
+    await page.locator("#discovery-added-details").evaluate((node) => { node.open = true; });
     await page.locator(".discovery-add-stream").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
-      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
-      "RTSP candidate was not transferred to the camera editor");
+      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/102"
+      && document.querySelector("#camera-fullscreen").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
+      "RTSP main and secondary candidates were not transferred to the camera editor");
     const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
     assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
+    await page.locator("#camera-submit").click();
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30 (554)"),
+      "Single-camera RTSP import did not save the selected camera");
+    const importedSingleCamera = await page.evaluate(async () =>
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "Камера 192.168.1.30 (554)"));
+    assert.equal(importedSingleCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/102",
+      "Single import must save the secondary stream for grid view");
+    assert.equal(importedSingleCamera.fullscreen_url, "rtsp://192.168.1.30:554/Streaming/Channels/101",
+      "Single import must save the main stream for fullscreen");
     assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
-    await page.locator("#camera-cancel").click();
 
     // Mobile viewport smoke check: the navigation and Manager remain available.
     await page.setViewportSize({ width: 390, height: 844 });

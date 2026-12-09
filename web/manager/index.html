@@ -80,6 +80,17 @@
         </nav>
         <section id="admin-page-logs" class="admin-page">
           <div class="panel system-tools">
+            <h2>Смена мастер-пароля</h2>
+            <p class="muted">Изменяет пароль настройки камер. Конфигурация камер и сохранённые учётные данные не затрагиваются.</p>
+            <form id="master-password-change-form" class="form-grid">
+              <label>Текущий пароль<input id="master-password-current" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required></label>
+              <label>Новый пароль<input id="master-password-new" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+              <label>Повторите новый пароль<input id="master-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+              <div class="actions wide"><button type="submit">Изменить мастер-пароль</button></div>
+              <p id="master-password-change-message" class="muted wide" role="status"></p>
+            </form>
+          </div>
+          <div class="panel system-tools">
             <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
             <div class="actions">
               <label>Строк<select id="logs-limit"><option value="100">100</option><option value="200" selected>200</option><option value="500">500</option></select></label>

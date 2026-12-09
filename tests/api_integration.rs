@@ -1051,7 +1051,6 @@ fn snapshot_endpoint_rejects_unknown_camera_without_starting_decoder() {
     assert!(response.body.contains("not found"));
 }
 
-
 #[test]
 fn t11_factory_reset_requires_and_consumes_master_session() {
     start_server();

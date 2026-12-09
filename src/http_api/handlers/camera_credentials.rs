@@ -115,11 +115,9 @@ pub async fn create(
 }
 
 pub async fn get(
-    headers: axum::http::HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<axum::response::Response, ApiError> {
-    authorize(&headers)?;
     let config = state.config.read().await;
     let profile = config
         .credential_profiles
@@ -129,7 +127,7 @@ pub async fn get(
         "id": id,
         "name": profile.name,
         "username": profile.username,
-        "password": profile.password
+        "has_password": !profile.password.is_empty()
     }))
     .into_response();
     response.headers_mut().insert(

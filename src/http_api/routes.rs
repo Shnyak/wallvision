@@ -202,6 +202,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/status", get(status::status))
         .route("/api/logs", get(logs::get_logs))
         .route("/api/restart", post(restart::restart))
+        .route("/api/update/releases", get(update::releases))
         .route("/api/update/check", get(update::check))
         .route("/api/update/status", get(update::update_status))
         .route("/api/update/install", post(update::install))

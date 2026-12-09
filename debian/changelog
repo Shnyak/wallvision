@@ -1,3 +1,17 @@
+wallvision (0.4.7-1) unstable; urgency=medium
+
+  * Replace the split update/check controls with a version-aware update and
+    rollback dialog showing the installed release date and GitHub release notes.
+  * Offer the latest release and up to five previous stable releases, including
+    the installed version, with compatibility and SHA-256 verification.
+  * Allow an explicitly selected older release to be installed as a rollback.
+  * Ask for the download network interface only after the target version is
+    selected; do not alter system routes.
+  * Replace update tiles with an ordered, live progress list and a concise
+    final result while retaining the installation journal.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 09 Dec 2026 12:00:00 +0300
+
 wallvision (0.4.6-1) unstable; urgency=medium
 
   * Limit fullscreen software-decoded camera output to 1920x1080 while

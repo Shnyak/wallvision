@@ -120,3 +120,26 @@ dialog.camera-picker::backdrop{background:rgba(0,0,0,.62)}
 .toast{display:flex;align-items:flex-start;gap:12px;max-width:min(760px,calc(100vw - 32px));white-space:pre-wrap;overflow-wrap:anywhere}.toast-copy{flex:0 0 auto;padding:7px 10px;font-size:12px}.toast.error-toast{pointer-events:auto;align-items:center}
 
 dialog.login-panel{width:min(480px,calc(100vw - 24px));max-width:480px;max-height:calc(100vh - 32px);margin:auto;border:1px solid var(--line);background:var(--panel);color:var(--text)}dialog.login-panel::backdrop{background:rgba(4,10,18,.72);backdrop-filter:blur(2px)}dialog.login-panel .actions{justify-content:flex-end}
+
+/* Version-aware updater dialogs and readable linear progress. */
+.admin-navigation-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.admin-navigation-row .admin-subnav{flex:1;margin:0}
+.update-steps{display:flex;flex-direction:column;gap:4px;list-style:none;padding:0;margin:16px 0}
+.update-step{position:relative;display:flex;align-items:center;min-height:34px;padding:6px 10px 6px 34px;border:0;border-radius:6px;color:#7f8b99;background:transparent}
+.update-step::before{position:absolute;left:10px;top:6px;content:"○";font-weight:700;color:#7f8b99}
+.update-step.done{color:var(--ok);background:rgba(107,211,160,.07)}
+.update-step.done::before{content:"✓";color:var(--ok)}
+.update-step.active{color:var(--accent);background:rgba(66,165,232,.10)}
+.update-step.active::before{content:"●";color:var(--accent)}
+.update-step.failed{color:var(--danger);background:rgba(255,142,142,.08)}
+.update-step.failed::before{content:"!";color:var(--danger)}
+.update-result{padding:10px 12px;border-left:3px solid var(--ok);background:rgba(107,211,160,.07);line-height:1.6;overflow-wrap:anywhere}
+.manager-dialog{width:min(680px,calc(100% - 28px));max-width:680px;max-height:min(85vh,850px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--text);box-shadow:0 20px 70px rgba(0,0,0,.55)}
+.manager-dialog::backdrop{background:rgba(0,0,0,.68)}
+.dialog-content{display:grid;gap:16px;padding:22px;overflow:auto;max-height:85vh}
+.dialog-content .section-heading{margin:0}
+.release-description{display:grid;gap:8px;min-height:120px}
+.release-description h3{margin:0;font-size:15px}
+.release-notes{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:8px;background:#0f1823;color:var(--text);font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+.dialog-actions{justify-content:flex-end}
+@media(max-width:650px){.admin-navigation-row{align-items:stretch;flex-direction:column}.admin-navigation-row .admin-subnav{width:100%}.admin-navigation-row>#host-restart{width:100%}.dialog-content{padding:16px}}

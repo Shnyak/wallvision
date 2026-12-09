@@ -113,17 +113,17 @@ async function main() {
     await page.route("**/api/update/**", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.pathname === "/api/update/check" && request.method() === "GET") {
+      if (url.pathname === "/api/update/releases" && request.method() === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
           installed_version: "0.4.2",
-          latest_version: "0.4.3",
-          update_available: true,
+          installed_date: "2026-11-30T00:00:00Z",
           architecture: "arm64",
-          package_available: true,
-          checksum_available: true,
-          can_install: true,
-          release_url: "https://github.com/Shnyak/wallvision/releases/tag/v0.4.3",
-          release_notes: "Browser update simulation"
+          os_codename: "trixie",
+          releases: [
+            { version: "0.4.3", published_at: "2026-12-08T00:00:00Z", html_url: "https://github.com/Shnyak/wallvision/releases/tag/v0.4.3", body: "Browser update simulation", can_install: true, package_available: true, checksum_available: true },
+            { version: "0.4.2", published_at: "2026-11-30T00:00:00Z", html_url: "https://github.com/Shnyak/wallvision/releases/tag/v0.4.2", body: "Installed release", can_install: true, package_available: true, checksum_available: true },
+            { version: "0.4.1", published_at: "2026-11-20T00:00:00Z", html_url: "https://github.com/Shnyak/wallvision/releases/tag/v0.4.1", body: "Older release", can_install: true, package_available: true, checksum_available: true }
+          ]
         }) });
       }
       if (url.pathname === "/api/update/install" && request.method() === "POST") {
@@ -147,6 +147,7 @@ async function main() {
               }
             : {
                 status: "complete", phase: "complete", message: "Установка обновления смоделирована",
+                version: "0.4.1", previous_version: "0.4.2", installed_version: "0.4.1-1", package_version: "0.4.1-1",
                 started_at: "2026-12-08T12:00:00Z",
                 log: "2026-12-08T12:00:01Z [install] dpkg начал распаковку пакета"
               }) });
@@ -390,19 +391,26 @@ async function main() {
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
     networkHasSecondUplink = true;
     await page.locator('[data-admin-page="updates"]').click();
-    assert.equal(await page.locator("#update-check").isVisible(), true);
-    await page.locator("#update-check").click();
-    await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("доступна 0.4.3"),
-      "Web Manager did not display the simulated release candidate");
-    assert.equal(await page.locator("#update-install").isEnabled(), true);
-    assert.equal(await page.locator("#update-install").getAttribute("data-version"), "0.4.3");
+    assert.equal(await page.locator("#update-open").isVisible(), true);
+    await page.locator("#update-open").click();
+    await waitFor(page, () => document.querySelector("#update-version-select option[value='0.4.3']") !== null,
+      "Web Manager did not load the available release list");
+    assert.match(await page.locator("#update-version-select").textContent(), /0\.4\.3 · Новая/);
+    assert.match(await page.locator("#update-version-select").textContent(), /0\.4\.2 · Установлена/);
+    assert.equal(await page.locator("#update-dialog-install").isEnabled(), true);
+    assert.match(await page.locator("#update-release-notes").textContent(), /Browser update simulation/);
+    await page.locator("#update-version-select").selectOption("0.4.1");
+    assert.match(await page.locator("#update-release-notes").textContent(), /Older release/);
+    assert.equal(await page.locator("#update-dialog-install").isEnabled(), true,
+      "An older compatible release must remain installable for rollback");
+    await page.locator("#update-dialog-install").click();
+    await waitFor(page, () => document.querySelector("#update-interface-dialog")?.open === true,
+      "Updater did not open the network-interface confirmation dialog");
     await waitFor(page, () => document.querySelector("#update-interface option[value='wlan1']") !== null,
       "Updater did not load the eligible network interfaces");
-    assert.equal(await page.locator("#update-interface-wrap").isVisible(), true,
-      "Updater must ask which uplink to use when multiple eligible interfaces exist");
     assert.match(await page.locator("#update-interface option[value='wlan1']").textContent(), /Guest.*192\.168\.2\.20.*шлюз 192\.168\.2\.1/);
     await page.locator("#update-interface").selectOption("wlan1");
-    await page.locator("#update-install").click();
+    await page.locator("#update-interface-confirm").click();
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("ВЫПОЛНЯЕТСЯ"),
       "Web Manager did not show the active installation state");
     assert.equal(await page.locator("#update-progress").isVisible(), true,
@@ -411,11 +419,12 @@ async function main() {
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
       "Web Manager did not automatically refresh to the completed installation state", 10000);
     assert.match(await page.locator("#update-log").textContent(), /dpkg начал распаковку/);
-    assert.match(await page.locator("#update-meta").textContent(), /Последняя активность/);
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
-    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { interface: "wlan1" } }]);
+    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { version: "0.4.1", interface: "wlan1" } }]);
+    assert.match(await page.locator("#update-result").textContent(), /Версия до обновления: 0.4.2 · Установлена версия: 0.4.1-1/);
+    assert.equal(await page.locator("#update-meta").count(), 0);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();
     assert.equal(await page.locator("#logs-output").isVisible(), false);

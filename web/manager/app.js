@@ -338,42 +338,76 @@
   };
   var updatePollTimer = null;
   var updateStatusRequestActive = false;
+  var updateReleases = [];
+  var selectedUpdateRelease = null;
   var updatePhaseLabels = {
-    queue: "Запуск фонового установщика",
-    starting: "Подготовка установщика",
-    release: "Получение информации о выпуске",
-    prepare: "Проверка платформы и текущей версии",
-    download: "Загрузка пакета",
-    verify: "Проверка SHA-256 и метаданных пакета",
-    metadata: "Проверка метаданных пакета",
-    dependencies: "Проверка системных зависимостей",
-    "apt-update": "Обновление списка системных пакетов",
+    queue: "Подготовка установщика",
+    release: "Получение информации о выпуске", prepare: "Проверка платформы и текущей версии",
+    download: "Загрузка пакета", verify: "Проверка SHA-256",
+    metadata: "Проверка метаданных пакета", dependencies: "Проверка системных зависимостей",
     install: "Установка WallVision через APT/DPKG",
-    "verify-install": "Проверка установленного пакета",
-    "service-check": "Проверка запуска службы WallVision",
-    reboot: "Перезагрузка Raspberry Pi",
-    complete: "Обновление завершено",
-    failed: "Ошибка обновления"
+    "verify-install": "Проверка установленного пакета и службы WallVision",
+    complete: "Обновление завершено", reboot: "Перезагрузка Raspberry Pi", failed: "Ошибка обновления"
   };
-  var updateStepOrder = [
-    "queue", "starting", "release", "prepare", "download", "verify",
-    "metadata", "dependencies", "apt-update", "install", "verify-install",
-    "service-check", "complete", "reboot", "failed"
-  ];
-  var formatUpdateDuration = function (startedAt) {
-    var started = startedAt ? Date.parse(startedAt) : NaN;
-    if (!Number.isFinite(started)) return "—";
-    var seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
-    var hours = Math.floor(seconds / 3600);
-    var minutes = Math.floor((seconds % 3600) / 60);
-    var rest = seconds % 60;
-    return (hours ? hours + " ч " : "") + (minutes ? minutes + " мин " : "") + rest + " с";
+  var updateStepOrder = ["queue","release","prepare","download","verify","metadata","dependencies","install","verify-install","complete","reboot"];
+  var compareReleaseVersions = function (left, right) {
+    var a = String(left || "").split(/[.+-]/).map(function (part) { return Number(part) || 0; });
+    var b = String(right || "").split(/[.+-]/).map(function (part) { return Number(part) || 0; });
+    for (var i = 0; i < Math.max(a.length, b.length); i++) { var delta = (a[i] || 0) - (b[i] || 0); if (delta) return delta; }
+    return 0;
+  };
+  var formatReleaseDate = function (value) {
+    var date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString("ru-RU") : "дата выпуска не указана";
+  };
+  var renderSelectedUpdateRelease = function () {
+    var release = selectedUpdateRelease;
+    if (!release) return;
+    $("update-release-notes").textContent = release.body || "Описание изменений для этого выпуска не опубликовано.";
+    $("update-release-link").hidden = !release.html_url;
+    if (release.html_url) $("update-release-link").href = release.html_url;
+    $("update-dialog-install").disabled = !release.can_install || release.version === $("update-version-select").dataset.installed;
+    $("update-version-error").textContent = release.can_install ? "" : "Для этой версии нет подходящего пакета с проверяемой контрольной суммой для данной платформы.";
+  };
+  var openUpdateDialog = async function () {
+    $("update-open").disabled = true;
+    $("update-current-version").textContent = "Проверяю GitHub и загружаю список выпусков…";
+    $("update-version-error").textContent = "";
+    $("update-release-notes").textContent = "Загрузка описания выпуска…";
+    $("update-version-dialog").showModal();
+    try {
+      var results = await Promise.all([api("/api/update/releases"), loadNetwork()]);
+      var data = results[0];
+      updateReleases = data.releases || [];
+      $("update-current-version").textContent = "Установлена версия " + data.installed_version + " · " +
+        formatReleaseDate(data.installed_date) + " · " + (data.os_codename || "ОС") + " / " + (data.architecture || "архитектура");
+      var select = $("update-version-select");
+      select.dataset.installed = data.installed_version || "";
+      var newest = updateReleases.length ? updateReleases[0].version : "";
+      var hasNew = newest && compareReleaseVersions(newest, data.installed_version) > 0;
+      select.innerHTML = updateReleases.map(function (release) {
+        var status = release.version === data.installed_version ? " · Установлена" : (release.version === newest && hasNew ? " · Новая" : "");
+        return '<option value="' + escapeAttr(release.version) + '">' + escapeHtml(release.version + status) + '</option>';
+      }).join("");
+      if (!updateReleases.length) {
+        $("update-version-error").textContent = "GitHub не вернул доступных стабильных выпусков.";
+        $("update-dialog-install").disabled = true;
+        $("update-release-notes").textContent = "Нет данных для отображения.";
+        return;
+      }
+      var chosen = hasNew ? updateReleases[0] : (updateReleases.find(function (item) { return item.version === data.installed_version; }) || updateReleases[0]);
+      select.value = chosen.version;
+      selectedUpdateRelease = chosen;
+      renderSelectedUpdateRelease();
+    } catch (error) {
+      $("update-current-version").textContent = "Не удалось получить сведения о выпусках.";
+      $("update-version-error").textContent = error.message || String(error);
+      $("update-dialog-install").disabled = true;
+    } finally { $("update-open").disabled = false; }
   };
   var startUpdatePolling = function () {
     if (updatePollTimer !== null) return;
-    updatePollTimer = window.setInterval(function () {
-      loadUpdateStatus();
-    }, 1500);
+    updatePollTimer = window.setInterval(function () { loadUpdateStatus(); }, 1500);
   };
   var stopUpdatePolling = function () {
     if (updatePollTimer !== null) window.clearInterval(updatePollTimer);
@@ -385,103 +419,58 @@
     try {
       var status = await api("/api/update/status");
       var phase = status.phase ? (updatePhaseLabels[status.phase] || status.phase) : "Состояние неизвестно";
-      var stateLabel = status.status === "running" ? "ВЫПОЛНЯЕТСЯ" :
-        (["success", "complete"].indexOf(status.status) >= 0 ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
-      $("update-message").textContent = stateLabel + " · " + phase + " · " +
-        (status.message || "Нет дополнительной информации");
-      var progress = $("update-progress");
-      var progressText = $("update-progress-text");
+      var stateLabel = status.status === "running" ? "ВЫПОЛНЯЕТСЯ" : (["success","complete"].indexOf(status.status) >= 0 ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
+      $("update-message").textContent = stateLabel + " · " + phase + " · " + (status.message || "Нет дополнительной информации");
+      var progress = $("update-progress"), progressText = $("update-progress-text");
       if (typeof status.progress_percent === "number") {
-        progress.removeAttribute("value");
-        progress.value = Math.max(0, Math.min(100, status.progress_percent));
-        progressText.textContent = "Загрузка: " + progress.value + "% (" +
-          Number(status.downloaded_bytes || 0).toLocaleString("ru-RU") + " / " +
-          Number(status.total_bytes || 0).toLocaleString("ru-RU") + " байт)";
+        progress.removeAttribute("value"); progress.value = Math.max(0, Math.min(100, status.progress_percent));
+        progressText.textContent = "Загрузка: " + progress.value + "% (" + Number(status.downloaded_bytes || 0).toLocaleString("ru-RU") + " / " + Number(status.total_bytes || 0).toLocaleString("ru-RU") + " байт)";
       } else {
         progress.removeAttribute("value");
-        progressText.textContent = status.status === "running" ?
-          "Этап выполняется. Точный процент для этой операции недоступен." : "";
+        progressText.textContent = status.status === "running" ? "Этап выполняется. Точный процент для этой операции недоступен." : "";
       }
       progress.hidden = status.status !== "running" && typeof status.progress_percent !== "number";
       progressText.hidden = !progressText.textContent;
-      var details = [];
-      if (status.previous_version) details.push("Версия до обновления: " + status.previous_version);
-      if (status.installed_version) details.push("Установленная версия: " + status.installed_version);
-      if (status.version) details.push("Целевая версия: " + status.version);
-      if (status.package_version) details.push("Пакет: " + status.package_version);
-      if (status.os_codename || status.architecture) details.push("Платформа: " +
-        [status.os_codename, status.architecture].filter(Boolean).join(" / "));
-      details.push("Прошло: " + formatUpdateDuration(status.started_at));
-      var logText = status.log || "";
-      var logLines = logText.split("\n").filter(Boolean);
-      var seenPhases = {};
-      logLines.forEach(function (line) {
-        var match = line.match(/^\S+ \[([^\]]+)\]/);
-        if (match) seenPhases[match[1]] = true;
-      });
-      var stepList = $("update-steps");
-      stepList.innerHTML = updateStepOrder.map(function (step) {
+      var logText = status.log || "", logLines = logText.split("\n").filter(Boolean), seenPhases = {};
+      logLines.forEach(function (line) { var match = line.match(/^\S+ \[([^\]]+)\]/); if (match) seenPhases[match[1]] = true; });
+      var currentIndex = updateStepOrder.indexOf(status.phase), terminalSuccess = ["success","complete"].indexOf(status.status) >= 0;
+      var steps = updateStepOrder.map(function (step, index) {
         var current = step === status.phase;
-        var failed = current && status.status === "failed";
-        var terminalSuccess = ["success", "complete"].indexOf(status.status) >= 0;
-        var complete = (seenPhases[step] && !current) || (current && terminalSuccess);
+        var complete = terminalSuccess || !!seenPhases[step] || (currentIndex >= 0 && index < currentIndex);
+        if (current && !terminalSuccess) complete = false;
         var active = current && status.status === "running";
-        var stateClass = failed ? "failed" : (active ? "active" : (complete ? "done" : "pending"));
-        return '<li class="update-step ' + stateClass + '">' +
-          escapeHtml(updatePhaseLabels[step] || step) + '</li>';
-      }).join("");
-      stepList.hidden = status.status === "idle" && !logLines.length;
-      var lastLine = logLines.length ? logLines[logLines.length - 1] : "";
-      var lastLogMatch = lastLine.match(/^(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?)/);
-      var lastActivityLabel = "нет записей";
-      if (lastLogMatch) {
-        var lastActivityDate = Date.parse(lastLogMatch[1]);
-        var secondsSinceActivity = Number.isFinite(lastActivityDate) ?
-          Math.max(0, Math.floor((Date.now() - lastActivityDate) / 1000)) : null;
-        lastActivityLabel = lastLogMatch[1].replace("T", " ").replace("Z", "") +
-          (secondsSinceActivity === null ? "" : " (" + formatUpdateDuration(new Date(Date.now() - secondsSinceActivity * 1000).toISOString()) + " назад)");
+        var stateClass = active ? "active" : (complete ? "done" : "pending");
+        return '<li class="update-step ' + stateClass + '">' + escapeHtml(updatePhaseLabels[step] || step) + '</li>';
+      });
+      if (status.status === "failed") steps.push('<li class="update-step failed">' + escapeHtml(updatePhaseLabels.failed) + '</li>');
+      $("update-steps").innerHTML = steps.join("");
+      $("update-steps").hidden = status.status === "idle" && !logLines.length;
+      var result = $("update-result");
+      result.replaceChildren(); result.hidden = true;
+      if (terminalSuccess) {
+        var before = document.createElement("span");
+        before.textContent = "Версия до обновления: " + (status.previous_version || "—") + " · Установлена версия: " + (status.installed_version || status.package_version || status.version || "—") + " · ";
+        var link = document.createElement("a");
+        link.href = "https://github.com/Shnyak/wallvision/releases/tag/v" + encodeURIComponent(status.version || "");
+        link.target = "_blank"; link.rel = "noopener noreferrer";
+        link.textContent = "Выпуск: " + (status.version || "GitHub");
+        result.append(before, link); result.hidden = false;
+      } else if (status.status === "failed") {
+        result.textContent = "Ошибка обновления: " + (status.error || status.message || "неизвестная ошибка"); result.hidden = false;
       }
-      details.push("Последняя активность: " + lastActivityLabel);
-      if (status.network_interface) details.push("Сеть загрузки: " + status.network_interface +
-        (status.network_address ? " · IP " + status.network_address : ""));
-      $("update-meta").textContent = details.join(" · ");
       var logElement = $("update-log");
       var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;
       logElement.textContent = logText || "Журнал пока пуст. Ожидаю первые сообщения установщика…";
       logElement.hidden = !logText && status.status !== "running";
       if (wasAtBottom) logElement.scrollTop = logElement.scrollHeight;
-      $("update-install").disabled = status.status === "running";
-      if (status.status === "running") startUpdatePolling();
-      else stopUpdatePolling();
+      $("update-open").disabled = status.status === "running";
+      if (status.status === "running") {
+        $("update-version-dialog").close(); $("update-interface-dialog").close(); startUpdatePolling();
+      } else stopUpdatePolling();
     } catch (error) {
       $("update-message").textContent = "Нет связи со службой обновления: " + (error.message || String(error));
-      $("update-meta").textContent = "Не удалось получить актуальное состояние. Повторная проверка продолжится автоматически.";
       startUpdatePolling();
-    } finally {
-      updateStatusRequestActive = false;
-    }
-  };
-  var checkForUpdates = async function () {
-    $("update-check").disabled = true;
-    $("update-install").disabled = true;
-    $("update-message").textContent = "Проверяю последний стабильный выпуск WallVision…";
-    try {
-      var result = await api("/api/update/check");
-      if (result.update_available) {
-        $("update-message").textContent = "Установлена " + result.installed_version + ", доступна " + result.latest_version +
-          ". Архитектура: " + result.architecture + ". Пакет: " + (result.package_available ? "есть" : "нет") +
-          ", SHA-256: " + (result.checksum_available ? "проверка доступна" : "не опубликован") + ".";
-      } else {
-        $("update-message").textContent = "Установлена последняя версия " + result.installed_version + ".";
-      }
-      $("update-install").disabled = !result.can_install;
-      $("update-install").dataset.version = result.latest_version || "";
-      if (result.release_url) $("update-message").textContent += " Выпуск: " + result.release_url;
-    } catch (error) {
-      $("update-message").textContent = "Проверка не выполнена: " + (error.message || String(error));
-    } finally {
-      $("update-check").disabled = false;
-    }
+    } finally { updateStatusRequestActive = false; }
   };
   var normalizeRtspIdentity = function (raw) {
     try {
@@ -1200,10 +1189,7 @@
         }).join("");
       if (previousUpdateInterface === "auto" || eligible.some(function (device) { return device.interface === previousUpdateInterface; })) {
         updateInterface.value = previousUpdateInterface;
-      } else {
-        updateInterface.value = "auto";
-      }
-      $("update-interface-wrap").hidden = eligible.length <= 1;
+      } else updateInterface.value = "auto";
     }
     updateDiscoverySubnet();
     ["nat-ingress", "nat-egress"].forEach(function (id) {
@@ -1824,25 +1810,47 @@
   $("network-confirm").addEventListener("click", confirmNetworkChange);
   $("network-rollback").addEventListener("click", rollbackNetworkChange);
   $("network-transaction-copy").addEventListener("click", copyNetworkConfirmation);
-  $("update-check").addEventListener("click", checkForUpdates);
-  $("update-install").addEventListener("click", async function () {
-    var version = $("update-install").dataset.version || "новую версию";
-    if (!window.confirm("Установить " + version + "? WallVision будет обновлён через системный установщик.")) return;
-    $("update-install").disabled = true;
-    $("update-message").textContent = "Отправляю запрос системному установщику…";
+  $("update-open").addEventListener("click", openUpdateDialog);
+  $("update-version-select").addEventListener("change", function () {
+    selectedUpdateRelease = updateReleases.find(function (item) { return item.version === $("update-version-select").value; }) || null;
+    renderSelectedUpdateRelease();
+  });
+  $("update-version-close").addEventListener("click", function () { $("update-version-dialog").close(); });
+  $("update-dialog-install").addEventListener("click", async function () {
+    if (!selectedUpdateRelease || !selectedUpdateRelease.can_install) return;
     try {
       await loadNetwork();
-      var selectedInterface = $("update-interface") ? $("update-interface").value : "auto";
+      $("update-version-dialog").close();
+      $("update-interface-error").textContent = "";
+      $("update-interface-dialog").showModal();
+    } catch (error) {
+      $("update-version-error").textContent = error.message || String(error);
+    }
+  });
+  $("update-interface-cancel").addEventListener("click", function () { $("update-interface-dialog").close(); });
+  $("update-interface-confirm").addEventListener("click", async function () {
+    if (!selectedUpdateRelease) return;
+    $("update-interface-confirm").disabled = true;
+    $("update-interface-error").textContent = "";
+    try {
+      var selectedInterface = $("update-interface").value || "auto";
       var result = await api("/api/update/install", {
         method: "POST",
-        body: JSON.stringify({ interface: selectedInterface === "auto" ? null : selectedInterface })
+        body: JSON.stringify({
+          version: selectedUpdateRelease.version,
+          interface: selectedInterface === "auto" ? null : selectedInterface
+        })
       });
-      $("update-message").textContent = result.message || "Установщик подтвердил запуск обновления.";
+      $("update-interface-dialog").close();
+      $("update-message").textContent = result.message || "Установщик подтвердил запуск.";
+      $("update-result").hidden = true;
+      $("update-steps").hidden = false;
       startUpdatePolling();
       await loadUpdateStatus();
     } catch (error) {
-      $("update-message").textContent = "Не удалось запустить обновление: " + (error.message || String(error));
-      $("update-install").disabled = false;
+      $("update-interface-error").textContent = error.message || String(error);
+    } finally {
+      $("update-interface-confirm").disabled = false;
     }
   });
   $("host-restart").addEventListener("click", async function () {
@@ -2818,9 +2826,6 @@
       });
       if (button.dataset.adminPage === "logs") loadLogs().catch(function (error) { toast(error.message, true); });
       if (button.dataset.adminPage === "updates") {
-        loadNetwork().catch(function (error) {
-          $("update-meta").textContent = "Не удалось получить сетевые интерфейсы: " + (error.message || String(error));
-        });
         loadUpdateStatus().catch(function (error) { toast(error.message, true); });
       }
     });

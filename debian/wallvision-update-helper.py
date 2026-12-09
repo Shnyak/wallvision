@@ -222,7 +222,7 @@ def package_install_command(package, ffmpeg_version):
     if ffmpeg_version == "not installed":
         raise RuntimeError("FFmpeg must be installed before updating WallVision")
     return [
-        "apt-get", "install", "-y", "--no-install-recommends",
+        "apt-get", "install", "-y", "--allow-downgrades", "--no-install-recommends",
         "-o", "Dpkg::Options::=--force-confdef",
         "-o", "Dpkg::Options::=--force-confold",
         str(package),
@@ -358,7 +358,7 @@ def read_deb_field(package, field):
     return value
 
 
-def install_latest_release(preserve_log=False):
+def install_latest_release(preserve_log=False, selected_version=None):
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     reboot_required = False
     with LOCK_PATH.open("w") as lock:
@@ -384,12 +384,20 @@ def install_latest_release(preserve_log=False):
             raise RuntimeError("Invalid selected network interface")
         network_address = _interface_ipv4_address(interface) if interface else None
         _write_status(network_interface=interface or "automatic", network_address=network_address)
-        event("release", "$ GET " + RELEASE_API)
-        release = request_json(RELEASE_API, interface)
+        if selected_version is not None:
+            if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", selected_version):
+                raise RuntimeError("Invalid selected release version")
+            release_url = "https://api.github.com/repos/Shnyak/wallvision/releases/tags/v" + selected_version
+        else:
+            release_url = RELEASE_API
+        event("release", "$ GET " + release_url)
+        release = request_json(release_url, interface)
         tag = str(release.get("tag_name", ""))
         version = tag[1:] if tag.startswith("v") else tag
         if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version):
             raise RuntimeError("GitHub returned an invalid release tag")
+        if selected_version is not None and version != selected_version:
+            raise RuntimeError("GitHub release tag does not match the selected version")
 
         event("prepare", "$ dpkg --print-architecture")
         arch = subprocess.check_output(
@@ -529,7 +537,10 @@ def install_latest_release(preserve_log=False):
 
 def main():
     if sys.argv[1:] == ["--apply", "--preserve-log"]:
-        return install_latest_release(preserve_log=True)
+        return install_latest_release(
+            preserve_log=True,
+            selected_version=os.environ.get("WALLVISION_UPDATE_VERSION") or None,
+        )
     if sys.argv[1:] == ["--apply"]:
         return install_latest_release()
 
@@ -537,11 +548,15 @@ def main():
     connection, _ = server.accept()
     with connection:
         command = connection.makefile("rb").readline(64).decode("ascii", "replace").strip()
-        parts = command.split(" ", 1)
-        if len(parts) != 2 or parts[0] != "INSTALL":
+        parts = command.split(" ")
+        if len(parts) != 3 or parts[0] != "INSTALL":
             connection.sendall(b"0")
             return 2
-        interface = "" if parts[1] == "auto" else parts[1]
+        selected_version = parts[1]
+        interface = "" if parts[2] == "auto" else parts[2]
+        if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", selected_version):
+            connection.sendall(b"0")
+            return 2
         if interface and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
             connection.sendall(b"0")
             return 2
@@ -584,6 +599,7 @@ def main():
                     "--collect",
                     "--unit=" + unit,
                     "--setenv=WALLVISION_UPDATE_UNIT=" + unit,
+                    "--setenv=WALLVISION_UPDATE_VERSION=" + selected_version,
                     *(["--setenv=WALLVISION_UPDATE_INTERFACE=" + interface] if interface else []),
                     "/usr/bin/python3",
                     __file__,

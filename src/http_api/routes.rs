@@ -40,7 +40,10 @@ pub fn router(state: AppState) -> Router {
             post(crate::http_api::auth::setup_master_password),
         )
         .route("/api/auth/login", post(crate::http_api::auth::login))
-        .route("/api/auth/change-password", post(crate::http_api::auth::change_master_password))
+        .route(
+            "/api/auth/change-password",
+            post(crate::http_api::auth::change_master_password),
+        )
         .route("/api/auth/logout", post(crate::http_api::auth::logout))
         .route("/api/auth/reset", post(reset::reset_configuration))
         // On-demand ONVIF multicast discovery (bounded, no credential guessing).

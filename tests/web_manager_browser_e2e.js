@@ -970,6 +970,8 @@ async function main() {
     // Forgotten-password recovery: reset from the login screen, verify that
     // app configuration and credentials are cleared, then complete first-run setup again.
     await page.locator("#logout").click();
+    await waitFor(page, () => document.querySelector("#logout")?.textContent === "Настройка камер",
+      "Camera configuration session did not finish logging out");
     await page.locator("#logout").click();
     await waitFor(page, () => document.querySelector("#login")?.open === true,
       "Camera password dialog did not open on demand");

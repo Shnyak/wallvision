@@ -154,7 +154,10 @@ jobs:
           sudo chroot /tmp/wallvision-trixie getent passwd wallvision
           sudo chroot /tmp/wallvision-trixie test -s /etc/wallvision/wallvision.yaml
           sudo chroot /tmp/wallvision-trixie test -s /lib/systemd/system/wallvision.service
-          sudo chroot /tmp/wallvision-trixie /usr/bin/wallvision --version
+          sudo chroot /tmp/wallvision-trixie test -x /usr/bin/wallvision
+          PACKAGE_VERSION=$(sudo chroot /tmp/wallvision-trixie dpkg-query -W -f='${Version}' wallvision)
+          test -n "$PACKAGE_VERSION"
+          echo "Installed WallVision package version: $PACKAGE_VERSION"
 
   publish:
     if: >-

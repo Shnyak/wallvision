@@ -1,3 +1,17 @@
+wallvision (0.4.8-1) unstable; urgency=medium
+
+  * Move password changes and factory-reset controls into a dedicated
+    Settings page with a compact WEB password-change dialog.
+  * Keep the WallVision journal page focused on the log window and align
+    its refresh control with the other buttons.
+  * Remove the animated updater progress bar while retaining textual status,
+    ordered installation stages and the installation journal.
+  * Display application and installation log timestamps in local time.
+  * Publish complete Russian release notes from the versioned release-notes
+    file in both GitHub release workflows.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 09 Dec 2026 15:00:00 +0300
+
 wallvision (0.4.7-1) unstable; urgency=medium
 
   * Replace the split update/check controls with a version-aware update and

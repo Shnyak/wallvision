@@ -239,7 +239,9 @@
       var passwordId = target === "nvr" ? "nvr-password" : "camera-password";
       $(usernameId).value = profile.username || "";
       $(passwordId).value = "";
-      toast("Выбран набор «" + profile.name + "». Сохранённый пароль не раскрывается; серверное применение профиля будет доступно после завершения интеграции.");
+      toast(target === "camera"
+        ? "Выбран набор «" + profile.name + "». Пароль останется на сервере и будет применён при сохранении камеры."
+        : "Выбран набор «" + profile.name + "». Для поиска каналов NVR пока введите пароль вручную; он не раскрывается из профиля.");
     } catch (error) {
       toast("Не удалось выбрать набор учётных данных: " + error.message, true);
     }

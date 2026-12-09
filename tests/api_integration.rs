@@ -231,7 +231,7 @@ fn bin_path() -> PathBuf {
 static PORT: OnceLock<u16> = OnceLock::new();
 /// Serialises panel/camera mutations that other tests could observe.
 static LOCK: Mutex<()> = Mutex::new(());
-static BROWSER_SESSION_COOKIE: OnceLock<String> = OnceLock::new();
+static BROWSER_SESSION_COOKIE: Mutex<Option<String>> = Mutex::new(None);
 
 fn server_port() -> u16 {
     *PORT.get_or_init(|| {
@@ -349,9 +349,7 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         .next()
         .unwrap()
         .to_string();
-    BROWSER_SESSION_COOKIE
-        .set(cookie.clone())
-        .expect("browser session cookie should only be initialized once");
+    *BROWSER_SESSION_COOKIE.lock().unwrap() = Some(cookie.clone());
 
     // Credential-profile reads expose metadata only, never the stored secret.
     let profile_body = serde_json::json!({
@@ -481,6 +479,7 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         .unwrap()
         .to_string();
     assert_ne!(rotated_cookie, cookie);
+    *BROWSER_SESSION_COOKIE.lock().unwrap() = Some(rotated_cookie.clone());
 
     let stale_session_create = request_with_cookie(
         "POST",
@@ -873,13 +872,15 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
     // and independent backup passphrase.
     let same_origin = format!("http://{}", server_addr());
     let session_cookie = BROWSER_SESSION_COOKIE
-        .get()
+        .lock()
+        .unwrap()
+        .clone()
         .expect("t00 should have established a browser session");
     let browser_export = request_with_cookie(
         "POST",
         "/api/backup/export",
         Some(&export_body),
-        session_cookie,
+        &session_cookie,
         Some(&same_origin),
     );
     assert_eq!(

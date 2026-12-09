@@ -986,8 +986,9 @@ async function main() {
     assert.equal(await page.locator("#master-password").getAttribute("type"), "password");
     await page.locator("#master-password").fill(masterPassword);
     await page.locator("#auth-submit").click();
-    await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
-      "Manager did not reconnect after the login-screen reset visibility check");
+    await waitFor(page, () => document.querySelector("#login")?.open === false
+      && document.querySelector("#logout")?.textContent === "Завершить сеанс настройки",
+      "Camera login did not complete after the login-screen visibility check");
     const staleSessionCookie = (await context.cookies()).find((cookie) => cookie.name === "wallvision_session");
     assert(staleSessionCookie, "authenticated browser session cookie was not created");
     // Simulate returning to the login screen without logging out on the server:

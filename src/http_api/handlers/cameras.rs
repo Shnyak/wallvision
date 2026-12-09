@@ -27,6 +27,58 @@ use crate::http_api::state::{AppState, WallCommand};
 static SNAPSHOT_SEMAPHORE: Semaphore = Semaphore::const_new(1);
 static METADATA_SEMAPHORE: Semaphore = Semaphore::const_new(2);
 
+fn encode_userinfo(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+fn apply_profile_to_url(
+    url: &str,
+    profile: &crate::config::CameraCredentialProfile,
+) -> Result<String, ApiError> {
+    let (scheme, remainder) = url
+        .split_once("://")
+        .ok_or_else(|| ApiError::bad_request("camera URL must include a scheme"))?;
+    let authority_end = remainder
+        .find(['/', '?', '#'])
+        .unwrap_or(remainder.len());
+    let authority = &remainder[..authority_end];
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    if host.is_empty() {
+        return Err(ApiError::bad_request("camera URL has an empty host"));
+    }
+    let username = encode_userinfo(&profile.username);
+    let password = encode_userinfo(&profile.password);
+    Ok(format!("{scheme}://{username}:{password}@{host}{}", &remainder[authority_end..]))
+}
+
+fn apply_credential_profile(
+    dto: &mut CameraDto,
+    config: &crate::config::Config,
+) -> Result<(), ApiError> {
+    let Some(profile_id) = dto.credential_profile_id.take() else {
+        return Ok(());
+    };
+    let profile = config
+        .credential_profiles
+        .get(&profile_id)
+        .ok_or_else(|| ApiError::bad_request("credential profile not found"))?;
+    dto.url = apply_profile_to_url(&dto.url, profile)?;
+    dto.fullscreen_url = dto
+        .fullscreen_url
+        .as_deref()
+        .map(|url| apply_profile_to_url(url, profile))
+        .transpose()?;
+    Ok(())
+}
+
 /// `GET /api/cameras` — list all cameras with runtime info.
 pub async fn list_cameras(State(state): State<AppState>) -> Result<Json<Vec<CameraDto>>, ApiError> {
     let feeds = state.feeds_pool.list().await;
@@ -56,6 +108,8 @@ pub async fn create_camera(
     }
     let _config_guard = state.config_update_lock.lock().await;
     let old_config = state.config.read().await.clone();
+    let mut dto = dto;
+    apply_credential_profile(&mut dto, &old_config)?;
     let mut candidate = old_config.clone();
     // New Web Manager clients request a server-generated ID. Clients from the
     // previous API contract keep their supplied name as the legacy map key.
@@ -114,7 +168,8 @@ pub async fn create_cameras_bulk(
     let mut entries = Vec::with_capacity(request.cameras.len());
     let mut ids = std::collections::HashSet::new();
 
-    for dto in request.cameras {
+    for mut dto in request.cameras {
+        apply_credential_profile(&mut dto, &old_config)?;
         if dto.name.trim().is_empty() || dto.url.is_empty() {
             return Err(ApiError::bad_request(
                 "every camera needs a name and main RTSP URL",
@@ -211,6 +266,7 @@ pub async fn update_camera(
                 .unwrap_or_else(|| incoming.to_string())
         });
     }
+    apply_credential_profile(&mut dto, &old_config)?;
     if dto.url.is_empty() || (!dto.url.starts_with("rtsp://") && !dto.url.starts_with("rtspt://")) {
         return Err(ApiError::bad_request("camera url must be an rtsp:// URL"));
     }

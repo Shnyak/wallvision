@@ -527,10 +527,7 @@ fn requires_master_session(method: &Method, path: &str) -> bool {
         return true;
     }
 
-    // The legacy explicit profile-read endpoint returns the secret and is
-    // therefore still session-gated until it is replaced by server-side
-    // credential-profile application.
-    *method == Method::GET && single_path_segment(path, "/api/camera-credentials/")
+    false
 }
 
 pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {

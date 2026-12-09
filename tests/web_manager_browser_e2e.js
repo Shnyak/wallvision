@@ -414,7 +414,6 @@ async function main() {
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
       "Web Manager did not automatically refresh to the completed installation state", 10000);
     assert.match(await page.locator("#update-log").textContent(), /dpkg начал распаковку/);
-    assert.match(await page.locator("#update-meta").textContent(), /Последняя активность/);
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");

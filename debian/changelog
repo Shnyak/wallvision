@@ -1,3 +1,13 @@
+wallvision (0.4.5-1) unstable; urgency=medium
+
+  * Complete camera and NVR discovery, import and stream selection workflows.
+  * Add updater progress, verification and network-interface selection.
+  * Harden master sessions, credential profiles, secret storage, backup and
+    factory reset authorization.
+  * Add regression coverage for security-sensitive Web Manager operations.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 09 Dec 2026 08:00:00 +0300
+
 wallvision (0.4.4-1) unstable; urgency=medium
 
   * Adapt camera feeds to the native renderer schema, omitting Web Manager

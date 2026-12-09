@@ -568,9 +568,13 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
         return next.run(request).await;
     }
 
+    let password_change_session_valid = method == Method::POST
+        && path == "/api/auth/change-password"
+        && valid_session(request.headers());
     if requires_master_session(&method, &path)
         && !bearer_authorized(request.headers())
         && refreshed_session.is_none()
+        && !password_change_session_valid
     {
         return ApiError::Unauthorized.into_response();
     }

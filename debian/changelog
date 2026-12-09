@@ -1,3 +1,17 @@
+wallvision (0.4.8-1) unstable; urgency=medium
+
+  * Remove the indeterminate updater progress bar and keep installation
+    progress in the readable step list.
+  * Add a separate Settings dialog and a compact three-field WEB password
+    change dialog; keep the WallVision log page dedicated to the log viewer.
+  * Localize timestamps in the application and installation journals to the
+    browser's local time zone and align the log refresh control with other
+    buttons.
+  * Publish complete Russian release notes and show them in the version
+    selection dialog.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 09 Dec 2026 15:00:00 +0300
+
 wallvision (0.4.7-1) unstable; urgency=medium
 
   * Replace the split update/check controls with a version-aware update and

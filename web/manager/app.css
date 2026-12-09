@@ -143,3 +143,16 @@ dialog.login-panel{width:min(480px,calc(100vw - 24px));max-width:480px;max-heigh
 .release-notes{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:8px;background:#0f1823;color:var(--text);font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
 .dialog-actions{justify-content:flex-end}
 @media(max-width:650px){.admin-navigation-row{align-items:stretch;flex-direction:column}.admin-navigation-row .admin-subnav{width:100%}.admin-navigation-row>#host-restart{width:100%}.dialog-content{padding:16px}}
+
+/* Admin settings and compact password-change dialog. */
+.log-actions{align-items:center}
+.log-actions #logs-refresh{min-height:40px;align-self:end}
+.settings-dialog{width:min(520px,calc(100% - 28px))}
+.settings-action{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px;border:1px solid var(--line);border-radius:10px}
+.settings-action p{margin:5px 0 0}
+.password-change-dialog{width:min(430px,calc(100% - 28px))}
+.password-change-form{display:grid;gap:12px}
+.password-change-form input{width:100%;max-width:5cm}
+.password-change-form label{width:fit-content;max-width:100%}
+.password-change-form .dialog-actions{justify-content:flex-end}
+@media(max-width:650px){.settings-action{align-items:flex-start;flex-direction:column}.password-change-form input{max-width:min(5cm,100%)}}

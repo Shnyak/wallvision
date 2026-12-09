@@ -323,13 +323,23 @@
     $("decoder-status-empty").hidden = decoderRows.length > 0;
     renderOverviewSources();
   };
+  var formatLocalTimestamp = function (value) {
+    var date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString("ru-RU");
+  };
   var formatLogEntry = function (line) {
     var clean = String(line).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
     var level = /\bERROR\b/.test(clean) ? "ОШИБКА" :
       (/\bWARN\b/.test(clean) ? "ВНИМАНИЕ" : (/\bDEBUG\b/.test(clean) ? "ОТЛАДКА" : "ИНФО"));
-    var timestamp = clean.match(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?/);
+    var timestamp = clean.match(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/);
     var message = clean.replace(/^.*?\b(?:INFO|WARN|ERROR|DEBUG)\b\s*/, "");
-    return (timestamp ? timestamp[0].replace("T", " ").replace("Z", "") + " · " : "") + "[" + level + "] " + message;
+    return (timestamp ? formatLocalTimestamp(timestamp[0]) + " · " : "") + "[" + level + "] " + message;
+  };
+  var formatUpdateLog = function (value) {
+    return String(value || "").split("\n").map(function (line) {
+      return line.replace(/^(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?)/,
+        function (timestamp) { return formatLocalTimestamp(timestamp); });
+    }).join("\n");
   };
   var loadLogs = async function () {
     var limit = Number($("logs-limit").value || 200);
@@ -421,16 +431,6 @@
       var phase = status.phase ? (updatePhaseLabels[status.phase] || status.phase) : "Состояние неизвестно";
       var stateLabel = status.status === "running" ? "ВЫПОЛНЯЕТСЯ" : (["success","complete"].indexOf(status.status) >= 0 ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
       $("update-message").textContent = stateLabel + " · " + phase + " · " + (status.message || "Нет дополнительной информации");
-      var progress = $("update-progress"), progressText = $("update-progress-text");
-      if (typeof status.progress_percent === "number") {
-        progress.removeAttribute("value"); progress.value = Math.max(0, Math.min(100, status.progress_percent));
-        progressText.textContent = "Загрузка: " + progress.value + "% (" + Number(status.downloaded_bytes || 0).toLocaleString("ru-RU") + " / " + Number(status.total_bytes || 0).toLocaleString("ru-RU") + " байт)";
-      } else {
-        progress.removeAttribute("value");
-        progressText.textContent = status.status === "running" ? "Этап выполняется. Точный процент для этой операции недоступен." : "";
-      }
-      progress.hidden = status.status !== "running" && typeof status.progress_percent !== "number";
-      progressText.hidden = !progressText.textContent;
       var logText = status.log || "", logLines = logText.split("\n").filter(Boolean), seenPhases = {};
       logLines.forEach(function (line) { var match = line.match(/^\S+ \[([^\]]+)\]/); if (match) seenPhases[match[1]] = true; });
       var currentIndex = updateStepOrder.indexOf(status.phase), terminalSuccess = ["success","complete"].indexOf(status.status) >= 0;
@@ -460,7 +460,7 @@
       }
       var logElement = $("update-log");
       var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;
-      logElement.textContent = logText || "Журнал пока пуст. Ожидаю первые сообщения установщика…";
+      logElement.textContent = logText ? formatUpdateLog(logText) : "Журнал пока пуст. Ожидаю первые сообщения установщика…";
       logElement.hidden = !logText && status.status !== "running";
       if (wasAtBottom) logElement.scrollTop = logElement.scrollHeight;
       $("update-open").disabled = status.status === "running";
@@ -2771,6 +2771,14 @@
       $("matter-restart").disabled = false;
     }
   });
+  $("settings-open").addEventListener("click", function () { $("settings-dialog").showModal(); });
+  $("settings-close").addEventListener("click", function () { $("settings-dialog").close(); });
+  $("password-change-open").addEventListener("click", function () {
+    $("settings-dialog").close();
+    $("master-password-change-message").textContent = "";
+    $("password-change-dialog").showModal();
+  });
+  $("password-change-cancel").addEventListener("click", function () { $("password-change-dialog").close(); });
   $("master-password-change-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var current = $("master-password-current").value;
@@ -2796,8 +2804,9 @@
       $("master-password-current").value = "";
       $("master-password-new").value = "";
       $("master-password-confirm").value = "";
-      message.textContent = "Мастер-пароль изменён. Текущий сеанс сохранён, остальные сеансы отозваны.";
-      toast("Мастер-пароль изменён.");
+      message.textContent = "Пароль WEB изменён. Текущий сеанс сохранён, остальные сеансы отозваны.";
+      toast("Пароль WEB изменён.");
+      $("password-change-dialog").close();
     } catch (error) {
       message.textContent = error.message || String(error);
     } finally {

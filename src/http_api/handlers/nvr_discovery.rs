@@ -10,7 +10,8 @@ use reqwest::{Client, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
-use crate::http_api::errors::ApiError;
+use crate::http_api::{errors::ApiError, state::AppState};
+use axum::extract::State;
 
 static NVR_SEMAPHORE: Semaphore = Semaphore::const_new(2);
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
@@ -37,6 +38,8 @@ pub struct NvrDiscoveryRequest {
     pub username: Option<String>,
     #[serde(default)]
     pub password: Option<String>,
+    #[serde(default)]
+    pub credential_profile_id: Option<String>,
 }
 
 fn default_vendor() -> String {
@@ -64,8 +67,18 @@ pub struct NvrDiscoveryResponse {
 }
 
 pub async fn discover_nvr_channels(
-    Json(request): Json<NvrDiscoveryRequest>,
+    State(state): State<AppState>,
+    Json(mut request): Json<NvrDiscoveryRequest>,
 ) -> Result<Json<NvrDiscoveryResponse>, ApiError> {
+    if let Some(profile_id) = request.credential_profile_id.take() {
+        let config = state.config.read().await;
+        let profile = config
+            .credential_profiles
+            .get(&profile_id)
+            .ok_or_else(|| ApiError::bad_request("credential profile not found"))?;
+        request.username = Some(profile.username.clone());
+        request.password = Some(profile.password.clone());
+    }
     let _permit = NVR_SEMAPHORE
         .try_acquire()
         .map_err(|_| ApiError::Unavailable("device discovery is already running".into()))?;

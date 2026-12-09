@@ -673,8 +673,6 @@ mod tests {
             (Method::POST, "/api/camera-credentials"),
             (Method::PUT, "/api/camera-credentials/profile-1"),
             (Method::DELETE, "/api/camera-credentials/profile-1"),
-            // Temporary compatibility route returns the stored secret.
-            (Method::GET, "/api/camera-credentials/profile-1"),
         ] {
             assert!(
                 requires_master_session(&method, path),

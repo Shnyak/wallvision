@@ -597,8 +597,8 @@ async function main() {
     assert.equal(await page.locator("#admin-page-logs > .panel").count(), 1,
       "The WallVision log page must contain only the log panel");
     const passwordInputWidths = await page.locator("#password-change-dialog input").evaluateAll((nodes) =>
-      nodes.map((node) => getComputedStyle(node).maxWidth));
-    assert(passwordInputWidths.every((width) => width === "189px" || width === "min(5cm, 100%)"),
+      nodes.map((node) => node.getBoundingClientRect().width));
+    assert(passwordInputWidths.every((width) => width <= 190),
       "Password fields must be no wider than 5 cm");
     const rotatedMasterPassword = "browser-e2e-rotated-master-password-2026";
     await page.locator("#master-password-current").fill(masterPassword);

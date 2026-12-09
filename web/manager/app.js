@@ -36,7 +36,6 @@
         && path.slice("/api/camera-credentials/".length).indexOf("/") < 0;
       var cameraMutation = (method === "POST" && (path === "/api/cameras" || path === "/api/cameras/bulk" || path === "/api/camera-credentials"))
         || ((method === "PUT" || method === "DELETE") && (cameraPath || credentialPath))
-        || (method === "GET" && credentialPath)
         || (method === "POST" && (path === "/api/backup/export" || path === "/api/backup/restore"));
       if (cameraMutation) {
         cameraSession = false;

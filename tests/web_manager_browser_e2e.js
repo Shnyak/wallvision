@@ -608,6 +608,8 @@ async function main() {
     await waitFor(page, () =>
       document.querySelector("#master-password-change-message")?.textContent.includes("Пароль WEB изменён"),
       "Web Manager did not complete the master-password change");
+    await waitFor(page, () => document.querySelector("#password-change-dialog")?.open === false,
+      "Password change dialog did not close after a successful password update");
     masterPassword = rotatedMasterPassword;
     assert.equal(await page.locator("#logout").textContent(), "Завершить сеанс настройки",
       "password change must preserve the current camera-configuration session");

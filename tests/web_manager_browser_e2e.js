@@ -606,7 +606,7 @@ async function main() {
     await page.locator("#master-password-confirm").fill(rotatedMasterPassword);
     await page.locator("#master-password-change-form button[type=submit]").click();
     await waitFor(page, () =>
-      document.querySelector("#master-password-change-message")?.textContent.includes("Мастер-пароль изменён"),
+      document.querySelector("#master-password-change-message")?.textContent.includes("Пароль WEB изменён"),
       "Web Manager did not complete the master-password change");
     masterPassword = rotatedMasterPassword;
     assert.equal(await page.locator("#logout").textContent(), "Завершить сеанс настройки",

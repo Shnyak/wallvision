@@ -64,10 +64,13 @@
 
       <section id="tab-admin" class="tab-page" hidden>
         <div class="section-heading"><div><h1>Администрирование</h1><p class="muted">Журналы, обновление и обслуживание Raspberry Pi</p></div></div>
-        <nav class="tabs admin-subnav" aria-label="Инструменты администрирования">
-          <button class="tab active" type="button" data-admin-page="logs">Журнал WallVision</button>
-          <button class="tab" type="button" data-admin-page="updates">Обновление и обслуживание</button>
-        </nav>
+        <div class="admin-navigation-row">
+          <nav class="tabs admin-subnav" aria-label="Инструменты администрирования">
+            <button class="tab active" type="button" data-admin-page="logs">Журнал WallVision</button>
+            <button class="tab" type="button" data-admin-page="updates">Обновление или Откат</button>
+          </nav>
+          <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
+        </div>
         <section id="admin-page-logs" class="admin-page">
           <div class="panel system-tools">
             <h2>Смена мастер-пароля</h2>
@@ -100,27 +103,51 @@
         </section>
         <section id="admin-page-updates" class="admin-page" hidden>
           <div class="panel system-tools">
-            <div class="section-heading"><div><h2>Обновление и обслуживание</h2><p class="muted">Проверка официального выпуска, установка проверенного пакета и обслуживание Raspberry Pi</p></div></div>
-            <div class="form-grid">
-              <label id="update-interface-wrap" class="wide" hidden>Сетевой интерфейс для загрузки
-                <select id="update-interface"><option value="auto">Автоматически (маршрут по умолчанию)</option></select>
-                <small>Выбор действует только на текущее обновление. Системные маршруты не изменяются.</small>
-              </label>
-            </div>
+            <div class="section-heading"><div><h2>Обновление или Откат</h2><p class="muted">Выберите выпуск WallVision и установите его</p></div></div>
             <div class="actions">
-              <button id="update-check" class="secondary" type="button">Проверить обновления</button>
-              <button id="update-install" type="button" disabled>Установить обновление</button>
-              <button id="host-restart" class="danger" type="button" hidden>Перезагрузить Raspberry Pi</button>
+              <button id="update-open" type="button">Обновить</button>
             </div>
-            <p id="update-message" class="muted">Проверка обновлений выполняется вручную.</p>
+            <p id="update-message" class="muted">Сведения об обновлении появятся после открытия списка версий.</p>
             <ol id="update-steps" class="update-steps" aria-label="Этапы обновления"></ol>
-            <p id="update-meta" class="muted">Длительность и последняя активность появятся после запуска.</p>
+            <p id="update-result" class="update-result" hidden></p>
             <progress id="update-progress" class="update-progress" max="100" hidden></progress>
             <p id="update-progress-text" class="muted" hidden></p>
-            <h3>Подробный журнал установки</h3>
+            <h3>Журнал установки</h3>
             <pre id="update-log" class="update-log" hidden></pre>
           </div>
         </section>
+        <dialog id="update-version-dialog" class="manager-dialog">
+          <div class="dialog-content">
+            <div class="section-heading"><div><h2>Выбор версии WallVision</h2><p id="update-current-version" class="muted"></p></div></div>
+            <label>Версия
+              <select id="update-version-select"></select>
+            </label>
+            <div class="release-description">
+              <h3>Изменения в выбранной версии</h3>
+              <pre id="update-release-notes" class="release-notes">Загрузка описания выпуска…</pre>
+              <a id="update-release-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Открыть выпуск на GitHub</a>
+            </div>
+            <p id="update-version-error" class="error" role="status"></p>
+            <div class="actions dialog-actions">
+              <button id="update-version-close" class="secondary" type="button">Закрыть</button>
+              <button id="update-dialog-install" type="button" disabled>Установить</button>
+            </div>
+          </div>
+        </dialog>
+        <dialog id="update-interface-dialog" class="manager-dialog">
+          <div class="dialog-content">
+            <h2>Сетевой интерфейс</h2>
+            <p class="muted">Выберите интерфейс, через который загрузить выбранную версию. Системные маршруты не изменяются.</p>
+            <label>Интерфейс загрузки
+              <select id="update-interface"><option value="auto">Автоматически (маршрут по умолчанию)</option></select>
+            </label>
+            <p id="update-interface-error" class="error" role="status"></p>
+            <div class="actions dialog-actions">
+              <button id="update-interface-cancel" class="secondary" type="button">Отмена</button>
+              <button id="update-interface-confirm" type="button">Продолжить установку</button>
+            </div>
+          </div>
+        </dialog>
       </section>
 
       <section id="tab-cameras" class="tab-page" hidden>

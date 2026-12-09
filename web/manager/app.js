@@ -1940,10 +1940,13 @@
     event.preventDefault(); $("camera-error").textContent = "";
     var name = $("camera-name").value.trim(), url = $("camera-url").value.trim(), full = $("camera-fullscreen").value.trim();
     var username = $("camera-username").value.trim(), password = $("camera-password").value;
+    var credentialProfileId = $("camera-credential-profile").value || null;
     try {
-      url = applyRtspCredentials(url, username, password);
-      if (full) full = applyRtspCredentials(full, username, password);
-      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
+      if (!credentialProfileId) {
+        url = applyRtspCredentials(url, username, password);
+        if (full) full = applyRtspCredentials(full, username, password);
+      }
+      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, credential_profile_id: credentialProfileId, decoder: $("camera-decoder").value };
       if (!await ensureCameraAuthorization()) return;
       var saved = editingCamera
         ? await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) })
@@ -2289,15 +2292,7 @@
     button.disabled = true;
     $("rtsp-discovery-status").textContent = "Добавляю выбранные камеры…";
     try {
-      var credentials = { username: "", password: "" };
-      var profileId = $("discovery-credential-profile").value;
-      if (profileId) {
-        var selectedProfile = cameraCredentialProfiles.find(function (profile) { return profile.id === profileId; });
-        if (selectedProfile) credentials.username = selectedProfile.username || "";
-        if (selectedProfile && selectedProfile.has_password) {
-          throw new Error("Сохранённый пароль не передаётся в браузер. Для импорта укажите пароль в полях учётных данных; серверное применение профиля ещё не реализовано.");
-        }
-      }
+      var profileId = $("discovery-credential-profile").value || null;
       var batch = selected.map(function (checkbox) {
         var deviceIndex = Number(checkbox.dataset.deviceIndex);
         var device = window.wallvisionDiscoveryDevices[deviceIndex];
@@ -2308,9 +2303,9 @@
         return {
           name: "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + main.port,
           generate_id: true,
-          url: applyRtspCredentials(sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? sub.uri : main.uri, credentials.username || "", credentials.password || ""),
-          fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri)
-            ? applyRtspCredentials(main.uri, credentials.username || "", credentials.password || "") : null,
+          url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? sub.uri : main.uri,
+          fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? main.uri : null,
+          credential_profile_id: profileId,
           decoder: "auto"
         };
       });

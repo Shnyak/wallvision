@@ -1002,6 +1002,12 @@ mod interrupt_tests {
     }
 
     #[test]
+    fn fullscreen_1440p_source_is_scaled_to_1080p_output() {
+        let scanout = bounded_limit((2048, 1152), Some((1920, 1080)));
+        assert_eq!(fit_dimensions(2560, 1440, scanout), Some((1920, 1080)));
+    }
+
+    #[test]
     fn oversized_portrait_is_limited_by_height() {
         assert_eq!(fit_dimensions(2160, 3840, (2048, 2048)), Some((1152, 2048)));
     }

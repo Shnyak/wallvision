@@ -341,15 +341,15 @@
   var updateReleases = [];
   var selectedUpdateRelease = null;
   var updatePhaseLabels = {
-    queue: "Запуск фонового установщика", starting: "Подготовка установщика",
+    queue: "Подготовка установщика",
     release: "Получение информации о выпуске", prepare: "Проверка платформы и текущей версии",
-    download: "Загрузка пакета", verify: "Проверка SHA-256 и метаданных пакета",
+    download: "Загрузка пакета", verify: "Проверка SHA-256",
     metadata: "Проверка метаданных пакета", dependencies: "Проверка системных зависимостей",
-    "apt-update": "Обновление списка системных пакетов", install: "Установка WallVision через APT/DPKG",
-    "verify-install": "Проверка установленного пакета", "service-check": "Проверка запуска службы WallVision",
+    install: "Установка WallVision через APT/DPKG",
+    "verify-install": "Проверка установленного пакета и службы WallVision",
     complete: "Обновление завершено", reboot: "Перезагрузка Raspberry Pi", failed: "Ошибка обновления"
   };
-  var updateStepOrder = ["queue","starting","release","prepare","download","verify","metadata","dependencies","apt-update","install","verify-install","service-check","complete","reboot"];
+  var updateStepOrder = ["queue","release","prepare","download","verify","metadata","dependencies","install","verify-install","complete","reboot"];
   var compareReleaseVersions = function (left, right) {
     var a = String(left || "").split(/[.+-]/).map(function (part) { return Number(part) || 0; });
     var b = String(right || "").split(/[.+-]/).map(function (part) { return Number(part) || 0; });

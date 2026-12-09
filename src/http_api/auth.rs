@@ -514,7 +514,11 @@ fn requires_master_session(method: &Method, path: &str) -> bool {
         && (path == "/api/auth/change-password"
             || matches!(
                 path,
-                "/api/cameras" | "/api/cameras/bulk" | "/api/camera-credentials"
+                "/api/cameras"
+                    | "/api/cameras/bulk"
+                    | "/api/camera-credentials"
+                    | "/api/backup/export"
+                    | "/api/backup/restore"
             ))
     {
         return true;

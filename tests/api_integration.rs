@@ -444,6 +444,89 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         .status,
         401
     );
+    // Password change validates the current password, rotates the session cookie,
+    // and revokes the previous browser session without removing camera configuration.
+    let wrong_current = serde_json::json!({
+        "current_password": "not-the-current-password",
+        "new_password": "integration-password-rotated-2026"
+    }).to_string();
+    assert_eq!(
+        request_with_cookie(
+            "POST",
+            "/api/auth/change-password",
+            Some(&wrong_current),
+            &cookie,
+            Some(&same_origin),
+        ).status,
+        401
+    );
+
+    let change_body = serde_json::json!({
+        "current_password": "integration-password-2026",
+        "new_password": "integration-password-rotated-2026"
+    }).to_string();
+    let changed = request_with_cookie(
+        "POST",
+        "/api/auth/change-password",
+        Some(&change_body),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(changed.status, 200, "password change failed: {}", changed.body);
+    let rotated_cookie = changed.headers
+        .get("set-cookie")
+        .expect("password change must issue a replacement session cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert_ne!(rotated_cookie, cookie);
+
+    let stale_session_create = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(r#"{"name":"stale-session","url":"rtsp://127.0.0.1:1/stale"}"#),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(stale_session_create.status, 401);
+
+    let current_session_create = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(r#"{"id":"rotated_session_camera","name":"Rotated Session","url":"rtsp://127.0.0.1:1/rotated"}"#),
+        &rotated_cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(current_session_create.status, 201, "replacement session was not valid: {}", current_session_create.body);
+    assert_eq!(
+        request_with_cookie(
+            "DELETE",
+            "/api/cameras/rotated_session_camera",
+            None,
+            &rotated_cookie,
+            Some(&same_origin),
+        ).status,
+        200
+    );
+
+    let old_password_login = request_with_origin(
+        "POST",
+        "/api/auth/login",
+        Some(r#"{"password":"integration-password-2026"}"#),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(old_password_login.status, 401);
+    let new_password_login = request_with_origin(
+        "POST",
+        "/api/auth/login",
+        Some(r#"{"password":"integration-password-rotated-2026"}"#),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(new_password_login.status, 200);
+
     // The dedicated service bearer token remains available to trusted automation.
     assert_eq!(request("GET", "/api/status", None).status, 200);
 }

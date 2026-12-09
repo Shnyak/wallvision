@@ -189,5 +189,5 @@ jobs:
             gh release create "$RELEASE_TAG" dist/*.deb \
               --target "$GITHUB_SHA" \
               --title "WallVision $VERSION" \
-              --notes "WallVision $VERSION. Trixie ARM64 Debian package. Published only after the complete CI test suite and package build succeed."
+              --notes-file "release-notes/$VERSION.md"
           fi

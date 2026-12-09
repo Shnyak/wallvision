@@ -413,12 +413,13 @@ async function main() {
     await page.locator("#update-interface-confirm").click();
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("ВЫПОЛНЯЕТСЯ"),
       "Web Manager did not show the active installation state");
-    assert.equal(await page.locator("#update-progress").isVisible(), true,
-      "Web Manager did not show indeterminate progress during package installation");
-    assert.match(await page.locator("#update-progress-text").textContent(), /Точный процент.*недоступен/);
+    assert.equal(await page.locator("#update-progress").count(), 0,
+      "The animated indeterminate progress bar must not be rendered");
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
       "Web Manager did not automatically refresh to the completed installation state", 10000);
     assert.match(await page.locator("#update-log").textContent(), /dpkg начал распаковку/);
+    assert.doesNotMatch(await page.locator("#update-log").textContent(), /2026-12-08T12:00:01Z/,
+      "Updater journal timestamps must be rendered in the browser local time zone");
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
@@ -586,7 +587,19 @@ async function main() {
 
     // Password changes must work from the Manager UI and preserve the current session.
     await page.locator('[data-tab="admin"]').click();
-    await page.locator('[data-admin-page="logs"]').click();
+    await page.locator("#settings-open").click();
+    await waitFor(page, () => document.querySelector("#settings-dialog")?.open === true,
+      "Settings dialog did not open from the admin navigation");
+    await page.locator("#password-change-open").click();
+    await waitFor(page, () => document.querySelector("#password-change-dialog")?.open === true,
+      "Password change dialog did not open from Settings");
+    assert.equal(await page.locator("#password-change-dialog h2").textContent(), "Смена пароля WEB");
+    assert.equal(await page.locator("#admin-page-logs > .panel").count(), 1,
+      "The WallVision log page must contain only the log panel");
+    const passwordInputWidths = await page.locator("#password-change-dialog input").evaluateAll((nodes) =>
+      nodes.map((node) => getComputedStyle(node).maxWidth));
+    assert(passwordInputWidths.every((width) => width === "189px" || width === "min(5cm, 100%)"),
+      "Password fields must be no wider than 5 cm");
     const rotatedMasterPassword = "browser-e2e-rotated-master-password-2026";
     await page.locator("#master-password-current").fill(masterPassword);
     await page.locator("#master-password-new").fill(rotatedMasterPassword);

@@ -29,20 +29,18 @@
       }
     };
     var response = await sendRequest();
-    if (response.status === 401 && cameraSession) {
-      // Retry once before prompting; this also handles a transient upstream 401.
-      response = await sendRequest();
-    }
     if (response.status === 401) {
-      cameraSession = false;
-      if (!(await ensureCameraAuthorization())) {
-        throw new Error("Для выполнения операции требуется вход в Web Manager.\nEnglish: authentication is required.");
-      }
-      // Retry the exact request once after the user signs in again.
-      response = await sendRequest();
-      if (response.status === 401) {
+      var method = String(options.method || "GET").toUpperCase();
+      var cameraPath = path.indexOf("/api/cameras/") === 0 && path.slice("/api/cameras/".length).indexOf("/") < 0;
+      var credentialPath = path.indexOf("/api/camera-credentials/") === 0
+        && path.slice("/api/camera-credentials/".length).indexOf("/") < 0;
+      var cameraMutation = (method === "POST" && (path === "/api/cameras" || path === "/api/cameras/bulk" || path === "/api/camera-credentials"))
+        || ((method === "PUT" || method === "DELETE") && (cameraPath || credentialPath))
+        || (method === "POST" && (path === "/api/backup/export" || path === "/api/backup/restore"));
+      if (cameraMutation) {
         cameraSession = false;
-        throw new Error("Сервер отклонил сессию. Войдите в Web Manager повторно.\nEnglish: the server rejected the session.");
+        if (!(await ensureCameraAuthorization())) throw new Error("Для изменения камер требуется пароль.");
+        response = await sendRequest();
       }
     }
     var type = response.headers.get("content-type") || "";
@@ -96,10 +94,11 @@
     return parsed.toString();
   };
   var connect = async function () {
-    $("login").hidden = true;
     $("manager").hidden = false;
     $("manager-nav").hidden = false;
     $("logout").hidden = false;
+    $("logout").textContent = cameraSession ? "Завершить сеанс настройки" : "Настройка камер";
+    $("reset-panel").hidden = !cameraSession;
     $("connection").textContent = "Подключено";
     $("connection").classList.add("online");
     armIdleLogout();
@@ -114,19 +113,13 @@
     $("login-form").hidden = false;
     $("login-error").textContent = "";
     $("master-password").autocomplete = authConfigured ? "current-password" : "new-password";
-    $("master-password").minLength = 6;
+    $("master-password").minLength = authConfigured ? 6 : 12;
     $("auth-title").textContent = authConfigured ? "Вход в WallVision" : "Создание пароля WallVision";
     $("auth-description").textContent = authConfigured
       ? "Введите пароль"
-      : "Придумайте пароль длиной не менее 6 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
+      : "Придумайте пароль длиной не менее 12 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
     $("auth-submit").textContent = authConfigured ? "Войти" : "Создать пароль";
-    $("reset-show").hidden = !authConfigured;
-    $("reset-form").hidden = true;
-    $("reset-confirmation").value = "";
-    $("login").hidden = false;
-    $("manager").hidden = true;
-    $("manager-nav").hidden = true;
-    $("logout").hidden = true;
+    if (!$("login").open) $("login").showModal();
   };
   var ensureCameraAuthorization = function () {
     if (cameraSession) return Promise.resolve(true);
@@ -143,8 +136,7 @@
       var status = await response.json();
       authConfigured = !!status.configured;
       cameraSession = !!status.session_valid;
-      if (!authConfigured || !cameraSession) configureCameraAuthPrompt();
-      else await connect();
+      await connect();
     } catch (error) {
       $("manager").hidden = true;
       $("connection").textContent = "Нет связи";
@@ -159,26 +151,15 @@
     $("password-visibility").setAttribute("aria-pressed", visible ? "true" : "false");
     $("master-password").focus();
   });
-  $("reset-show").addEventListener("click", function (event) {
-    event.preventDefault();
-    $("login-form").hidden = true;
-    $("reset-form").hidden = false;
-    $("reset-show").hidden = true;
-    $("login-error").textContent = "";
-    $("reset-confirmation").focus();
-  });
-  $("reset-cancel").addEventListener("click", function () {
-    $("reset-form").reset();
-    $("reset-form").hidden = true;
-    $("login-form").hidden = false;
-    $("reset-show").hidden = false;
-    $("login-error").textContent = "";
-  });
   $("reset-form").addEventListener("submit", async function (event) {
     event.preventDefault();
+    if (!cameraSession) {
+      $("reset-message").textContent = "Для полного сброса требуется активный сеанс настройки камер.";
+      return;
+    }
     var button = $("reset-submit");
     button.disabled = true;
-    $("login-error").textContent = "";
+    $("reset-message").textContent = "";
     try {
       var response = await fetch("/api/auth/reset", {
         method: "POST",
@@ -192,10 +173,11 @@
       authConfigured = false;
       if (idleLogoutTimer) window.clearTimeout(idleLogoutTimer);
       idleLogoutTimer = null;
+      $("reset-panel").hidden = true;
       configureCameraAuthPrompt();
       $("login-error").textContent = "Настройки WallVision сброшены. Создайте новый пароль.";
     } catch (error) {
-      $("login-error").textContent = "Сброс не выполнен: " + (error.message || String(error));
+      $("reset-message").textContent = "Сброс не выполнен: " + (error.message || String(error));
     } finally {
       button.disabled = false;
     }
@@ -210,14 +192,11 @@
     idleLogoutTimer = null;
     try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (_) {}
     cameraSession = false;
-    $("manager").hidden = true;
-    $("manager-nav").hidden = true;
-    $("logout").hidden = true;
-    $("connection").textContent = "Не подключено";
-    $("connection").classList.remove("online");
-    configureCameraAuthPrompt();
-    if (automatic) $("login-error").textContent = "Сессия завершена после часа бездействия. Войдите снова.";
-    else toast("Вы вышли из Web Manager.");
+    $("logout").hidden = false;
+    $("logout").textContent = "Настройка камер";
+    $("reset-panel").hidden = true;
+    if (automatic) toast("Сеанс настройки камер завершён. Просмотр и управление WallVision продолжают работать.");
+    else toast("Сеанс настройки камер завершён.");
   };
   var loadCameraCredentials = async function () {
     var profiles = await api("/api/camera-credentials");
@@ -243,14 +222,15 @@
   var applyCredentialProfile = async function (id, target) {
     if (!id) return;
     try {
-      var profile = await api("/api/camera-credentials/" + encodeURIComponent(id));
+      var profile = cameraCredentialProfiles.find(function (item) { return item.id === id; });
+      if (!profile) profile = await api("/api/camera-credentials/" + encodeURIComponent(id));
       var usernameId = target === "nvr" ? "nvr-username" : "camera-username";
       var passwordId = target === "nvr" ? "nvr-password" : "camera-password";
       $(usernameId).value = profile.username || "";
-      $(passwordId).value = profile.password || "";
-      toast("Учётные данные набора «" + profile.name + "» подставлены.");
+      $(passwordId).value = "";
+      toast("Выбран набор «" + profile.name + "». Пароль останется на сервере и будет применён при поиске NVR и сохранении камеры.");
     } catch (error) {
-      toast("Не удалось получить сохранённые учётные данные: " + error.message, true);
+      toast("Не удалось выбрать набор учётных данных: " + error.message, true);
     }
   };
   var refreshAll = async function () {
@@ -1768,8 +1748,8 @@
     $("login-error").textContent = "";
     var password = $("master-password").value;
     var isSetup = !authConfigured;
-    if (password.length < 6 || !/^[\x20-\x7E]{6,}$/.test(password)) {
-      showError("login-error", new Error("Пароль должен содержать не менее 6 символов в английской раскладке."));
+    if (password.length < (isSetup ? 12 : 6) || !/^[\x20-\x7E]+$/.test(password)) {
+      showError("login-error", new Error((isSetup ? "Новый пароль должен содержать не менее 12 символов в английской раскладке." : "Пароль должен содержать не менее 6 символов в английской раскладке.")));
       return;
     }
     try {
@@ -1789,15 +1769,16 @@
       authConfigured = true;
       cameraSession = true;
       $("master-password").value = "";
-      $("login").hidden = true;
+      if ($("login").open) $("login").close();
       if (window.resolveCameraAuthorization) {
         window.resolveCameraAuthorization(true);
         window.resolveCameraAuthorization = null;
         pendingCameraAuthorization = null;
-        await connect();
-      } else {
-        await connect();
       }
+      $("logout").textContent = "Завершить сеанс настройки";
+      $("reset-panel").hidden = false;
+      armIdleLogout();
+      if (isSetup) await refreshAll();
     } catch (error) { showError("login-error", new Error("Ошибка входа в Web Manager.\nEnglish: " + (error.message || String(error)))); }
   });
   $("refresh").addEventListener("click", function () { refreshAll().then(function () { toast("Данные обновлены."); }).catch(function (e) { toast(e.message, true); }); });
@@ -1875,7 +1856,18 @@
       $("host-restart").disabled = false;
     }
   });
-  $("logout").addEventListener("click", function () { logout(false); });
+  $("logout").addEventListener("click", function () {
+    if (cameraSession) logout(false);
+    else ensureCameraAuthorization();
+  });
+  $("auth-cancel").addEventListener("click", function () {
+    if ($("login").open) $("login").close();
+    if (window.resolveCameraAuthorization) {
+      window.resolveCameraAuthorization(false);
+      window.resolveCameraAuthorization = null;
+      pendingCameraAuthorization = null;
+    }
+  });
   $("camera-credential-profile").addEventListener("change", function () {
     applyCredentialProfile(this.value, "camera");
   });
@@ -1938,10 +1930,13 @@
     event.preventDefault(); $("camera-error").textContent = "";
     var name = $("camera-name").value.trim(), url = $("camera-url").value.trim(), full = $("camera-fullscreen").value.trim();
     var username = $("camera-username").value.trim(), password = $("camera-password").value;
+    var credentialProfileId = $("camera-credential-profile").value || null;
     try {
-      url = applyRtspCredentials(url, username, password);
-      if (full) full = applyRtspCredentials(full, username, password);
-      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, decoder: $("camera-decoder").value };
+      if (!credentialProfileId) {
+        url = applyRtspCredentials(url, username, password);
+        if (full) full = applyRtspCredentials(full, username, password);
+      }
+      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, credential_profile_id: credentialProfileId, decoder: $("camera-decoder").value };
       if (!await ensureCameraAuthorization()) return;
       var saved = editingCamera
         ? await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) })
@@ -2015,12 +2010,18 @@
     var passphrase = $("backup-export-passphrase").value;
     $("backup-message").textContent = "Создаю и шифрую резервную копию…";
     try {
-      var response = await fetch("/api/backup/export", {
+      var exportOptions = {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passphrase: passphrase })
-      });
+      };
+      var response = await fetch("/api/backup/export", exportOptions);
+      if (response.status === 401) {
+        cameraSession = false;
+        if (!(await ensureCameraAuthorization())) throw new Error("Для экспорта резервной копии требуется пароль настройки камер.");
+        response = await fetch("/api/backup/export", exportOptions);
+      }
       if (!response.ok) {
         var error = {};
         try { error = await response.json(); } catch (_) {}
@@ -2287,9 +2288,7 @@
     button.disabled = true;
     $("rtsp-discovery-status").textContent = "Добавляю выбранные камеры…";
     try {
-      var credentials = { username: "", password: "" };
-      var profileId = $("discovery-credential-profile").value;
-      if (profileId) credentials = await api("/api/camera-credentials/" + encodeURIComponent(profileId));
+      var profileId = $("discovery-credential-profile").value || null;
       var batch = selected.map(function (checkbox) {
         var deviceIndex = Number(checkbox.dataset.deviceIndex);
         var device = window.wallvisionDiscoveryDevices[deviceIndex];
@@ -2300,9 +2299,9 @@
         return {
           name: "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + main.port,
           generate_id: true,
-          url: applyRtspCredentials(sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? sub.uri : main.uri, credentials.username || "", credentials.password || ""),
-          fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri)
-            ? applyRtspCredentials(main.uri, credentials.username || "", credentials.password || "") : null,
+          url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? sub.uri : main.uri,
+          fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? main.uri : null,
+          credential_profile_id: profileId,
           decoder: "auto"
         };
       });
@@ -2353,6 +2352,10 @@
     $("camera-name").readOnly = false;
     $("camera-url").value = subUrl || mainUrl;
     $("camera-fullscreen").value = subUrl ? mainUrl : "";
+    $("camera-credential-profile").value = $("nvr-credential-profile").value || "";
+    if ($("camera-credential-profile").value) {
+      applyCredentialProfile($("camera-credential-profile").value, "camera");
+    }
     $("camera-submit").textContent = "Сохранить камеру";
     $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
     toast(subUrl
@@ -2373,8 +2376,9 @@
           http_port: Number($("nvr-http-port").value || 80),
           rtsp_port: Number($("nvr-rtsp-port").value || 554),
           vendor: $("nvr-vendor").value,
-          username: $("nvr-username").value.trim() || null,
-          password: $("nvr-password").value || null
+          credential_profile_id: $("nvr-credential-profile").value || null,
+          username: $("nvr-credential-profile").value ? null : ($("nvr-username").value.trim() || null),
+          password: $("nvr-credential-profile").value ? null : ($("nvr-password").value || null)
         })
       });
       $("nvr-manual-vendor").value = result.vendor.toLowerCase();
@@ -2650,7 +2654,6 @@
   $("matter-save").addEventListener("click", async function () {
     $("matter-message").textContent = "";
     try {
-      if (!(await ensureCameraAuthorization())) return;
       var settings = {
         enabled: $("matter-enabled").checked,
         development_credentials: $("matter-development-credentials").checked,
@@ -2669,7 +2672,6 @@
     $("matter-pairing-message").textContent = "";
     $("matter-open-window").disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       var result = await api("/api/matter/admin/commissioning/open", {
         method: "POST",
         body: JSON.stringify({ timeout_secs: 300 })
@@ -2697,7 +2699,6 @@
   $("matter-close-window").addEventListener("click", async function () {
     $("matter-close-window").disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/admin/commissioning/revoke", { method: "POST" });
       $("matter-pairing-data").hidden = true;
       $("matter-qr-image").removeAttribute("src");
@@ -2719,7 +2720,6 @@
     if (!window.confirm("Отозвать Fabric с индексом " + index + "? Эта экосистема потеряет доступ к WallVision.")) return;
     button.disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/admin/fabrics/" + encodeURIComponent(index), { method: "DELETE" });
       await loadMatterAdmin();
       toast("Доступ Matter отозван.");
@@ -2735,7 +2735,6 @@
     var button = $("matter-reset-fabrics");
     button.disabled = true;
     try {
-      if (!(await ensureCameraAuthorization())) return;
       await api("/api/matter/admin/reset", {
         method: "POST",
         body: JSON.stringify({ confirmation: confirmation })
@@ -2762,6 +2761,39 @@
     } catch (error) {
       showError("matter-message", error);
       $("matter-restart").disabled = false;
+    }
+  });
+  $("master-password-change-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    var current = $("master-password-current").value;
+    var next = $("master-password-new").value;
+    var confirm = $("master-password-confirm").value;
+    var message = $("master-password-change-message");
+    if (next !== confirm) {
+      message.textContent = "Новый пароль и подтверждение не совпадают.";
+      return;
+    }
+    if (next.length < 12 || !/^[\x20-\x7e]+$/.test(next)) {
+      message.textContent = "Новый пароль должен содержать не менее 12 печатных ASCII-символов.";
+      return;
+    }
+    var button = this.querySelector('button[type="submit"]');
+    button.disabled = true;
+    message.textContent = "Изменяю пароль…";
+    try {
+      await api("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: current, new_password: next })
+      });
+      $("master-password-current").value = "";
+      $("master-password-new").value = "";
+      $("master-password-confirm").value = "";
+      message.textContent = "Мастер-пароль изменён. Текущий сеанс сохранён, остальные сеансы отозваны.";
+      toast("Мастер-пароль изменён.");
+    } catch (error) {
+      message.textContent = error.message || String(error);
+    } finally {
+      button.disabled = false;
     }
   });
   initializeAuth();

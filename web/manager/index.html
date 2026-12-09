@@ -20,10 +20,10 @@
       <button class="tab" data-tab="integrations">Интеграции</button>
       <button class="tab" data-tab="admin">Администрирование</button>
     </nav>
-    <div class="header-actions"><div id="connection" class="connection">Не подключено</div><button id="logout" class="secondary" type="button" hidden>Выйти</button></div>
+    <div class="header-actions"><div id="connection" class="connection">Не подключено</div><button id="logout" class="secondary" type="button" hidden>Настройка камер</button></div>
   </header>
   <main class="shell">
-    <section id="login" class="panel login-panel" hidden>
+    <dialog id="login" class="panel login-panel" aria-labelledby="auth-title">
       <h1 id="auth-title">Вход в WallVision</h1>
       <p id="auth-description" class="muted">Введите пароль</p>
       <form id="login-form">
@@ -31,20 +31,10 @@
           <input id="master-password" name="password" type="password" aria-label="Пароль" placeholder="Пароль" autocomplete="current-password" minlength="6" maxlength="1024" required>
           <button id="password-visibility" class="password-visibility is-hidden" type="button" aria-label="Показать пароль" aria-pressed="false"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button>
         </div>
-        <button id="auth-submit" type="submit">Войти</button>
-      </form>
-      <a id="reset-show" class="link-button reset-link" href="#" hidden>Сброс настроек</a>
-      <form id="reset-form" class="reset-form" hidden>
-        <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся.</p>
-        <label for="reset-confirmation">Для подтверждения введите: WV</label>
-        <input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required>
-        <div class="actions">
-          <button id="reset-submit" class="danger" type="submit">Сбросить</button>
-          <button id="reset-cancel" class="secondary" type="button">Отмена</button>
-        </div>
+        <div class="actions"><button id="auth-submit" type="submit">Войти</button><button id="auth-cancel" class="secondary" type="button">Отмена</button></div>
       </form>
       <p id="login-error" class="error" role="alert"></p>
-    </section>
+    </dialog>
 
     <section id="manager" hidden>
       <section id="tab-overview" class="tab-page">
@@ -79,6 +69,26 @@
           <button class="tab" type="button" data-admin-page="updates">Обновление и обслуживание</button>
         </nav>
         <section id="admin-page-logs" class="admin-page">
+          <div class="panel system-tools">
+            <h2>Смена мастер-пароля</h2>
+            <p class="muted">Изменяет пароль настройки камер. Конфигурация камер и сохранённые учётные данные не затрагиваются.</p>
+            <form id="master-password-change-form" class="form-grid">
+              <label>Текущий пароль<input id="master-password-current" type="password" autocomplete="current-password" minlength="6" maxlength="1024" required></label>
+              <label>Новый пароль<input id="master-password-new" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+              <label>Повторите новый пароль<input id="master-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+              <div class="actions wide"><button type="submit">Изменить мастер-пароль</button></div>
+              <p id="master-password-change-message" class="muted wide" role="status"></p>
+            </form>
+          </div>
+          <div id="reset-panel" class="panel system-tools" hidden>
+            <h2>Полный сброс WallVision</h2>
+            <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся. Для выполнения требуется активный сеанс настройки камер.</p>
+            <form id="reset-form" class="form-grid">
+              <label>Для подтверждения введите: WV<input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required></label>
+              <div class="actions wide"><button id="reset-submit" class="danger" type="submit">Выполнить полный сброс</button></div>
+              <p id="reset-message" class="muted wide" role="status"></p>
+            </form>
+          </div>
           <div class="panel system-tools">
             <div class="section-heading"><div><h2>Журнал WallVision</h2><p class="muted">Последние сообщения приложения; секреты RTSP и токены скрываются</p></div></div>
             <div class="actions">

@@ -118,3 +118,5 @@ dialog.camera-picker::backdrop{background:rgba(0,0,0,.62)}
 #panel-id+small{font-size:11px;color:var(--muted)}
 
 .toast{display:flex;align-items:flex-start;gap:12px;max-width:min(760px,calc(100vw - 32px));white-space:pre-wrap;overflow-wrap:anywhere}.toast-copy{flex:0 0 auto;padding:7px 10px;font-size:12px}.toast.error-toast{pointer-events:auto;align-items:center}
+
+dialog.login-panel{width:min(480px,calc(100vw - 24px));max-width:480px;max-height:calc(100vh - 32px);margin:auto;border:1px solid var(--line);background:var(--panel);color:var(--text)}dialog.login-panel::backdrop{background:rgba(4,10,18,.72);backdrop-filter:blur(2px)}dialog.login-panel .actions{justify-content:flex-end}

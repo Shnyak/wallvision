@@ -11,10 +11,6 @@ on:
         required: true
         type: string
         default: 'v0.3.7'
-  workflow_run:
-    workflows: ["ci"]
-    types: [completed]
-    branches: ["main"]
 
 permissions:
   contents: read

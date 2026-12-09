@@ -231,7 +231,7 @@ fn bin_path() -> PathBuf {
 static PORT: OnceLock<u16> = OnceLock::new();
 /// Serialises panel/camera mutations that other tests could observe.
 static LOCK: Mutex<()> = Mutex::new(());
-static BROWSER_SESSION_COOKIE: OnceLock<String> = OnceLock::new();
+static BROWSER_SESSION_COOKIE: Mutex<Option<String>> = Mutex::new(None);
 
 fn server_port() -> u16 {
     *PORT.get_or_init(|| {
@@ -314,20 +314,21 @@ fn start_server() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t00_web_manager_requires_login_for_all_api_data() {
+fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     start_server();
-    // Data APIs are private until the first-run browser password is created.
+    // Read-only Manager data stays available without the camera-configuration password.
     assert_eq!(
         request_without_token("GET", "/api/status", None).status,
-        401
+        200
     );
     assert_eq!(
         request_without_token("GET", "/api/cameras", None).status,
-        401
+        200
     );
+    // A bad bearer token does not change the public read-only access policy.
     assert_eq!(
         request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,
-        401
+        200
     );
 
     let same_origin = format!("http://{}", server_addr());
@@ -348,9 +349,78 @@ fn t00_web_manager_requires_login_for_all_api_data() {
         .next()
         .unwrap()
         .to_string();
-    BROWSER_SESSION_COOKIE
-        .set(cookie.clone())
-        .expect("browser session cookie should only be initialized once");
+    *BROWSER_SESSION_COOKIE.lock().unwrap() = Some(cookie.clone());
+
+    // Credential-profile reads expose metadata only, never the stored secret.
+    let profile_body = serde_json::json!({
+        "name": "integration-profile",
+        "username": "camera-user",
+        "password": "camera-secret-integration"
+    })
+    .to_string();
+    let profile = request_with_cookie(
+        "POST",
+        "/api/camera-credentials",
+        Some(&profile_body),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        profile.status, 201,
+        "credential profile creation failed: {}",
+        profile.body
+    );
+    let profile_id = profile.json()["id"].as_str().unwrap().to_string();
+    let profile_read = request_without_token(
+        "GET",
+        &format!("/api/camera-credentials/{profile_id}"),
+        None,
+    );
+    assert_eq!(profile_read.status, 200);
+    let profile_json = profile_read.json();
+    assert_eq!(profile_json["username"], "camera-user");
+    assert_eq!(profile_json["has_password"], true);
+    assert!(profile_json.get("password").is_none());
+    assert!(profile_json.get("secret").is_none());
+
+    // The server applies a selected profile without sending its password to the browser.
+    let camera_body = serde_json::json!({
+        "id": "profile_camera",
+        "name": "Profile Camera",
+        "url": "rtsp://192.0.2.10:554/stream",
+        "credential_profile_id": profile_id
+    })
+    .to_string();
+    let camera_create = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(&camera_body),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        camera_create.status, 201,
+        "camera creation with credential profile failed: {}",
+        camera_create.body
+    );
+    let cameras = request_without_token("GET", "/api/cameras", None).json();
+    let profile_camera = cameras
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|camera| camera["id"] == "profile_camera")
+        .expect("camera created with profile should be listed");
+    let safe_url = profile_camera["url"].as_str().unwrap();
+    assert!(!safe_url.contains("camera-secret-integration"));
+    assert!(!safe_url.contains("camera-user:"));
+    let camera_delete = request_with_cookie(
+        "DELETE",
+        "/api/cameras/profile_camera",
+        None,
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(camera_delete.status, 200);
 
     assert_eq!(
         request_with_cookie("GET", "/api/status", None, &cookie, Some(&same_origin)).status,
@@ -360,11 +430,161 @@ fn t00_web_manager_requires_login_for_all_api_data() {
         request_with_cookie("GET", "/api/cameras", None, &cookie, Some(&same_origin)).status,
         200
     );
-    // Same-origin alone is not authentication; the browser session is required.
+    // A same-origin request without a camera session must not factory-reset the installation.
     assert_eq!(
-        request_with_origin("GET", "/api/cameras", None, None, Some(&same_origin)).status,
+        request_with_origin(
+            "POST",
+            "/api/auth/reset",
+            Some(r#"{"confirmation":"WV"}"#),
+            None,
+            Some(&same_origin)
+        )
+        .status,
         401
     );
+    // Same-origin alone is enough for safe reads, but not for camera mutations.
+    assert_eq!(
+        request_with_origin(
+            "POST",
+            "/api/cameras",
+            Some(r#"{"name":"unauthorized","url":"rtsp://127.0.0.1:1/unauthorized"}"#),
+            None,
+            Some(&same_origin)
+        )
+        .status,
+        401
+    );
+    // Same-origin alone must not export or overwrite credential-bearing backups.
+    let backup_export_without_session = serde_json::json!({
+        "passphrase": "backup-passphrase-without-session"
+    })
+    .to_string();
+    assert_eq!(
+        request_with_origin(
+            "POST",
+            "/api/backup/export",
+            Some(&backup_export_without_session),
+            None,
+            Some(&same_origin),
+        )
+        .status,
+        401
+    );
+    let backup_restore_without_session = serde_json::json!({
+        "passphrase": "backup-passphrase-without-session",
+        "backup_base64": "V0JCQUNL"
+    })
+    .to_string();
+    assert_eq!(
+        request_with_origin(
+            "POST",
+            "/api/backup/restore",
+            Some(&backup_restore_without_session),
+            None,
+            Some(&same_origin),
+        )
+        .status,
+        401
+    );
+    // Password change validates the current password, rotates the session cookie,
+    // and revokes the previous browser session without removing camera configuration.
+    let wrong_current = serde_json::json!({
+        "current_password": "not-the-current-password",
+        "new_password": "integration-password-rotated-2026"
+    })
+    .to_string();
+    assert_eq!(
+        request_with_cookie(
+            "POST",
+            "/api/auth/change-password",
+            Some(&wrong_current),
+            &cookie,
+            Some(&same_origin),
+        )
+        .status,
+        401
+    );
+
+    let change_body = serde_json::json!({
+        "current_password": "integration-password-2026",
+        "new_password": "integration-password-rotated-2026"
+    })
+    .to_string();
+    let changed = request_with_cookie(
+        "POST",
+        "/api/auth/change-password",
+        Some(&change_body),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        changed.status, 200,
+        "password change failed: {}",
+        changed.body
+    );
+    let rotated_cookie = changed
+        .headers
+        .get("set-cookie")
+        .expect("password change must issue a replacement session cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert_ne!(rotated_cookie, cookie);
+    *BROWSER_SESSION_COOKIE.lock().unwrap() = Some(rotated_cookie.clone());
+
+    let stale_session_create = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(r#"{"name":"stale-session","url":"rtsp://127.0.0.1:1/stale"}"#),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(stale_session_create.status, 401);
+
+    let current_session_create = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(
+            r#"{"id":"rotated_session_camera","name":"Rotated Session","url":"rtsp://127.0.0.1:1/rotated"}"#,
+        ),
+        &rotated_cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        current_session_create.status, 201,
+        "replacement session was not valid: {}",
+        current_session_create.body
+    );
+    assert_eq!(
+        request_with_cookie(
+            "DELETE",
+            "/api/cameras/rotated_session_camera",
+            None,
+            &rotated_cookie,
+            Some(&same_origin),
+        )
+        .status,
+        200
+    );
+
+    let old_password_login = request_with_origin(
+        "POST",
+        "/api/auth/login",
+        Some(r#"{"password":"integration-password-2026"}"#),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(old_password_login.status, 401);
+    let new_password_login = request_with_origin(
+        "POST",
+        "/api/auth/login",
+        Some(r#"{"password":"integration-password-rotated-2026"}"#),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(new_password_login.status, 200);
+
     // The dedicated service bearer token remains available to trusted automation.
     assert_eq!(request("GET", "/api/status", None).status, 200);
 }
@@ -702,21 +922,24 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         .is_some_and(|value| value.contains("wallvision-backup.wvb")));
     assert!(!export.raw_body.is_empty());
 
-    // A request without a service token or authenticated browser session is rejected.
+    // A non-browser state-changing request without the service token is rejected
+    // by the origin/CSRF guard before the backup handler is reached.
     let unauthenticated = request_without_token("POST", "/api/backup/export", Some(&export_body));
-    assert_eq!(unauthenticated.status, 401);
+    assert_eq!(unauthenticated.status, 403);
 
     // The Web Manager can export with its authenticated same-origin browser session
     // and independent backup passphrase.
     let same_origin = format!("http://{}", server_addr());
     let session_cookie = BROWSER_SESSION_COOKIE
-        .get()
+        .lock()
+        .unwrap()
+        .clone()
         .expect("t00 should have established a browser session");
     let browser_export = request_with_cookie(
         "POST",
         "/api/backup/export",
         Some(&export_body),
-        session_cookie,
+        &session_cookie,
         Some(&same_origin),
     );
     assert_eq!(
@@ -798,7 +1021,7 @@ fn t10_backup_export_restore_is_encrypted_non_cacheable_and_atomic_on_failure() 
         "POST",
         "/api/backup/restore",
         Some(&restore_body),
-        session_cookie,
+        &session_cookie,
         Some(&same_origin),
     );
     assert_eq!(restored.status, 200, "restore failed: {}", restored.body);
@@ -826,4 +1049,54 @@ fn snapshot_endpoint_rejects_unknown_camera_without_starting_decoder() {
     let response = request("GET", "/api/cameras/not-a-camera/snapshot", None);
     assert_eq!(response.status, 404);
     assert!(response.body.contains("not found"));
+}
+
+#[test]
+fn t11_factory_reset_requires_and_consumes_master_session() {
+    start_server();
+    let same_origin = format!("http://{}", server_addr());
+    let cookie = BROWSER_SESSION_COOKIE
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the preceding authentication test must leave an active session");
+
+    let unauthorized = request_with_origin(
+        "POST",
+        "/api/auth/reset",
+        Some(r#"{"confirmation":"WV"}"#),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(unauthorized.status, 401);
+
+    let reset = request_with_cookie(
+        "POST",
+        "/api/auth/reset",
+        Some(r#"{"confirmation":"WV"}"#),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        reset.status, 200,
+        "authorized factory reset failed: {}",
+        reset.body
+    );
+    assert_eq!(reset.json()["network_settings_preserved"], true);
+
+    let stale_session = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(r#"{"id":"after_reset","name":"After reset","url":"rtsp://127.0.0.1:1/after-reset"}"#),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        stale_session.status, 401,
+        "factory reset did not revoke the active session"
+    );
+    assert_eq!(
+        request_without_token("GET", "/api/status", None).status,
+        200
+    );
 }

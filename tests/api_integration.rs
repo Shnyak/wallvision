@@ -317,8 +317,14 @@ fn start_server() {
 fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     start_server();
     // Read-only Manager data stays available without the camera-configuration password.
-    assert_eq!(request_without_token("GET", "/api/status", None).status, 200);
-    assert_eq!(request_without_token("GET", "/api/cameras", None).status, 200);
+    assert_eq!(
+        request_without_token("GET", "/api/status", None).status,
+        200
+    );
+    assert_eq!(
+        request_without_token("GET", "/api/cameras", None).status,
+        200
+    );
     // A bad bearer token does not change the public read-only access policy.
     assert_eq!(
         request_with_token("GET", "/api/cameras", None, Some("wrong-token")).status,

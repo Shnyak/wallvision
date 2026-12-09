@@ -994,7 +994,10 @@ mod interrupt_tests {
 
     #[test]
     fn fullscreen_limit_caps_scanout_at_1920_by_1080() {
-        assert_eq!(bounded_limit((2048, 1152), Some((1920, 1080))), (1920, 1080));
+        assert_eq!(
+            bounded_limit((2048, 1152), Some((1920, 1080))),
+            (1920, 1080)
+        );
         assert_eq!(bounded_limit((1280, 720), Some((1920, 1080))), (1280, 720));
     }
 

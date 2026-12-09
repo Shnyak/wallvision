@@ -90,6 +90,35 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
             }));
         }
     }
+    if !releases.iter().any(|item| item["version"].as_str() == Some(installed)) {
+        if let Some(items) = raw.as_array() {
+            if let Some(current) = items.iter().find(|release| {
+                release.get("tag_name").and_then(Value::as_str)
+                    .map(|tag| tag.strip_prefix('v').unwrap_or(tag) == installed).unwrap_or(false)
+            }) {
+                let tag = current.get("tag_name").and_then(Value::as_str).unwrap_or("");
+                let version = tag.strip_prefix('v').unwrap_or(tag);
+                let prefix = format!("wallvision_{version}-");
+                let suffix = format!("_{codename}_{arch}.deb");
+                let asset = current.get("assets").and_then(Value::as_array).and_then(|assets| assets.iter().find(|asset| {
+                    asset.get("name").and_then(Value::as_str).unwrap_or("").starts_with(&prefix)
+                        && asset.get("name").and_then(Value::as_str).unwrap_or("").ends_with(&suffix)
+                }));
+                let checksum_available = asset.and_then(|item| item.get("digest")).and_then(Value::as_str)
+                    .is_some_and(|digest| digest.strip_prefix("sha256:").is_some_and(|hex|
+                        hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())));
+                releases.push(json!({
+                    "version": version, "tag": tag,
+                    "published_at": current.get("published_at").and_then(Value::as_str).unwrap_or(""),
+                    "html_url": current.get("html_url").and_then(Value::as_str).unwrap_or(""),
+                    "body": current.get("body").and_then(Value::as_str).unwrap_or(""),
+                    "package_available": asset.is_some(), "checksum_available": checksum_available,
+                    "can_install": asset.is_some() && checksum_available
+                }));
+            }
+        }
+        releases.sort_by(|left, right| right["published_at"].as_str().cmp(&left["published_at"].as_str()));
+    }
     releases.truncate(6);
     Ok(Json(json!({
         "installed_version": installed,

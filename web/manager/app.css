@@ -150,5 +150,5 @@ dialog.login-panel{width:min(480px,calc(100vw - 24px));max-width:480px;max-heigh
 .password-change-fields{display:grid;gap:12px;max-width:5cm}
 .password-change-fields label{display:grid;gap:6px}
 .password-change-fields input{width:100%;max-width:5cm}
-#logs-refresh{height:44px;align-self:flex-end}
+#logs-refresh{height:42px;align-self:flex-end}
 @media(max-width:650px){.password-change-fields{max-width:100%}.password-change-fields input{max-width:5cm}}

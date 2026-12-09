@@ -1078,7 +1078,11 @@ fn t11_factory_reset_requires_and_consumes_master_session() {
         &cookie,
         Some(&same_origin),
     );
-    assert_eq!(reset.status, 200, "authorized factory reset failed: {}", reset.body);
+    assert_eq!(
+        reset.status, 200,
+        "authorized factory reset failed: {}",
+        reset.body
+    );
     assert_eq!(reset.json()["network_settings_preserved"], true);
 
     let stale_session = request_with_cookie(
@@ -1088,6 +1092,12 @@ fn t11_factory_reset_requires_and_consumes_master_session() {
         &cookie,
         Some(&same_origin),
     );
-    assert_eq!(stale_session.status, 401, "factory reset did not revoke the active session");
-    assert_eq!(request_without_token("GET", "/api/status", None).status, 200);
+    assert_eq!(
+        stale_session.status, 401,
+        "factory reset did not revoke the active session"
+    );
+    assert_eq!(
+        request_without_token("GET", "/api/status", None).status,
+        200
+    );
 }

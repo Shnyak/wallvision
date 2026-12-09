@@ -147,7 +147,7 @@ async function main() {
               }
             : {
                 status: "complete", phase: "complete", message: "Установка обновления смоделирована",
-                version: "0.4.3", previous_version: "0.4.2", installed_version: "0.4.3-1", package_version: "0.4.3-1",
+                version: "0.4.1", previous_version: "0.4.2", installed_version: "0.4.1-1", package_version: "0.4.1-1",
                 started_at: "2026-12-08T12:00:00Z",
                 log: "2026-12-08T12:00:01Z [install] dpkg начал распаковку пакета"
               }) });
@@ -399,8 +399,13 @@ async function main() {
     assert.match(await page.locator("#update-version-select").textContent(), /0\.4\.2 · Установлена/);
     assert.equal(await page.locator("#update-dialog-install").isEnabled(), true);
     assert.match(await page.locator("#update-release-notes").textContent(), /Browser update simulation/);
+    await page.locator("#update-version-select").selectOption("0.4.1");
+    assert.match(await page.locator("#update-release-notes").textContent(), /Older release/);
+    assert.equal(await page.locator("#update-dialog-install").isEnabled(), true,
+      "An older compatible release must remain installable for rollback");
     await page.locator("#update-dialog-install").click();
-    assert.equal(await page.locator("#update-interface-dialog").isVisible(), true);
+    await waitFor(page, () => document.querySelector("#update-interface-dialog")?.open === true,
+      "Updater did not open the network-interface confirmation dialog");
     await waitFor(page, () => document.querySelector("#update-interface option[value='wlan1']") !== null,
       "Updater did not load the eligible network interfaces");
     assert.match(await page.locator("#update-interface option[value='wlan1']").textContent(), /Guest.*192\.168\.2\.20.*шлюз 192\.168\.2\.1/);
@@ -417,8 +422,8 @@ async function main() {
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
-    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { version: "0.4.3", interface: "wlan1" } }]);
-    assert.match(await page.locator("#update-result").textContent(), /Версия до обновления: 0.4.2 · Установлена версия: 0.4.3-1/);
+    assert.deepEqual(updateInstallRequests, [{ method: "POST", pathname: "/api/update/install", body: { version: "0.4.1", interface: "wlan1" } }]);
+    assert.match(await page.locator("#update-result").textContent(), /Версия до обновления: 0.4.2 · Установлена версия: 0.4.1-1/);
     assert.equal(await page.locator("#update-meta").count(), 0);
     await page.locator('[data-admin-page="logs"]').click();
     await page.locator('[data-tab="overview"]').click();

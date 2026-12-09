@@ -98,7 +98,8 @@ jobs:
   build:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.build_packages == true) ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]'))
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[build-packages]')) ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[build-packages]'))
     needs: test
     runs-on: ubuntu-24.04
     strategy:
@@ -123,6 +124,36 @@ jobs:
           path: dist/*.deb
           if-no-files-found: error
           retention-days: 30
+
+
+  # Codex branches may build a release candidate, but never publish it.
+  # Install the resulting package in a native ARM64 Debian Trixie root.
+  install-smoke:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[build-packages]')
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wallvision-trixie-arm64
+          path: dist
+      - name: Create a clean Debian Trixie ARM64 root
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap
+          sudo debootstrap --variant=minbase --arch=arm64 trixie /tmp/wallvision-trixie https://deb.debian.org/debian
+      - name: Install and verify the package in Trixie ARM64
+        run: |
+          package=$(find dist -maxdepth 1 -name '*.deb' -print -quit)
+          test -n "$package"
+          sudo cp "$package" /tmp/wallvision-trixie/tmp/wallvision.deb
+          sudo chroot /tmp/wallvision-trixie apt-get update
+          sudo chroot /tmp/wallvision-trixie apt-get install -y /tmp/wallvision.deb
+          sudo chroot /tmp/wallvision-trixie dpkg --audit
+          sudo chroot /tmp/wallvision-trixie getent passwd wallvision
+          sudo chroot /tmp/wallvision-trixie test -s /etc/wallvision/wallvision.yaml
+          sudo chroot /tmp/wallvision-trixie test -s /lib/systemd/system/wallvision.service
+          sudo chroot /tmp/wallvision-trixie /usr/bin/wallvision --version
 
   publish:
     if: >-

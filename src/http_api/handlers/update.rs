@@ -91,6 +91,7 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
         }
     }
     if !releases.iter().any(|item| item["version"].as_str() == Some(installed)) {
+        releases.truncate(5);
         if let Some(items) = raw.as_array() {
             if let Some(current) = items.iter().find(|release| {
                 release.get("tag_name").and_then(Value::as_str)

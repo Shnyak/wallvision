@@ -36,7 +36,8 @@
         && path.slice("/api/camera-credentials/".length).indexOf("/") < 0;
       var cameraMutation = (method === "POST" && (path === "/api/cameras" || path === "/api/cameras/bulk" || path === "/api/camera-credentials"))
         || ((method === "PUT" || method === "DELETE") && (cameraPath || credentialPath))
-        || (method === "GET" && credentialPath);
+        || (method === "GET" && credentialPath)
+        || (method === "POST" && (path === "/api/backup/export" || path === "/api/backup/restore"));
       if (cameraMutation) {
         cameraSession = false;
         if (!(await ensureCameraAuthorization())) throw new Error("Для изменения камер требуется пароль.");
@@ -2020,12 +2021,18 @@
     var passphrase = $("backup-export-passphrase").value;
     $("backup-message").textContent = "Создаю и шифрую резервную копию…";
     try {
-      var response = await fetch("/api/backup/export", {
+      var exportOptions = {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passphrase: passphrase })
-      });
+      };
+      var response = await fetch("/api/backup/export", exportOptions);
+      if (response.status === 401) {
+        cameraSession = false;
+        if (!(await ensureCameraAuthorization())) throw new Error("Для экспорта резервной копии требуется пароль настройки камер.");
+        response = await fetch("/api/backup/export", exportOptions);
+      }
       if (!response.ok) {
         var error = {};
         try { error = await response.json(); } catch (_) {}

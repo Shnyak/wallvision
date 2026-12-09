@@ -390,6 +390,7 @@ mod tests {
         let dto = CameraDto {
             id: "yard".into(),
             generate_id: false,
+            credential_profile_id: None,
             name: "yard".into(),
             url: "rtsp://x/y".into(),
             fullscreen_url: Some("rtsp://x/ym".into()),

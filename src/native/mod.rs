@@ -1062,22 +1062,23 @@ fn run(config: &Config) -> Result<(), String> {
         let displays = config.displays_showing(i);
         let hardware_allowed = hardware_feeds.contains(&feed.name);
         let streams = [
-            Some((&feed.url, source, hardware_allowed)),
+            Some((&feed.url, source, hardware_allowed, None)),
             Some((
                 feed.fullscreen_url.as_ref().unwrap_or(&feed.url),
                 fullscreen[i]
                     .as_ref()
                     .expect("fullscreen source exists for every camera"),
                 false,
+                Some((1920, 1080)),
             )),
         ];
-        for (url, source, hardware_allowed) in streams.into_iter().flatten() {
+        for (url, source, hardware_allowed, max_output) in streams.into_iter().flatten() {
             let url = url.clone();
             let card = card.clone();
             let source = source.clone();
             let stop = shutdown.clone();
             feed_threads.push(std::thread::spawn(move || {
-                feed_thread(&url, card, source, displays, hardware_allowed, stop)
+                feed_thread(&url, card, source, displays, hardware_allowed, max_output, stop)
             }));
         }
     }
@@ -2765,6 +2766,7 @@ fn feed_thread(
     source: Arc<Source>,
     displays: usize,
     hardware_allowed: bool,
+    max_output: Option<(u32, u32)>,
     shutdown: Arc<AtomicBool>,
 ) {
     let mut backoff = Backoff::new();
@@ -2772,7 +2774,8 @@ fn feed_thread(
     let display_url = safe_url(url);
     // Nothing is refused for its size if the card will not say what fits:
     // the kernel still has the last word when the frame arrives.
-    let limit = card.largest_picture().unwrap_or((u32::MAX, u32::MAX));
+    let display_limit = card.largest_picture().unwrap_or((u32::MAX, u32::MAX));
+    let limit = decode::bounded_limit(display_limit, max_output);
     // Whether the stream has been refused as too large to show, and said
     // so, since the display last stopped wanting it: once each time a camera
     // is shown fullscreen, not on every try.

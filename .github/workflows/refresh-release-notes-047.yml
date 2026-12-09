@@ -1,0 +1,21 @@
+name: refresh-release-notes-047
+
+on:
+  push:
+    branches: ["codex/refresh-release-notes-047"]
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-release-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Publish complete Russian notes for WallVision 0.4.7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -s release-notes/0.4.7.md
+          gh release edit v0.4.7 --notes-file release-notes/0.4.7.md

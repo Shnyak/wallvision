@@ -1,3 +1,12 @@
+wallvision (0.4.6-1) unstable; urgency=medium
+
+  * Limit fullscreen software-decoded camera output to 1920x1080 while
+    preserving source aspect ratio and the camera's original stream.
+  * Keep the existing KMS display limit as an upper bound and leave grid-feed
+    scaling unchanged.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 09 Dec 2026 11:45:00 +0300
+
 wallvision (0.4.5-1) unstable; urgency=medium
 
   * Complete camera and NVR discovery, import and stream selection workflows.

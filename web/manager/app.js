@@ -98,6 +98,7 @@
     $("manager-nav").hidden = false;
     $("logout").hidden = false;
     $("logout").textContent = cameraSession ? "Завершить сеанс настройки" : "Настройка камер";
+    $("reset-panel").hidden = !cameraSession;
     $("connection").textContent = "Подключено";
     $("connection").classList.add("online");
     armIdleLogout();
@@ -118,9 +119,6 @@
       ? "Введите пароль"
       : "Придумайте пароль длиной не менее 12 символов. Используйте английскую раскладку. Браузер сможет сохранить его для следующих входов.";
     $("auth-submit").textContent = authConfigured ? "Войти" : "Создать пароль";
-    $("reset-show").hidden = !authConfigured;
-    $("reset-form").hidden = true;
-    $("reset-confirmation").value = "";
     if (!$("login").open) $("login").showModal();
   };
   var ensureCameraAuthorization = function () {
@@ -153,26 +151,15 @@
     $("password-visibility").setAttribute("aria-pressed", visible ? "true" : "false");
     $("master-password").focus();
   });
-  $("reset-show").addEventListener("click", function (event) {
-    event.preventDefault();
-    $("login-form").hidden = true;
-    $("reset-form").hidden = false;
-    $("reset-show").hidden = true;
-    $("login-error").textContent = "";
-    $("reset-confirmation").focus();
-  });
-  $("reset-cancel").addEventListener("click", function () {
-    $("reset-form").reset();
-    $("reset-form").hidden = true;
-    $("login-form").hidden = false;
-    $("reset-show").hidden = false;
-    $("login-error").textContent = "";
-  });
   $("reset-form").addEventListener("submit", async function (event) {
     event.preventDefault();
+    if (!cameraSession) {
+      $("reset-message").textContent = "Для полного сброса требуется активный сеанс настройки камер.";
+      return;
+    }
     var button = $("reset-submit");
     button.disabled = true;
-    $("login-error").textContent = "";
+    $("reset-message").textContent = "";
     try {
       var response = await fetch("/api/auth/reset", {
         method: "POST",
@@ -186,10 +173,11 @@
       authConfigured = false;
       if (idleLogoutTimer) window.clearTimeout(idleLogoutTimer);
       idleLogoutTimer = null;
+      $("reset-panel").hidden = true;
       configureCameraAuthPrompt();
       $("login-error").textContent = "Настройки WallVision сброшены. Создайте новый пароль.";
     } catch (error) {
-      $("login-error").textContent = "Сброс не выполнен: " + (error.message || String(error));
+      $("reset-message").textContent = "Сброс не выполнен: " + (error.message || String(error));
     } finally {
       button.disabled = false;
     }
@@ -206,6 +194,7 @@
     cameraSession = false;
     $("logout").hidden = false;
     $("logout").textContent = "Настройка камер";
+    $("reset-panel").hidden = true;
     if (automatic) toast("Сеанс настройки камер завершён. Просмотр и управление WallVision продолжают работать.");
     else toast("Сеанс настройки камер завершён.");
   };
@@ -1787,6 +1776,7 @@
         pendingCameraAuthorization = null;
       }
       $("logout").textContent = "Завершить сеанс настройки";
+      $("reset-panel").hidden = false;
       armIdleLogout();
       if (isSetup) await refreshAll();
     } catch (error) { showError("login-error", new Error("Ошибка входа в Web Manager.\nEnglish: " + (error.message || String(error)))); }

@@ -430,6 +430,18 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         request_with_cookie("GET", "/api/cameras", None, &cookie, Some(&same_origin)).status,
         200
     );
+    // A same-origin request without a camera session must not factory-reset the installation.
+    assert_eq!(
+        request_with_origin(
+            "POST",
+            "/api/auth/reset",
+            Some(r#"{"confirmation":"WV"}"#),
+            None,
+            Some(&same_origin)
+        )
+        .status,
+        401
+    );
     // Same-origin alone is enough for safe reads, but not for camera mutations.
     assert_eq!(
         request_with_origin(
@@ -1037,4 +1049,45 @@ fn snapshot_endpoint_rejects_unknown_camera_without_starting_decoder() {
     let response = request("GET", "/api/cameras/not-a-camera/snapshot", None);
     assert_eq!(response.status, 404);
     assert!(response.body.contains("not found"));
+}
+
+
+#[test]
+fn t11_factory_reset_requires_and_consumes_master_session() {
+    start_server();
+    let same_origin = format!("http://{}", server_addr());
+    let cookie = BROWSER_SESSION_COOKIE
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the preceding authentication test must leave an active session");
+
+    let unauthorized = request_with_origin(
+        "POST",
+        "/api/auth/reset",
+        Some(r#"{"confirmation":"WV"}"#),
+        None,
+        Some(&same_origin),
+    );
+    assert_eq!(unauthorized.status, 401);
+
+    let reset = request_with_cookie(
+        "POST",
+        "/api/auth/reset",
+        Some(r#"{"confirmation":"WV"}"#),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(reset.status, 200, "authorized factory reset failed: {}", reset.body);
+    assert_eq!(reset.json()["network_settings_preserved"], true);
+
+    let stale_session = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(r#"{"id":"after_reset","name":"After reset","url":"rtsp://127.0.0.1:1/after-reset"}"#),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(stale_session.status, 401, "factory reset did not revoke the active session");
+    assert_eq!(request_without_token("GET", "/api/status", None).status, 200);
 }

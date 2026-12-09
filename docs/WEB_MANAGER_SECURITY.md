@@ -28,4 +28,4 @@ If the service uses a custom `WALLVISION_AUTH_FILE` environment setting, inspect
 
 ## Full configuration reset is different
 
-The Web Manager **Сброс настроек** action is destructive: it removes cameras, panels, saved camera credentials, integrations, and WallVision settings. It is not a password-recovery method. Use it only when a full factory reset is intended.
+The Web Manager **Полный сброс WallVision** action is available only in **Администрирование → Журнал WallVision** during an active camera-configuration session. It requires the exact confirmation phrase `WV` and removes cameras, panels, saved camera credentials, integrations, and WallVision settings while preserving Raspberry Pi OS networking. It is not a password-recovery method. If the password is forgotten, use the SSH recovery procedure above.

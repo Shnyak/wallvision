@@ -278,7 +278,6 @@ fn public_auth_route(method: &Method, path: &str) -> bool {
     (method == Method::GET && path == "/api/auth/status")
         || (method == Method::POST && path == "/api/auth/login")
         || (method == Method::POST && path == "/api/auth/logout")
-        || (method == Method::POST && path == "/api/auth/reset")
 }
 
 /// Remove the configured Web Manager password and invalidate every session.
@@ -502,9 +501,9 @@ fn single_path_segment(path: &str, prefix: &str) -> bool {
         .is_some_and(|tail| !tail.is_empty() && !tail.contains('/'))
 }
 
-/// The master password protects camera inventory and credential mutations only.
-/// Read-only status, panel switching, display controls, networking and integrations
-/// remain available to the local Manager without a camera-configuration session.
+/// The master password protects camera inventory, credential mutations and
+/// destructive factory reset. Read-only status, panel switching, display controls,
+/// networking and integrations remain available without a camera session.
 fn requires_master_session(method: &Method, path: &str) -> bool {
     if public_manager_asset(method, path) || public_auth_route(method, path) {
         return false;
@@ -514,7 +513,8 @@ fn requires_master_session(method: &Method, path: &str) -> bool {
         && (path == "/api/auth/change-password"
             || matches!(
                 path,
-                "/api/cameras"
+                "/api/auth/reset"
+                    | "/api/cameras"
                     | "/api/cameras/bulk"
                     | "/api/camera-credentials"
                     | "/api/backup/export"
@@ -547,7 +547,6 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
             "/api/auth/logout"
                 | "/api/auth/login"
                 | "/api/auth/setup"
-                | "/api/auth/reset"
                 | "/api/auth/change-password"
         ) {
         None

@@ -33,16 +33,6 @@
         </div>
         <div class="actions"><button id="auth-submit" type="submit">Войти</button><button id="auth-cancel" class="secondary" type="button">Отмена</button></div>
       </form>
-      <a id="reset-show" class="link-button reset-link" href="#" hidden>Сброс настроек</a>
-      <form id="reset-form" class="reset-form" hidden>
-        <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся.</p>
-        <label for="reset-confirmation">Для подтверждения введите: WV</label>
-        <input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required>
-        <div class="actions">
-          <button id="reset-submit" class="danger" type="submit">Сбросить</button>
-          <button id="reset-cancel" class="secondary" type="button">Отмена</button>
-        </div>
-      </form>
       <p id="login-error" class="error" role="alert"></p>
     </dialog>
 
@@ -88,6 +78,15 @@
               <label>Повторите новый пароль<input id="master-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
               <div class="actions wide"><button type="submit">Изменить мастер-пароль</button></div>
               <p id="master-password-change-message" class="muted wide" role="status"></p>
+            </form>
+          </div>
+          <div id="reset-panel" class="panel system-tools" hidden>
+            <h2>Полный сброс WallVision</h2>
+            <p class="error">Будут удалены камеры, панели, сохранённые учётные данные, интеграции и настройки WallVision. Сетевые настройки Raspberry Pi OS сохранятся. Для выполнения требуется активный сеанс настройки камер.</p>
+            <form id="reset-form" class="form-grid">
+              <label>Для подтверждения введите: WV<input id="reset-confirmation" name="confirmation" type="text" autocomplete="off" required></label>
+              <div class="actions wide"><button id="reset-submit" class="danger" type="submit">Выполнить полный сброс</button></div>
+              <p id="reset-message" class="muted wide" role="status"></p>
             </form>
           </div>
           <div class="panel system-tools">

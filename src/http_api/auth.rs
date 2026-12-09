@@ -540,7 +540,11 @@ pub async fn require_api_token(request: Request<Body>, next: Next) -> Response {
     let refreshed_session = if method == Method::POST
         && matches!(
             path.as_str(),
-            "/api/auth/logout" | "/api/auth/login" | "/api/auth/setup" | "/api/auth/reset"
+            "/api/auth/logout"
+                | "/api/auth/login"
+                | "/api/auth/setup"
+                | "/api/auth/reset"
+                | "/api/auth/change-password"
         ) {
         None
     } else {

@@ -127,6 +127,7 @@ jobs:
 
 
   # Codex branches may build a release candidate, but never publish it.
+  # The Trixie install smoke test retries mirror transport errors.
   # Install the resulting package in a native ARM64 Debian Trixie root.
   install-smoke:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[build-packages]')

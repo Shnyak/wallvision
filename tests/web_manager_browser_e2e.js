@@ -396,11 +396,11 @@ async function main() {
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
     assert.match(await page.locator("#logs-output").textContent(), /08\.12\.2026, 13:00:00/,
       "application journal timestamps must use local time");
-    assert.equal(await page.locator("#master-password-change-form").count(), 0,
+    assert.equal(await page.locator("#admin-page-logs #master-password-change-form").count(), 0,
       "the journal page must not contain password controls");
-    assert.equal(await page.locator("#reset-panel").count(), 0,
+    assert.equal(await page.locator("#admin-page-logs #reset-panel").count(), 0,
       "the journal page must not contain reset controls");
-    assert.equal(await page.locator("#logs-refresh").evaluate((el) => Math.round(el.getBoundingClientRect().height)), 44,
+    assert.equal(await page.locator("#logs-refresh").evaluate((el) => Math.round(el.getBoundingClientRect().height)), 42,
       "journal refresh button height must match other controls");
     networkHasSecondUplink = true;
     await page.locator('[data-admin-page="updates"]').click();

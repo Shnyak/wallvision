@@ -87,7 +87,8 @@ async function main() {
     });
     const context = await browser.newContext({
       acceptDownloads: true,
-      viewport: { width: 1280, height: 900 }
+      viewport: { width: 1280, height: 900 },
+      timezoneId: "Europe/Amsterdam"
     });
     const page = await context.newPage();
     const pageErrors = [];
@@ -109,6 +110,10 @@ async function main() {
     let networkHasSecondUplink = false;
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
+    await page.route("**/api/logs*", async (route) => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ entries: ["2026-12-08T12:00:00Z [INFO] Проверка местного времени"] })
+    }));
     // Exercise the browser update flow without invoking the privileged package installer.
     await page.route("**/api/update/**", async (route) => {
       const request = route.request();
@@ -389,6 +394,14 @@ async function main() {
       "Web Manager log page did not load");
     await page.locator("#logs-refresh").click();
     assert.equal(await page.locator("#logs-refresh").isVisible(), true);
+    assert.match(await page.locator("#logs-output").textContent(), /08\.12\.2026, 13:00:00/,
+      "application journal timestamps must use local time");
+    assert.equal(await page.locator("#master-password-change-form").count(), 0,
+      "the journal page must not contain password controls");
+    assert.equal(await page.locator("#reset-panel").count(), 0,
+      "the journal page must not contain reset controls");
+    assert.equal(await page.locator("#logs-refresh").evaluate((el) => Math.round(el.getBoundingClientRect().height)), 44,
+      "journal refresh button height must match other controls");
     networkHasSecondUplink = true;
     await page.locator('[data-admin-page="updates"]').click();
     assert.equal(await page.locator("#update-open").isVisible(), true);
@@ -413,12 +426,15 @@ async function main() {
     await page.locator("#update-interface-confirm").click();
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("ВЫПОЛНЯЕТСЯ"),
       "Web Manager did not show the active installation state");
-    assert.equal(await page.locator("#update-progress").isVisible(), true,
-      "Web Manager did not show indeterminate progress during package installation");
-    assert.match(await page.locator("#update-progress-text").textContent(), /Точный процент.*недоступен/);
+    assert.equal(await page.locator("#update-progress").count(), 0,
+      "the animated progress bar must be removed");
+    assert.equal(await page.locator("#update-progress-text").count(), 0,
+      "the animated progress text must be removed");
     await waitFor(page, () => document.querySelector("#update-message")?.textContent.includes("Установка обновления смоделирована"),
       "Web Manager did not automatically refresh to the completed installation state", 10000);
     assert.match(await page.locator("#update-log").textContent(), /dpkg начал распаковку/);
+    assert.match(await page.locator("#update-log").textContent(), /08\.12\.2026, 13:00:01/,
+      "installation journal timestamps must use local time");
     assert.equal(await page.locator("#update-steps .update-step.done").count() > 0, true,
       "Web Manager did not mark completed updater stages in the timeline");
     assert(updateStatusPollsAfterStart >= 2, "Web Manager did not poll updater status automatically");
@@ -586,7 +602,13 @@ async function main() {
 
     // Password changes must work from the Manager UI and preserve the current session.
     await page.locator('[data-tab="admin"]').click();
-    await page.locator('[data-admin-page="logs"]').click();
+    await page.locator('[data-admin-page="settings"]').click();
+    assert.equal(await page.locator("#admin-page-settings").isVisible(), true);
+    await page.locator("#password-change-open").click();
+    assert.equal(await page.locator("#master-password-change-dialog").isVisible(), true);
+    assert.equal(await page.locator("#master-password-change-title").textContent(), "Смена пароля WEB");
+    assert.equal(await page.locator("#master-password-current").evaluate((el) => el.getBoundingClientRect().width <= 189), true,
+      "password fields must not exceed 5 cm");
     const rotatedMasterPassword = "browser-e2e-rotated-master-password-2026";
     await page.locator("#master-password-current").fill(masterPassword);
     await page.locator("#master-password-new").fill(rotatedMasterPassword);

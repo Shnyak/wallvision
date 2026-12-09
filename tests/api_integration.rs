@@ -445,7 +445,8 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     // Same-origin alone must not export or overwrite credential-bearing backups.
     let backup_export_without_session = serde_json::json!({
         "passphrase": "backup-passphrase-without-session"
-    }).to_string();
+    })
+    .to_string();
     assert_eq!(
         request_with_origin(
             "POST",
@@ -453,13 +454,15 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
             Some(&backup_export_without_session),
             None,
             Some(&same_origin),
-        ).status,
+        )
+        .status,
         401
     );
     let backup_restore_without_session = serde_json::json!({
         "passphrase": "backup-passphrase-without-session",
         "backup_base64": "V0JCQUNL"
-    }).to_string();
+    })
+    .to_string();
     assert_eq!(
         request_with_origin(
             "POST",
@@ -467,7 +470,8 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
             Some(&backup_restore_without_session),
             None,
             Some(&same_origin),
-        ).status,
+        )
+        .status,
         401
     );
     // Password change validates the current password, rotates the session cookie,
@@ -475,7 +479,8 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     let wrong_current = serde_json::json!({
         "current_password": "not-the-current-password",
         "new_password": "integration-password-rotated-2026"
-    }).to_string();
+    })
+    .to_string();
     assert_eq!(
         request_with_cookie(
             "POST",
@@ -483,14 +488,16 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
             Some(&wrong_current),
             &cookie,
             Some(&same_origin),
-        ).status,
+        )
+        .status,
         401
     );
 
     let change_body = serde_json::json!({
         "current_password": "integration-password-2026",
         "new_password": "integration-password-rotated-2026"
-    }).to_string();
+    })
+    .to_string();
     let changed = request_with_cookie(
         "POST",
         "/api/auth/change-password",
@@ -498,8 +505,13 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         &cookie,
         Some(&same_origin),
     );
-    assert_eq!(changed.status, 200, "password change failed: {}", changed.body);
-    let rotated_cookie = changed.headers
+    assert_eq!(
+        changed.status, 200,
+        "password change failed: {}",
+        changed.body
+    );
+    let rotated_cookie = changed
+        .headers
         .get("set-cookie")
         .expect("password change must issue a replacement session cookie")
         .split(';')
@@ -521,11 +533,17 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     let current_session_create = request_with_cookie(
         "POST",
         "/api/cameras",
-        Some(r#"{"id":"rotated_session_camera","name":"Rotated Session","url":"rtsp://127.0.0.1:1/rotated"}"#),
+        Some(
+            r#"{"id":"rotated_session_camera","name":"Rotated Session","url":"rtsp://127.0.0.1:1/rotated"}"#,
+        ),
         &rotated_cookie,
         Some(&same_origin),
     );
-    assert_eq!(current_session_create.status, 201, "replacement session was not valid: {}", current_session_create.body);
+    assert_eq!(
+        current_session_create.status, 201,
+        "replacement session was not valid: {}",
+        current_session_create.body
+    );
     assert_eq!(
         request_with_cookie(
             "DELETE",
@@ -533,7 +551,8 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
             None,
             &rotated_cookie,
             Some(&same_origin),
-        ).status,
+        )
+        .status,
         200
     );
 

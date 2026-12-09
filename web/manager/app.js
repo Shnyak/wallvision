@@ -1824,25 +1824,47 @@
   $("network-confirm").addEventListener("click", confirmNetworkChange);
   $("network-rollback").addEventListener("click", rollbackNetworkChange);
   $("network-transaction-copy").addEventListener("click", copyNetworkConfirmation);
-  $("update-check").addEventListener("click", checkForUpdates);
-  $("update-install").addEventListener("click", async function () {
-    var version = $("update-install").dataset.version || "новую версию";
-    if (!window.confirm("Установить " + version + "? WallVision будет обновлён через системный установщик.")) return;
-    $("update-install").disabled = true;
-    $("update-message").textContent = "Отправляю запрос системному установщику…";
+  $("update-open").addEventListener("click", openUpdateDialog);
+  $("update-version-select").addEventListener("change", function () {
+    selectedUpdateRelease = updateReleases.find(function (item) { return item.version === $("update-version-select").value; }) || null;
+    renderSelectedUpdateRelease();
+  });
+  $("update-version-close").addEventListener("click", function () { $("update-version-dialog").close(); });
+  $("update-dialog-install").addEventListener("click", async function () {
+    if (!selectedUpdateRelease || !selectedUpdateRelease.can_install) return;
     try {
       await loadNetwork();
-      var selectedInterface = $("update-interface") ? $("update-interface").value : "auto";
+      $("update-version-dialog").close();
+      $("update-interface-error").textContent = "";
+      $("update-interface-dialog").showModal();
+    } catch (error) {
+      $("update-version-error").textContent = error.message || String(error);
+    }
+  });
+  $("update-interface-cancel").addEventListener("click", function () { $("update-interface-dialog").close(); });
+  $("update-interface-confirm").addEventListener("click", async function () {
+    if (!selectedUpdateRelease) return;
+    $("update-interface-confirm").disabled = true;
+    $("update-interface-error").textContent = "";
+    try {
+      var selectedInterface = $("update-interface").value || "auto";
       var result = await api("/api/update/install", {
         method: "POST",
-        body: JSON.stringify({ interface: selectedInterface === "auto" ? null : selectedInterface })
+        body: JSON.stringify({
+          version: selectedUpdateRelease.version,
+          interface: selectedInterface === "auto" ? null : selectedInterface
+        })
       });
-      $("update-message").textContent = result.message || "Установщик подтвердил запуск обновления.";
+      $("update-interface-dialog").close();
+      $("update-message").textContent = result.message || "Установщик подтвердил запуск.";
+      $("update-result").hidden = true;
+      $("update-steps").hidden = false;
       startUpdatePolling();
       await loadUpdateStatus();
     } catch (error) {
-      $("update-message").textContent = "Не удалось запустить обновление: " + (error.message || String(error));
-      $("update-install").disabled = false;
+      $("update-interface-error").textContent = error.message || String(error);
+    } finally {
+      $("update-interface-confirm").disabled = false;
     }
   });
   $("host-restart").addEventListener("click", async function () {
@@ -2818,9 +2840,6 @@
       });
       if (button.dataset.adminPage === "logs") loadLogs().catch(function (error) { toast(error.message, true); });
       if (button.dataset.adminPage === "updates") {
-        loadNetwork().catch(function (error) {
-          $("update-meta").textContent = "Не удалось получить сетевые интерфейсы: " + (error.message || String(error));
-        });
         loadUpdateStatus().catch(function (error) { toast(error.message, true); });
       }
     });

@@ -423,7 +423,10 @@ pub async fn change_master_password(
     }
     if input.new_password.len() < 12
         || input.new_password.len() > 1024
-        || !input.new_password.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+        || !input
+            .new_password
+            .bytes()
+            .all(|byte| (0x20..=0x7e).contains(&byte))
     {
         return Err(ApiError::bad_request(
             "new password must contain 12-1024 ASCII characters",
@@ -433,19 +436,24 @@ pub async fn change_master_password(
         .map_err(ApiError::Internal)?
         .ok_or(ApiError::Unauthorized)?;
     if record.version != 1 || !(PASSWORD_ITERATIONS..=2_000_000).contains(&record.iterations) {
-        return Err(ApiError::Internal("unsupported master-password record parameters".into()));
+        return Err(ApiError::Internal(
+            "unsupported master-password record parameters".into(),
+        ));
     }
     let salt = hex_decode(&record.salt).map_err(ApiError::Internal)?;
     let expected = hex_decode(&record.hash).map_err(ApiError::Internal)?;
     if salt.len() != 16 || expected.len() != 32 {
-        return Err(ApiError::Internal("invalid master-password record lengths".into()));
+        return Err(ApiError::Internal(
+            "invalid master-password record lengths".into(),
+        ));
     }
     let password = input.current_password;
     let iterations = record.iterations;
-    let actual = tokio::task::spawn_blocking(move || derive_password_hash(&password, &salt, iterations))
-        .await
-        .map_err(|error| ApiError::Internal(error.to_string()))?
-        .map_err(ApiError::Internal)?;
+    let actual =
+        tokio::task::spawn_blocking(move || derive_password_hash(&password, &salt, iterations))
+            .await
+            .map_err(|error| ApiError::Internal(error.to_string()))?
+            .map_err(ApiError::Internal)?;
     if !constant_time_eq(&expected, &actual) {
         return Err(ApiError::Unauthorized);
     }
@@ -471,7 +479,9 @@ pub async fn change_master_password(
     SESSIONS.lock().expect("session mutex poisoned").clear();
     let token = make_session();
     let mut response = (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response();
-    response.headers_mut().insert(SET_COOKIE, cookie_header(&token, &headers).parse().unwrap());
+    response
+        .headers_mut()
+        .insert(SET_COOKIE, cookie_header(&token, &headers).parse().unwrap());
     Ok(response)
 }
 
@@ -501,7 +511,11 @@ fn requires_master_session(method: &Method, path: &str) -> bool {
     }
 
     if *method == Method::POST
-        && (path == "/api/auth/change-password" || matches!(path, "/api/cameras" | "/api/cameras/bulk" | "/api/camera-credentials"))
+        && (path == "/api/auth/change-password"
+            || matches!(
+                path,
+                "/api/cameras" | "/api/cameras/bulk" | "/api/camera-credentials"
+            ))
     {
         return true;
     }

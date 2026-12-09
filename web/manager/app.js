@@ -2760,6 +2760,39 @@
       $("matter-restart").disabled = false;
     }
   });
+  $("master-password-change-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    var current = $("master-password-current").value;
+    var next = $("master-password-new").value;
+    var confirm = $("master-password-confirm").value;
+    var message = $("master-password-change-message");
+    if (next !== confirm) {
+      message.textContent = "Новый пароль и подтверждение не совпадают.";
+      return;
+    }
+    if (next.length < 12 || !/^[\x20-\x7e]+$/.test(next)) {
+      message.textContent = "Новый пароль должен содержать не менее 12 печатных ASCII-символов.";
+      return;
+    }
+    var button = this.querySelector('button[type="submit"]');
+    button.disabled = true;
+    message.textContent = "Изменяю пароль…";
+    try {
+      await api("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: current, new_password: next })
+      });
+      $("master-password-current").value = "";
+      $("master-password-new").value = "";
+      $("master-password-confirm").value = "";
+      message.textContent = "Мастер-пароль изменён. Текущий сеанс сохранён, остальные сеансы отозваны.";
+      toast("Мастер-пароль изменён.");
+    } catch (error) {
+      message.textContent = error.message || String(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
   initializeAuth();
   ["pointerdown", "keydown", "touchstart", "mousemove", "wheel", "scroll"].forEach(function (eventName) {
     document.addEventListener(eventName, armIdleLogout, { passive: true });

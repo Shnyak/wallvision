@@ -168,6 +168,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          VERSION="${RELEASE_TAG#v}"
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
               echo "Release was published by another run; leaving the existing version untouched."

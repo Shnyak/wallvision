@@ -41,43 +41,95 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
         .map_err(|err| ApiError::Unavailable(err.to_string()))?
         .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
-        .send().await
+        .send()
+        .await
         .map_err(|err| ApiError::Unavailable(format!("GitHub release check failed: {err}")))?;
     if !response.status().is_success() {
-        return Err(ApiError::Unavailable(format!("GitHub release list returned HTTP {}", response.status())));
+        return Err(ApiError::Unavailable(format!(
+            "GitHub release list returned HTTP {}",
+            response.status()
+        )));
     }
-    let raw: Value = response.json().await
+    let raw: Value = response
+        .json()
+        .await
         .map_err(|err| ApiError::Unavailable(format!("Invalid GitHub release response: {err}")))?;
     let arch = package_architecture();
-    let codename = std::fs::read_to_string("/etc/os-release").ok()
-        .and_then(|contents| contents.lines().find_map(|line| line.strip_prefix("VERSION_CODENAME=")
-            .map(|value| value.trim_matches('"').to_string())))
+    let codename = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|contents| {
+            contents.lines().find_map(|line| {
+                line.strip_prefix("VERSION_CODENAME=")
+                    .map(|value| value.trim_matches('"').to_string())
+            })
+        })
         .unwrap_or_else(|| "unknown".to_string());
     let installed = env!("CARGO_PKG_VERSION");
     let mut releases = Vec::new();
-    let installed_date = raw.as_array().and_then(|items| items.iter().find(|release| {
-        release.get("tag_name").and_then(Value::as_str)
-            .map(|tag| tag.strip_prefix('v').unwrap_or(tag) == installed).unwrap_or(false)
-    })).and_then(|release| release.get("published_at")).and_then(Value::as_str).unwrap_or("");
+    let installed_date = raw
+        .as_array()
+        .and_then(|items| {
+            items.iter().find(|release| {
+                release
+                    .get("tag_name")
+                    .and_then(Value::as_str)
+                    .map(|tag| tag.strip_prefix('v').unwrap_or(tag) == installed)
+                    .unwrap_or(false)
+            })
+        })
+        .and_then(|release| release.get("published_at"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     if let Some(items) = raw.as_array() {
         for release in items {
-            if release.get("draft").and_then(Value::as_bool).unwrap_or(true)
-                || release.get("prerelease").and_then(Value::as_bool).unwrap_or(true) { continue; }
-            let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or("");
+            if release
+                .get("draft")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+                || release
+                    .get("prerelease")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+            {
+                continue;
+            }
+            let tag = release
+                .get("tag_name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let version = tag.strip_prefix('v').unwrap_or(tag);
-            if version.is_empty() || !version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+')) { continue; }
+            if version.is_empty()
+                || !version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+            {
+                continue;
+            }
             let prefix = format!("wallvision_{version}-");
             let suffix = format!("_{codename}_{arch}.deb");
             let legacy_suffix = format!("_{arch}.deb");
-            let asset = release.get("assets").and_then(Value::as_array).and_then(|assets| assets.iter().find(|asset| {
-                let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
-                name.starts_with(&prefix) && (name.ends_with(&suffix)
-                    || (codename == "bookworm" && name.ends_with(&legacy_suffix)
-                        && !name.contains("_trixie_") && !name.contains("_bookworm_")))
-            }));
-            let checksum_available = asset.and_then(|item| item.get("digest")).and_then(Value::as_str)
-                .is_some_and(|digest| digest.strip_prefix("sha256:").is_some_and(|hex|
-                    hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())));
+            let asset = release
+                .get("assets")
+                .and_then(Value::as_array)
+                .and_then(|assets| {
+                    assets.iter().find(|asset| {
+                        let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
+                        name.starts_with(&prefix)
+                            && (name.ends_with(&suffix)
+                                || (codename == "bookworm"
+                                    && name.ends_with(&legacy_suffix)
+                                    && !name.contains("_trixie_")
+                                    && !name.contains("_bookworm_")))
+                    })
+                });
+            let checksum_available = asset
+                .and_then(|item| item.get("digest"))
+                .and_then(Value::as_str)
+                .is_some_and(|digest| {
+                    digest.strip_prefix("sha256:").is_some_and(|hex| {
+                        hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                });
             releases.push(json!({
                 "version": version,
                 "tag": tag,
@@ -90,24 +142,51 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
             }));
         }
     }
-    if !releases.iter().any(|item| item["version"].as_str() == Some(installed)) {
+    if !releases
+        .iter()
+        .any(|item| item["version"].as_str() == Some(installed))
+    {
         releases.truncate(5);
         if let Some(items) = raw.as_array() {
             if let Some(current) = items.iter().find(|release| {
-                release.get("tag_name").and_then(Value::as_str)
-                    .map(|tag| tag.strip_prefix('v').unwrap_or(tag) == installed).unwrap_or(false)
+                release
+                    .get("tag_name")
+                    .and_then(Value::as_str)
+                    .map(|tag| tag.strip_prefix('v').unwrap_or(tag) == installed)
+                    .unwrap_or(false)
             }) {
-                let tag = current.get("tag_name").and_then(Value::as_str).unwrap_or("");
+                let tag = current
+                    .get("tag_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 let version = tag.strip_prefix('v').unwrap_or(tag);
                 let prefix = format!("wallvision_{version}-");
                 let suffix = format!("_{codename}_{arch}.deb");
-                let asset = current.get("assets").and_then(Value::as_array).and_then(|assets| assets.iter().find(|asset| {
-                    asset.get("name").and_then(Value::as_str).unwrap_or("").starts_with(&prefix)
-                        && asset.get("name").and_then(Value::as_str).unwrap_or("").ends_with(&suffix)
-                }));
-                let checksum_available = asset.and_then(|item| item.get("digest")).and_then(Value::as_str)
-                    .is_some_and(|digest| digest.strip_prefix("sha256:").is_some_and(|hex|
-                        hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())));
+                let asset = current
+                    .get("assets")
+                    .and_then(Value::as_array)
+                    .and_then(|assets| {
+                        assets.iter().find(|asset| {
+                            asset
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .starts_with(&prefix)
+                                && asset
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .ends_with(&suffix)
+                        })
+                    });
+                let checksum_available = asset
+                    .and_then(|item| item.get("digest"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|digest| {
+                        digest.strip_prefix("sha256:").is_some_and(|hex| {
+                            hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        })
+                    });
                 releases.push(json!({
                     "version": version, "tag": tag,
                     "published_at": current.get("published_at").and_then(Value::as_str).unwrap_or(""),
@@ -118,7 +197,11 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
                 }));
             }
         }
-        releases.sort_by(|left, right| right["published_at"].as_str().cmp(&left["published_at"].as_str()));
+        releases.sort_by(|left, right| {
+            right["published_at"]
+                .as_str()
+                .cmp(&left["published_at"].as_str())
+        });
     }
     releases.truncate(6);
     Ok(Json(json!({
@@ -197,8 +280,13 @@ pub async fn install(
     Json(request): Json<UpdateInstallRequest>,
 ) -> Result<Json<Value>, ApiError> {
     authorize(&headers)?;
-    if request.version.is_empty() || request.version.len() > 64
-        || !request.version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+')) {
+    if request.version.is_empty()
+        || request.version.len() > 64
+        || !request
+            .version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+    {
         return Err(ApiError::bad_request("invalid release version"));
     }
     let interface = request.interface.unwrap_or_default();
@@ -220,7 +308,11 @@ pub async fn install(
     let command = format!(
         "INSTALL {} {}\n",
         request.version,
-        if interface.is_empty() { "auto" } else { &interface }
+        if interface.is_empty() {
+            "auto"
+        } else {
+            &interface
+        }
     );
     timeout(Duration::from_secs(2), socket.write_all(command.as_bytes()))
         .await

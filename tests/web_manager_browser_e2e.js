@@ -54,7 +54,7 @@ async function main() {
   const port = await freePort();
   const baseUrl = "http://127.0.0.1:" + port;
   const serviceToken = "browser-e2e-service-token";
-  const masterPassword = "browser-e2e-master-password-2026";
+  let masterPassword = "browser-e2e-master-password-2026";
   const backupPassphrase = "browser-e2e-backup-passphrase-2026";
 
   fs.copyFileSync(path.join(__dirname, "fixtures", "web_manager_browser.yaml"), configPath);
@@ -572,6 +572,22 @@ async function main() {
     const browserCameraId = browserCamera.id;
     assert.equal(browserCameraId, generatedCameraId,
       "the generated camera ID shown in the form must be the persisted ID");
+
+    // Password changes must work from the Manager UI and preserve the current session.
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="logs"]').click();
+    const rotatedMasterPassword = "browser-e2e-rotated-master-password-2026";
+    await page.locator("#master-password-current").fill(masterPassword);
+    await page.locator("#master-password-new").fill(rotatedMasterPassword);
+    await page.locator("#master-password-confirm").fill(rotatedMasterPassword);
+    await page.locator("#master-password-change-form button[type=submit]").click();
+    await waitFor(page, () =>
+      document.querySelector("#master-password-change-message")?.textContent.includes("Мастер-пароль изменён"),
+      "Web Manager did not complete the master-password change");
+    masterPassword = rotatedMasterPassword;
+    assert.equal(await page.locator("#logout").textContent(), "Завершить сеанс настройки",
+      "password change must preserve the current camera-configuration session");
+    await page.locator('[data-tab="cameras"]').click();
 
     // Snapshot responses must render an image in the camera card, not only a toast.
     const snapshotPng = Buffer.from(

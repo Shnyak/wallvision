@@ -47,7 +47,7 @@ fn apply_profile_to_url(
         .split_once("://")
         .ok_or_else(|| ApiError::bad_request("camera URL must include a scheme"))?;
     let authority_end = remainder
-        .find(['/', '?', '#'])
+        .find(|character| matches!(character, '/' | '?' | '#'))
         .unwrap_or(remainder.len());
     let authority = &remainder[..authority_end];
     let host = authority.rsplit('@').next().unwrap_or(authority);

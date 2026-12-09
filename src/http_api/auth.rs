@@ -696,6 +696,7 @@ mod tests {
         for (method, path) in [
             (Method::GET, "/api/cameras"),
             (Method::GET, "/api/camera-credentials"),
+            (Method::GET, "/api/camera-credentials/profile-1"),
             (Method::GET, "/api/panels"),
             (Method::GET, "/api/status"),
             (Method::GET, "/api/logs"),

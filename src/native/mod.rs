@@ -1078,7 +1078,15 @@ fn run(config: &Config) -> Result<(), String> {
             let source = source.clone();
             let stop = shutdown.clone();
             feed_threads.push(std::thread::spawn(move || {
-                feed_thread(&url, card, source, displays, hardware_allowed, max_output, stop)
+                feed_thread(
+                    &url,
+                    card,
+                    source,
+                    displays,
+                    hardware_allowed,
+                    max_output,
+                    stop,
+                )
             }));
         }
     }

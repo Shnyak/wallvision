@@ -764,7 +764,7 @@ mod tests {
         assert!(same_origin_browser_request(&headers));
         assert!(requires_master_session(&Method::POST, "/api/cameras"));
         assert!(!requires_master_session(&Method::POST, "/api/restart"));
-        assert!(!requires_master_session(&Method::POST, "/api/backup/export"));
+        assert!(requires_master_session(&Method::POST, "/api/backup/export"));
         headers.insert(
             axum::http::header::ORIGIN,
             HeaderValue::from_static("https://attacker.example"),

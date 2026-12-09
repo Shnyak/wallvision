@@ -73,7 +73,7 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
                 let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
                 name.starts_with(&prefix) && (name.ends_with(&suffix)
                     || (codename == "bookworm" && name.ends_with(&legacy_suffix)
-                        && !name.contains("_trixie_") && !name.contains("_bookworm_"))
+                        && !name.contains("_trixie_") && !name.contains("_bookworm_")))
             }));
             let checksum_available = asset.and_then(|item| item.get("digest")).and_then(Value::as_str)
                 .is_some_and(|digest| digest.strip_prefix("sha256:").is_some_and(|hex|

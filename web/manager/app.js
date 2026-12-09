@@ -323,13 +323,22 @@
     $("decoder-status-empty").hidden = decoderRows.length > 0;
     renderOverviewSources();
   };
+  var formatLocalTimestamp = function (value) {
+    var date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString("ru-RU");
+  };
+  var formatLocalTimestampInLine = function (line) {
+    return String(line).replace(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/, formatLocalTimestamp);
+  };
   var formatLogEntry = function (line) {
     var clean = String(line).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+    var timestamp = clean.match(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/);
+    var localTimestamp = timestamp ? formatLocalTimestamp(timestamp[0]) + " · " : "";
+    if (timestamp) clean = clean.replace(timestamp[0], "");
     var level = /\bERROR\b/.test(clean) ? "ОШИБКА" :
       (/\bWARN\b/.test(clean) ? "ВНИМАНИЕ" : (/\bDEBUG\b/.test(clean) ? "ОТЛАДКА" : "ИНФО"));
-    var timestamp = clean.match(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?/);
-    var message = clean.replace(/^.*?\b(?:INFO|WARN|ERROR|DEBUG)\b\s*/, "");
-    return (timestamp ? timestamp[0].replace("T", " ").replace("Z", "") + " · " : "") + "[" + level + "] " + message;
+    var message = clean.replace(/^.*?\b(?:INFO|WARN|ERROR|DEBUG)\b\s*/, "").trim();
+    return localTimestamp + "[" + level + "] " + message;
   };
   var loadLogs = async function () {
     var limit = Number($("logs-limit").value || 200);
@@ -421,16 +430,6 @@
       var phase = status.phase ? (updatePhaseLabels[status.phase] || status.phase) : "Состояние неизвестно";
       var stateLabel = status.status === "running" ? "ВЫПОЛНЯЕТСЯ" : (["success","complete"].indexOf(status.status) >= 0 ? "ЗАВЕРШЕНО" : (status.status === "failed" ? "ОШИБКА" : "ОЖИДАНИЕ"));
       $("update-message").textContent = stateLabel + " · " + phase + " · " + (status.message || "Нет дополнительной информации");
-      var progress = $("update-progress"), progressText = $("update-progress-text");
-      if (typeof status.progress_percent === "number") {
-        progress.removeAttribute("value"); progress.value = Math.max(0, Math.min(100, status.progress_percent));
-        progressText.textContent = "Загрузка: " + progress.value + "% (" + Number(status.downloaded_bytes || 0).toLocaleString("ru-RU") + " / " + Number(status.total_bytes || 0).toLocaleString("ru-RU") + " байт)";
-      } else {
-        progress.removeAttribute("value");
-        progressText.textContent = status.status === "running" ? "Этап выполняется. Точный процент для этой операции недоступен." : "";
-      }
-      progress.hidden = status.status !== "running" && typeof status.progress_percent !== "number";
-      progressText.hidden = !progressText.textContent;
       var logText = status.log || "", logLines = logText.split("\n").filter(Boolean), seenPhases = {};
       logLines.forEach(function (line) { var match = line.match(/^\S+ \[([^\]]+)\]/); if (match) seenPhases[match[1]] = true; });
       var currentIndex = updateStepOrder.indexOf(status.phase), terminalSuccess = ["success","complete"].indexOf(status.status) >= 0;
@@ -460,7 +459,7 @@
       }
       var logElement = $("update-log");
       var wasAtBottom = logElement.scrollHeight - logElement.scrollTop - logElement.clientHeight < 28;
-      logElement.textContent = logText || "Журнал пока пуст. Ожидаю первые сообщения установщика…";
+      logElement.textContent = logText ? logLines.map(formatLocalTimestampInLine).join("\n") : "Журнал пока пуст. Ожидаю первые сообщения установщика…";
       logElement.hidden = !logText && status.status !== "running";
       if (wasAtBottom) logElement.scrollTop = logElement.scrollHeight;
       $("update-open").disabled = status.status === "running";
@@ -2770,6 +2769,17 @@
       showError("matter-message", error);
       $("matter-restart").disabled = false;
     }
+  });
+  $("password-change-open").addEventListener("click", function () {
+    $("master-password-change-message").textContent = "";
+    $("master-password-current").value = "";
+    $("master-password-new").value = "";
+    $("master-password-confirm").value = "";
+    $("master-password-change-dialog").showModal();
+    $("master-password-current").focus();
+  });
+  $("master-password-change-close").addEventListener("click", function () {
+    $("master-password-change-dialog").close();
   });
   $("master-password-change-form").addEventListener("submit", async function (event) {
     event.preventDefault();

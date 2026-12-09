@@ -442,6 +442,34 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
         .status,
         401
     );
+    // Same-origin alone must not export or overwrite credential-bearing backups.
+    let backup_export_without_session = serde_json::json!({
+        "passphrase": "backup-passphrase-without-session"
+    }).to_string();
+    assert_eq!(
+        request_with_origin(
+            "POST",
+            "/api/backup/export",
+            Some(&backup_export_without_session),
+            None,
+            Some(&same_origin),
+        ).status,
+        401
+    );
+    let backup_restore_without_session = serde_json::json!({
+        "passphrase": "backup-passphrase-without-session",
+        "backup_base64": "V0JCQUNL"
+    }).to_string();
+    assert_eq!(
+        request_with_origin(
+            "POST",
+            "/api/backup/restore",
+            Some(&backup_restore_without_session),
+            None,
+            Some(&same_origin),
+        ).status,
+        401
+    );
     // Password change validates the current password, rotates the session cookie,
     // and revokes the previous browser session without removing camera configuration.
     let wrong_current = serde_json::json!({

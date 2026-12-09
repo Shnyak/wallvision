@@ -385,6 +385,45 @@ fn t00_manager_data_is_public_but_camera_changes_require_a_session() {
     assert!(profile_json.get("password").is_none());
     assert!(profile_json.get("secret").is_none());
 
+    // The server applies a selected profile without sending its password to the browser.
+    let camera_body = serde_json::json!({
+        "id": "profile_camera",
+        "name": "Profile Camera",
+        "url": "rtsp://192.0.2.10:554/stream",
+        "credential_profile_id": profile_id
+    })
+    .to_string();
+    let camera_create = request_with_cookie(
+        "POST",
+        "/api/cameras",
+        Some(&camera_body),
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(
+        camera_create.status, 201,
+        "camera creation with credential profile failed: {}",
+        camera_create.body
+    );
+    let cameras = request_without_token("GET", "/api/cameras", None).json();
+    let profile_camera = cameras
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|camera| camera["id"] == "profile_camera")
+        .expect("camera created with profile should be listed");
+    let safe_url = profile_camera["url"].as_str().unwrap();
+    assert!(!safe_url.contains("camera-secret-integration"));
+    assert!(!safe_url.contains("camera-user:"));
+    let camera_delete = request_with_cookie(
+        "DELETE",
+        "/api/cameras/profile_camera",
+        None,
+        &cookie,
+        Some(&same_origin),
+    );
+    assert_eq!(camera_delete.status, 200);
+
     assert_eq!(
         request_with_cookie("GET", "/api/status", None, &cookie, Some(&same_origin)).status,
         200

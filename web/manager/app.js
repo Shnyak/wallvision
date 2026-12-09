@@ -233,14 +233,15 @@
   var applyCredentialProfile = async function (id, target) {
     if (!id) return;
     try {
-      var profile = await api("/api/camera-credentials/" + encodeURIComponent(id));
+      var profile = cameraCredentialProfiles.find(function (item) { return item.id === id; });
+      if (!profile) profile = await api("/api/camera-credentials/" + encodeURIComponent(id));
       var usernameId = target === "nvr" ? "nvr-username" : "camera-username";
       var passwordId = target === "nvr" ? "nvr-password" : "camera-password";
       $(usernameId).value = profile.username || "";
-      $(passwordId).value = profile.password || "";
-      toast("Учётные данные набора «" + profile.name + "» подставлены.");
+      $(passwordId).value = "";
+      toast("Выбран набор «" + profile.name + "». Сохранённый пароль не раскрывается; серверное применение профиля будет доступно после завершения интеграции.");
     } catch (error) {
-      toast("Не удалось получить сохранённые учётные данные: " + error.message, true);
+      toast("Не удалось выбрать набор учётных данных: " + error.message, true);
     }
   };
   var refreshAll = async function () {
@@ -2290,7 +2291,13 @@
     try {
       var credentials = { username: "", password: "" };
       var profileId = $("discovery-credential-profile").value;
-      if (profileId) credentials = await api("/api/camera-credentials/" + encodeURIComponent(profileId));
+      if (profileId) {
+        var selectedProfile = cameraCredentialProfiles.find(function (profile) { return profile.id === profileId; });
+        if (selectedProfile) credentials.username = selectedProfile.username || "";
+        if (selectedProfile && selectedProfile.has_password) {
+          throw new Error("Сохранённый пароль не передаётся в браузер. Для импорта укажите пароль в полях учётных данных; серверное применение профиля ещё не реализовано.");
+        }
+      }
       var batch = selected.map(function (checkbox) {
         var deviceIndex = Number(checkbox.dataset.deviceIndex);
         var device = window.wallvisionDiscoveryDevices[deviceIndex];

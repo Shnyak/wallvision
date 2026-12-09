@@ -196,3 +196,7 @@ jobs:
               --title "WallVision $VERSION" \
               --notes-file "$NOTES_FILE"
           fi
+          # Replace the original technical placeholder with the complete Russian 0.4.7 notes.
+          if gh release view "v0.4.7" >/dev/null 2>&1; then
+            gh release edit "v0.4.7" --notes-file "release-notes/0.4.7.md"
+          fi

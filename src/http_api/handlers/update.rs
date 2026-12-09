@@ -55,6 +55,10 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
         .unwrap_or_else(|| "unknown".to_string());
     let installed = env!("CARGO_PKG_VERSION");
     let mut releases = Vec::new();
+    let installed_date = raw.as_array().and_then(|items| items.iter().find(|release| {
+        release.get("tag_name").and_then(Value::as_str)
+            .map(|tag| tag.strip_prefix('v').unwrap_or(tag) == installed).unwrap_or(false)
+    })).and_then(|release| release.get("published_at")).and_then(Value::as_str).unwrap_or("");
     if let Some(items) = raw.as_array() {
         for release in items {
             if release.get("draft").and_then(Value::as_bool).unwrap_or(true)
@@ -87,8 +91,6 @@ pub async fn releases() -> Result<Json<Value>, ApiError> {
         }
     }
     releases.truncate(6);
-    let installed_date = releases.iter().find(|item| item["version"].as_str() == Some(installed))
-        .and_then(|item| item["published_at"].as_str()).unwrap_or("");
     Ok(Json(json!({
         "installed_version": installed,
         "installed_date": installed_date,

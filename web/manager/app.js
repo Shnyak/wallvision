@@ -2808,6 +2808,7 @@
       $("master-password-confirm").value = "";
       message.textContent = "Мастер-пароль изменён. Текущий сеанс сохранён, остальные сеансы отозваны.";
       toast("Мастер-пароль изменён.");
+      $("master-password-change-dialog").close();
     } catch (error) {
       message.textContent = error.message || String(error);
     } finally {

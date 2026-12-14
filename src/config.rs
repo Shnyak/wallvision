@@ -176,6 +176,9 @@ impl DisplaySettings {
                 "hdmi_brightness_percent must be between 0 and 100".into(),
             ));
         }
+        if self.hdmi_brightness_percent > 100 {
+            return Err(ConfigError::Validation("hdmi_brightness_percent must be between 0 and 100".into()));
+        }
         if self.hardware_decoder_limit > 16 {
             return Err(ConfigError::Validation(
                 "hardware_decoder_limit must be between 0 and 16".into(),

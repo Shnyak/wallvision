@@ -858,6 +858,11 @@ fn run(config: &Config) -> Result<(), String> {
                 "CEC_RETURN" => {
                     let _ = input_tx.send(RendererCommand::CecReturn);
                 }
+                command if command.starts_with("BRIGHTNESS ") => {
+                    if let Ok(percent) = command[11..].trim().parse::<u8>() {
+                        if percent <= 100 { let _ = input_tx.send(RendererCommand::Brightness(percent)); }
+                    }
+                }
                 "STOP" => {
                     input_shutdown.store(true, Ordering::Release);
                     let _ = input_tx.send(RendererCommand::Stop);
@@ -1123,6 +1128,7 @@ fn report_cec_result(command: &str, result: Result<(), String>) {
 
 enum RendererCommand {
     DisplayPower(bool),
+    Brightness(u8),
     CecShow,
     CecReturn,
     SelectPanel(String),
@@ -1321,6 +1327,11 @@ fn build(
     // the screen.
     let background = card.background(mode_w, mode_h, display.background)?;
     card.attach(out.crtc, out.connector, mode, Some(background.fb))?;
+    let brightness = std::env::var("WALLVISION_HDMI_BRIGHTNESS").ok()
+        .and_then(|value| value.parse::<u8>().ok()).unwrap_or(100).min(100);
+    if let Err(error) = card.set_brightness_percent(brightness) {
+        eprintln!("HDMI brightness is unavailable: {error}");
+    }
 
     let plane_count = panel_scenes
         .values()
@@ -1623,6 +1634,11 @@ fn run_walls(
         while let Ok(command) = commands.try_recv() {
             match command {
                 RendererCommand::DisplayPower(on) => display_requested_on = on,
+                RendererCommand::Brightness(percent) => {
+                    if let Err(error) = card.set_brightness_percent(percent) {
+                        eprintln!("HDMI brightness update failed: {error}");
+                    }
+                },
                 RendererCommand::CecShow => {
                     let result = walls
                         .first()

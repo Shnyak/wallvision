@@ -117,4 +117,9 @@ esac
 
 #DEBHELPER#
 
+# Keep the privileged broker listener available after installation and upgrades.
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl enable --now wallvision-network.socket
+fi
+
 exit 0

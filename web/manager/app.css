@@ -156,3 +156,33 @@ dialog.login-panel{width:min(480px,calc(100vw - 24px));max-width:480px;max-heigh
 .password-change-form label{width:fit-content;max-width:100%}
 .password-change-form .dialog-actions{justify-content:flex-end}
 @media(max-width:650px){.settings-action{align-items:flex-start;flex-direction:column}.password-change-form input{max-width:min(5cm,100%)}}
+
+/* Network page: persistent connection cards and focused sub-views. */
+.network-subtabs{margin:0 0 22px}
+.network-group{margin:0 0 26px}
+.network-connection-card{align-items:center;gap:18px}
+.network-card-info{min-width:0;flex:1;display:grid;gap:5px}
+.network-card-info small{margin:0;overflow-wrap:anywhere}
+.network-card-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.network-card-title strong{margin:0}
+.network-card-actions{justify-content:flex-end;align-items:center;flex-shrink:0}
+.network-profile-extra{width:100%;text-align:right}
+.network-profile-extra summary{cursor:pointer;color:var(--muted);font-size:12px}
+.network-profile-extra label{margin:8px 0;text-align:left}
+.network-profile-extra input{min-width:110px}
+.network-scan-section{margin-top:28px}
+.network-scan-controls{display:flex;align-items:end;gap:12px;max-width:520px;margin-bottom:14px}
+.network-scan-controls label{flex:1;min-width:180px}
+.network-dialog{width:min(760px,calc(100vw - 28px));max-width:760px;max-height:calc(100vh - 28px);overflow:auto;margin:auto;padding:22px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px}
+.network-dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(2px)}
+.network-dialog[open]{display:block}
+#network-config-form{display:grid;gap:14px}
+#wifi-connect-form{display:grid;gap:14px}
+#wifi-networks{margin-top:14px}
+@media(max-width:700px){
+ .network-connection-card{align-items:stretch;flex-direction:column}
+ .network-card-actions{justify-content:flex-start;width:100%}
+ .network-scan-controls{align-items:stretch;flex-direction:column}
+ .network-scan-controls button{width:100%}
+ .network-dialog{padding:16px}
+}

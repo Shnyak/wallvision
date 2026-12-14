@@ -922,6 +922,24 @@ pub async fn saved_profiles() -> Result<Json<NetworkProfilesResponse>, ApiError>
     Ok(Json(broker_request(json!({"op": "list_profiles"})).await?))
 }
 
+/// Explicitly activate a saved Wi-Fi profile without resubmitting its password.
+pub async fn connect_saved_profile(
+    Path(uuid): Path<String>,
+) -> Result<Json<NetworkProfileUpdateResponse>, ApiError> {
+    Ok(Json(
+        broker_request(json!({"op": "connect_profile", "uuid": uuid})).await?,
+    ))
+}
+
+/// Disconnect a saved Wi-Fi profile while retaining its credentials.
+pub async fn disconnect_saved_profile(
+    Path(uuid): Path<String>,
+) -> Result<Json<NetworkProfileUpdateResponse>, ApiError> {
+    Ok(Json(
+        broker_request(json!({"op": "disconnect_profile", "uuid": uuid})).await?,
+    ))
+}
+
 /// Change autoconnect priority for one WallVision-owned profile.
 pub async fn set_profile_priority(
     Path(uuid): Path<String>,

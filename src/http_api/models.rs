@@ -234,6 +234,7 @@ pub type ViewportDto = ViewportConfig;
 /// Partial settings update (`PUT /api/settings`): every field optional.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct SettingsPatch {
+    pub hdmi_brightness_percent: Option<u8>,
     pub spacing: Option<u32>,
     pub hardware_decoder_limit: Option<u32>,
     pub pause_off_screen: Option<bool>,
@@ -250,6 +251,9 @@ impl SettingsPatch {
     /// Apply the patch on top of `base`, producing the candidate settings.
     pub fn merge(&self, base: &DisplaySettings) -> DisplaySettings {
         DisplaySettings {
+            hdmi_brightness_percent: self
+                .hdmi_brightness_percent
+                .unwrap_or(base.hdmi_brightness_percent),
             spacing: self.spacing.unwrap_or(base.spacing),
             hardware_decoder_limit: self
                 .hardware_decoder_limit
@@ -355,7 +359,7 @@ mod tests {
     fn settings_patch_merge_full() {
         let base = DisplaySettings::default();
         let patch: SettingsPatch = serde_json::from_str(
-            r##"{"spacing":2,"hardware_decoder_limit":4,"pause_off_screen":false,"background":"#ff0000","rotation_interval":30,"fullscreen_timeout":90}"##,
+            r##"{"spacing":2,"hardware_decoder_limit":4,"pause_off_screen":false,"background":"#ff0000","rotation_interval":30,"fullscreen_timeout":90,"hdmi_brightness_percent":42}"##,
         )
         .unwrap();
         let merged = patch.merge(&base);
@@ -365,6 +369,7 @@ mod tests {
         assert_eq!(merged.background, "#ff0000");
         assert_eq!(merged.rotation_interval, 30);
         assert_eq!(merged.fullscreen_timeout, 90);
+        assert_eq!(merged.hdmi_brightness_percent, 42);
     }
 
     #[test]

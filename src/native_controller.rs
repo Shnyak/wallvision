@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -19,12 +19,17 @@ pub struct NativeRendererController {
     operation: Mutex<()>,
     decoder_status: Arc<RwLock<HashMap<String, serde_json::Value>>>,
     display_on: AtomicBool,
+    hdmi_brightness_percent: AtomicU8,
     renderer_state: watch::Sender<Option<serde_json::Value>>,
     cec_result: watch::Sender<Option<serde_json::Value>>,
 }
 
 impl NativeRendererController {
-    pub fn new(config_path: impl Into<String>, initial_display_on: bool) -> Self {
+    pub fn new(
+        config_path: impl Into<String>,
+        initial_display_on: bool,
+        initial_hdmi_brightness_percent: u8,
+    ) -> Self {
         let binary_path = std::env::var_os("WALLVISION_NATIVE_RENDERER")
             .or_else(|| std::env::var_os("WALLVISION_NATIVE_RENDERER"))
             .map(PathBuf::from)
@@ -44,6 +49,7 @@ impl NativeRendererController {
             operation: Mutex::new(()),
             decoder_status: Arc::new(RwLock::new(HashMap::new())),
             display_on: AtomicBool::new(initial_display_on),
+            hdmi_brightness_percent: AtomicU8::new(initial_hdmi_brightness_percent.min(100)),
             renderer_state,
             cec_result,
         }
@@ -241,6 +247,25 @@ impl NativeRendererController {
         Ok(())
     }
 
+    pub async fn set_hdmi_brightness(&self, percent: u8) -> anyhow::Result<()> {
+        if percent > 100 {
+            anyhow::bail!("HDMI brightness must be between 0 and 100 percent");
+        }
+        self.hdmi_brightness_percent
+            .store(percent, Ordering::Release);
+        let _operation = self.operation.lock().await;
+        let mut guard = self.child.lock().await;
+        let running = guard
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
+        running
+            .stdin
+            .write_all(format!("BRIGHTNESS {percent}\n").as_bytes())
+            .await?;
+        running.stdin.flush().await?;
+        Ok(())
+    }
+
     async fn restart(&self, panel: &str, fullscreen: Option<&str>) -> anyhow::Result<()> {
         self.renderer_state.send_replace(None);
         let _operation = self.operation.lock().await;
@@ -254,6 +279,12 @@ impl NativeRendererController {
         command
             .arg(&self.config_path)
             .env("WALLVISION_PANEL", panel)
+            .env(
+                "WALLVISION_HDMI_BRIGHTNESS",
+                self.hdmi_brightness_percent
+                    .load(Ordering::Acquire)
+                    .to_string(),
+            )
             .env(
                 "WALLVISION_SCREEN_ON",
                 if self.display_on.load(Ordering::Acquire) {

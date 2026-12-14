@@ -95,6 +95,7 @@ fn main() -> anyhow::Result<()> {
         Some(Arc::new(NativeRendererController::new(
             config_path.clone(),
             start_screen_on,
+            cfg.display.hdmi_brightness_percent,
         )))
     } else {
         None

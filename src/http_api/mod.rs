@@ -133,6 +133,13 @@ pub async fn run(
                     };
                     let _ = acknowledgement.send(result);
                 }
+                WallCommand::SetHdmiBrightness(percent) => {
+                    if let Some(renderer) = &command_renderer {
+                        if let Err(e) = renderer.set_hdmi_brightness(percent).await {
+                            warn!("native renderer failed to set HDMI brightness: {e}");
+                        }
+                    }
+                }
                 WallCommand::UpdateSettings(_) | WallCommand::ReloadConfig => {
                     // These changes alter the renderer's startup snapshot, not
                     // merely the active scene. Reload explicitly; ordinary

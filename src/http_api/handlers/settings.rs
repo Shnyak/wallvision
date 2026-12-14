@@ -84,6 +84,14 @@ pub async fn put_settings(
     }
 
     state.publish_config(candidate_config).await;
+    if old.hdmi_brightness_percent != candidate.hdmi_brightness_percent {
+        let _ = state
+            .command_tx
+            .send(WallCommand::SetHdmiBrightness(
+                candidate.hdmi_brightness_percent,
+            ))
+            .await;
+    }
     // Startup-only choices must not restart the renderer or change the
     // currently displayed scene/power state. Only live rendering settings
     // are forwarded to the native child.

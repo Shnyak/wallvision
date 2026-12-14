@@ -1,5 +1,7 @@
 """Security and transaction tests for the privileged NetworkManager broker.
 
+Command failures are surfaced with bounded, secret-redacted diagnostics.
+
 The socket-activated Accept=no broker must keep its listener alive across
 multiple UI requests; see the persistent-accept regression test below.
 """
@@ -39,6 +41,33 @@ class FakeConnection:
 
 
 class NetworkBrokerTests(unittest.TestCase):
+    def test_run_exec_reports_bounded_stderr_and_redacts_credentials(self):
+        result = SimpleNamespace(
+            stdout=b"",
+            stderr=b"Error: connection failed; psk=supersecret password: anothersecret",
+            returncode=10,
+        )
+        with patch.object(helper.subprocess, "run", return_value=result):
+            with self.assertRaises(helper.BrokerError) as caught:
+                helper.run_exec([
+                    helper.NMCLI, "connection", "up", "uuid",
+                    "11111111-2222-3333-4444-555555555555",
+                ])
+        message = str(caught.exception)
+        self.assertIn("nmcli connection up failed (exit 10)", message)
+        self.assertIn("psk=[redacted]", message)
+        self.assertIn("password:[redacted]", message)
+        self.assertNotIn("supersecret", message)
+        self.assertNotIn("anothersecret", message)
+
+    def test_run_exec_reports_command_and_exit_code_when_stderr_is_empty(self):
+        result = SimpleNamespace(stdout=b"", stderr=b"", returncode=4)
+        with patch.object(helper.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(
+                helper.BrokerError, r"nmcli connection load failed \(exit 4\)"
+            ):
+                helper.run_exec([helper.NMCLI, "connection", "load", "/tmp/profile.nmconnection"])
+
     def test_broker_keeps_serving_multiple_socket_activated_requests(self):
         class StopServing(Exception):
             pass

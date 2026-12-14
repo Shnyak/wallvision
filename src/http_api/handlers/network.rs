@@ -509,9 +509,33 @@ mod tests {
     #[test]
     fn wifi_scan_deduplication_keeps_the_strongest_bssid_per_ssid() {
         let networks = vec![
-            WifiNetwork { ssid: "Office".into(), bssid: "aa:aa".into(), channel: None, rate: None, signal: Some(42), security: None, in_use: false },
-            WifiNetwork { ssid: "Guest".into(), bssid: "bb:bb".into(), channel: None, rate: None, signal: Some(65), security: None, in_use: false },
-            WifiNetwork { ssid: "Office".into(), bssid: "cc:cc".into(), channel: None, rate: None, signal: Some(88), security: None, in_use: false },
+            WifiNetwork {
+                ssid: "Office".into(),
+                bssid: "aa:aa".into(),
+                channel: None,
+                rate: None,
+                signal: Some(42),
+                security: None,
+                in_use: false,
+            },
+            WifiNetwork {
+                ssid: "Guest".into(),
+                bssid: "bb:bb".into(),
+                channel: None,
+                rate: None,
+                signal: Some(65),
+                security: None,
+                in_use: false,
+            },
+            WifiNetwork {
+                ssid: "Office".into(),
+                bssid: "cc:cc".into(),
+                channel: None,
+                rate: None,
+                signal: Some(88),
+                security: None,
+                in_use: false,
+            },
         ];
         let networks = strongest_networks_by_ssid(networks);
         assert_eq!(networks.len(), 2);

@@ -63,10 +63,10 @@ def sanitize_command_diagnostic(value):
     """Keep useful command diagnostics without exposing credentials."""
     text = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
     text = re.sub(
-        r"(?i)\\b(psk|password|passwd|secret|token)\\b\\s*([=:])\\s*(?:'[^']*'|\"[^\"]*\"|[^\\s,;]+)",
-        r"\\1\\2[redacted]", text,
+        r"(?i)\b(psk|password|passwd|secret|token)\b\s*([=:])\s*(?:'[^']*'|\"[^\"]*\"|[^\s,;]+)",
+        r"\1\2[redacted]", text,
     )
-    text = "".join(char if char.isprintable() or char in "\\t " else " " for char in text)
+    text = "".join(char if char.isprintable() or char in "\t " else " " for char in text)
     return " ".join(text.split())[:240]
 
 

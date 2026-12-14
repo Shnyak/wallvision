@@ -59,8 +59,19 @@ class BrokerError(Exception):
     pass
 
 
+def sanitize_command_diagnostic(value):
+    """Keep useful command diagnostics without exposing credentials."""
+    text = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
+    text = re.sub(
+        r"(?i)\\b(psk|password|passwd|secret|token)\\b\\s*([=:])\\s*(?:'[^']*'|\"[^\"]*\"|[^\\s,;]+)",
+        r"\\1\\2[redacted]", text,
+    )
+    text = "".join(char if char.isprintable() or char in "\\t " else " " for char in text)
+    return " ".join(text.split())[:240]
+
+
 def run_exec(command, timeout=15, check=True):
-    """Run a fixed executable with argv only and bounded output."""
+    """Run a fixed executable with argv only and bounded, secret-safe errors."""
     try:
         result = subprocess.run(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -73,7 +84,13 @@ def run_exec(command, timeout=15, check=True):
     if len(result.stdout) > MAX_OUTPUT or len(result.stderr) > MAX_OUTPUT:
         raise BrokerError("system command output exceeded its limit")
     if check and result.returncode != 0:
-        raise BrokerError("NetworkManager rejected the requested operation")
+        executable = Path(str(command[0])).name if command else "system command"
+        operation = " ".join(str(part) for part in command[1:3])
+        diagnostic = sanitize_command_diagnostic(result.stderr)
+        detail = ": " + diagnostic if diagnostic else ""
+        raise BrokerError(
+            f"{executable} {operation} failed (exit {result.returncode}){detail}".strip()
+        )
     try:
         return result.stdout.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -2092,6 +2109,7 @@ def serve_forever(server):
             try:
                 serve_connection(connection)
             except BrokerError as error:
+                print("wallvision-network: " + str(error), file=sys.stderr, flush=True)
                 payload = json.dumps({"ok": False, "error": str(error)}).encode("utf-8") + b"\n"
                 try:
                     connection.sendall(payload[:MAX_OUTPUT])

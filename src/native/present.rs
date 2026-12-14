@@ -1311,3 +1311,17 @@ pub struct BackgroundFb {
     _buf: drm::control::dumbbuffer::DumbBuffer,
     pub fb: framebuffer::Handle,
 }
+
+#[cfg(test)]
+mod brightness_tests {
+    use super::brightness_gamma_ramp;
+
+    #[test]
+    fn hdmi_brightness_gamma_ramp_scales_the_full_range() {
+        let full = brightness_gamma_ramp(5, 100);
+        assert_eq!(full, vec![0, 16383, 32767, 49151, 65535]);
+        let half = brightness_gamma_ramp(5, 50);
+        assert_eq!(half, vec![0, 8191, 16383, 24575, 32767]);
+        assert_eq!(brightness_gamma_ramp(5, 0), vec![0; 5]);
+    }
+}

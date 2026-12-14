@@ -130,8 +130,9 @@ class DebianIdentityTests(unittest.TestCase):
         self.assertNotIn("\n  push:", workflow)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class NetworkLifecyclePackagingTests(unittest.TestCase):
+    def read(self, path):
+        return (ROOT / path).read_text(encoding="utf-8")
 
     def test_network_socket_starts_without_restore_target_ordering_cycle(self):
         socket = self.read("debian/wallvision-network.socket")
@@ -157,3 +158,7 @@ if __name__ == "__main__":
         self.assertIn('if operation == "connect_profile":', helper)
         self.assertIn('if operation == "disconnect_profile":', helper)
         self.assertIn('NMCLI, "connection", "delete", "uuid", profile["uuid"]', helper)
+
+
+if __name__ == "__main__":
+    unittest.main()

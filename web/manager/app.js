@@ -2981,7 +2981,7 @@
     button.addEventListener("click", function () {
       Array.prototype.forEach.call(document.querySelectorAll("#manager-nav .tab"), function (b) { b.classList.toggle("active", b === button); });
       Array.prototype.forEach.call(document.querySelectorAll(".tab-page"), function (page) { page.hidden = page.id !== "tab-" + button.dataset.tab; });
-      if (button.dataset.tab === "network" || button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
+      if (button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
       if (button.dataset.tab === "integrations") loadMatterSettings().catch(function (error) { showError("matter-message", error); });
       if (button.dataset.tab === "cameras") loadCameraCredentials().catch(function (error) { toast(error.message, true); });
       if (button.dataset.tab === "admin") loadLogs().catch(function (error) { toast(error.message, true); });
@@ -2997,6 +2997,7 @@
       if (button.dataset.adminPage === "updates") {
         loadUpdateStatus().catch(function (error) { toast(error.message, true); });
       }
+      if (button.dataset.adminPage === "network") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
     });
   });
 }());

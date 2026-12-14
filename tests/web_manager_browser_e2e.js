@@ -171,13 +171,13 @@ async function main() {
             devices: [{
               interface: "wlan0", kind: "wifi", state: "connected",
               connection: "Office", mac: "aa:bb:cc:dd:ee:ff", driver: "test",
-              ssid: "Office", wifi_signal: 90, wifi_security: "WPA3",
+              ssid: "Office", wifi_signal: 90, wifi_security: "WPA3", ipv4_method: "auto",
               addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
             }, {
               interface: "eth0", kind: "ethernet", state: "disconnected",
               connection: null, mac: "02:00:00:00:50:01", driver: "test",
               ssid: null, wifi_signal: null, wifi_security: null,
-              addresses: [], gateway: null, routes: []
+              addresses: [], gateway: null, routes: [], ipv4_method: null
             }, {
               interface: "lo", kind: "loopback", state: "connected",
               connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
@@ -192,7 +192,11 @@ async function main() {
         });
       }
       if (url.pathname === "/api/network/profiles" && request.method() === "GET") {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [] }) });
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [{
+          uuid: "11111111-2222-3333-4444-555555555555", name: "Office", kind: "wifi",
+          interface: "wlan0", active: true, autoconnect: true, priority: 100,
+          ipv4_method: "auto", ipv6_method: "auto"
+        }] }) });
       }
       if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
@@ -457,8 +461,9 @@ async function main() {
     await page.locator('[data-tab="network"]').click();
     await waitFor(
       page,
-      () => document.querySelector("#network-devices")?.textContent.includes("wlan0"),
-      "Network adapter inventory did not load"
+      () => document.querySelector("#network-devices")?.textContent.includes("eth0") &&
+        document.querySelector("#network-saved-profiles")?.textContent.includes("wlan0"),
+      "Ethernet and saved Wi-Fi connection cards did not load"
     );
     await page.locator('[data-network-interface="wlan0"]').click();
     await page.locator("#network-config-security").selectOption("wpa-psk");
@@ -534,14 +539,15 @@ async function main() {
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload");
     await page.locator('[data-tab="network"]').click();
-    await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
-      "Network adapter IP address was not displayed");
+    await waitFor(page, () => document.querySelector("#network-saved-profiles")?.textContent.includes("192.168.1.20"),
+      "Saved Wi-Fi connection IP address was not displayed");
     const networkPresentation = await page.evaluate(() => ({
       devices: document.querySelector("#network-devices").textContent,
+      savedProfiles: document.querySelector("#network-saved-profiles").textContent,
       discoveryOptions: Array.from(document.querySelectorAll("#discovery-interface option"))
         .map((option) => ({ value: option.value, label: option.textContent }))
     }));
-    assert(!networkPresentation.devices.includes("/24"),
+    assert(!(networkPresentation.devices + networkPresentation.savedProfiles).includes("/24"),
       "Network device IP should not expose the subnet mask");
     assert(!networkPresentation.devices.includes("lo"),
       "Loopback must not appear in the user-facing network inventory");

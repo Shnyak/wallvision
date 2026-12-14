@@ -522,7 +522,8 @@ mod tests {
             split_escaped_once(r"GENERAL.CONNECTION:Lab\\: AP:5GHz", ':'),
             Some(("GENERAL.CONNECTION".into(), "Lab: AP:5GHz".into()))
         );
-    }}
+    }
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

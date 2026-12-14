@@ -1,3 +1,18 @@
+wallvision (0.5.3-1) unstable; urgency=medium
+
+  * Redesign the Network page around persistent Ethernet and saved Wi-Fi
+    connection cards, with active connections first and IP address/method
+    information (DHCP or static).
+  * Move connection parameters into a dedicated dialog and add a focused
+    Wi-Fi password dialog with visibility toggle and transactional activation.
+  * Deduplicate scan results by SSID, retaining the strongest access point.
+  * Move NAT/DNAT port forwarding and Camera Bridge into a separate Network
+    sub-view without changing their existing safety and confirmation flows.
+  * Add regression coverage for address-method metadata, strongest-SSID
+    selection, and the updated browser network workflow.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 14 Dec 2026 18:00:00 +0300
+
 wallvision (0.5.2-1) unstable; urgency=medium
 
   * Fix the network broker socket boot-order dependency so the listener is

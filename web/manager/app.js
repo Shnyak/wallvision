@@ -1139,7 +1139,10 @@
     $("network-message").textContent = data.message || (data.available ? "NetworkManager доступен. Показаны все обнаруженные адаптеры." : "NetworkManager недоступен.");
     networkDevices = (data.devices || []).filter(function (device) { return device.interface !== "lo"; });
     var savedProfiles = await api("/api/network/profiles").catch(function (error) {
-      var savedWifiProfiles = (savedProfiles.profiles || []).filter(function (profile) {
+      $("network-saved-profiles").innerHTML = '<p class="muted">' + escapeHtml(error.message || String(error)) + '</p>';
+      return { profiles: [] };
+    });
+    var savedWifiProfiles = (savedProfiles.profiles || []).filter(function (profile) {
       return profile.kind === "wifi";
     }).sort(function (left, right) {
       return Number(right.active) - Number(left.active) ||

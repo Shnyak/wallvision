@@ -198,6 +198,15 @@ async function main() {
           ipv4_method: "auto", ipv6_method: "auto"
         }] }) });
       }
+      if (url.pathname === "/api/network/wifi/scan" && request.method() === "POST") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          interface: "wlan0",
+          networks: [
+            { ssid: "NewNet", bssid: "aa:bb:cc:dd:ee:11", channel: "36", rate: "866 Mbit/s", signal: 88, security: "WPA2", in_use: false },
+            { ssid: "Guest", bssid: "aa:bb:cc:dd:ee:22", channel: "1", rate: "144 Mbit/s", signal: 54, security: "WPA2", in_use: false }
+          ]
+        }) });
+      }
       if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
       }
@@ -240,7 +249,13 @@ async function main() {
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
         // Network configuration is intentionally outside the camera-password
         // gate. Return the broker's successful transaction response directly.
-        networkApplyRequests.push(request.postDataJSON());
+        const applyPayload = request.postDataJSON();
+        networkApplyRequests.push(applyPayload);
+        if (applyPayload.password === "wrong-password") {
+          return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({
+            error: "invalid Wi-Fi credentials", error_ru: "Неверный пароль Wi-Fi."
+          }) });
+        }
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -459,6 +474,12 @@ async function main() {
     await page.locator("#logout").click();
     assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false);
     await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-network-view="tools"]').click();
+    assert.equal(await page.locator("#network-view-tools").isVisible(), true,
+      "NAT and Camera Bridge sub-view did not open");
+    assert.equal(await page.locator("#network-view-connections").isVisible(), false,
+      "Connection cards remained visible in the tools sub-view");
+    await page.locator('[data-network-view="connections"]').click();
     await waitFor(
       page,
       () => document.querySelector("#network-devices")?.textContent.includes("eth0") &&
@@ -481,6 +502,37 @@ async function main() {
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
+    assert.equal(await page.locator("#network-config-dialog").evaluate((dialog) => dialog.open), false,
+      "Connection parameters dialog remained open after temporary apply");
+
+    // Wi-Fi scan results are displayed below saved connections. New networks
+    // use a focused password prompt; a rejected password must leave it open.
+    await page.locator("#wifi-scan").click();
+    await waitFor(page, () => document.querySelector("#wifi-networks")?.textContent.includes("NewNet"),
+      "Wi-Fi scan results did not render");
+    assert.equal(await page.locator("#wifi-networks .list-item").count(), 2,
+      "Wi-Fi scan should show one row per SSID");
+    await page.locator('[data-wifi-ssid="NewNet"]').click();
+    assert.equal(await page.locator("#wifi-connect-dialog").evaluate((dialog) => dialog.open), true);
+    await page.locator("#wifi-connect-password").fill("wrong-password");
+    await page.locator("#wifi-connect-submit").click();
+    await waitFor(page, () => document.querySelector("#wifi-connect-error")?.textContent.includes("Неверный пароль"),
+      "Wi-Fi authentication error was not shown");
+    assert.equal(await page.locator("#wifi-connect-dialog").evaluate((dialog) => dialog.open), true,
+      "Wi-Fi password dialog closed after rejected credentials");
+    await page.locator("#wifi-connect-password").fill("correct-network-secret");
+    await page.locator("#wifi-connect-visibility").click();
+    assert.equal(await page.locator("#wifi-connect-password").getAttribute("type"), "text",
+      "Wi-Fi password visibility toggle did not reveal the password");
+    await page.locator("#wifi-connect-visibility").click();
+    assert.equal(await page.locator("#wifi-connect-password").getAttribute("type"), "password",
+      "Wi-Fi password visibility toggle did not hide the password");
+    await page.locator("#wifi-connect-submit").click();
+    await waitFor(page, () => document.querySelector("#wifi-connect-dialog")?.open === false,
+      "Wi-Fi password dialog did not close after successful connection");
+    assert.equal(networkApplyRequests.length, 3);
+    assert.equal(networkApplyRequests[2].ssid, "NewNet");
+    assert.equal(networkApplyRequests[2].password, "correct-network-secret");
 
     // Physical display power remains available without the camera configuration session.
     await page.locator('[data-tab="settings"]').click();

@@ -171,13 +171,13 @@ async function main() {
             devices: [{
               interface: "wlan0", kind: "wifi", state: "connected",
               connection: "Office", mac: "aa:bb:cc:dd:ee:ff", driver: "test",
-              ssid: "Office", wifi_signal: 90, wifi_security: "WPA3",
+              ssid: "Office", wifi_signal: 90, wifi_security: "WPA3", ipv4_method: "auto",
               addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
             }, {
               interface: "eth0", kind: "ethernet", state: "disconnected",
               connection: null, mac: "02:00:00:00:50:01", driver: "test",
               ssid: null, wifi_signal: null, wifi_security: null,
-              addresses: [], gateway: null, routes: []
+              addresses: [], gateway: null, routes: [], ipv4_method: null
             }, {
               interface: "lo", kind: "loopback", state: "connected",
               connection: null, mac: null, driver: null, ssid: null, wifi_signal: null, wifi_security: null,
@@ -192,7 +192,20 @@ async function main() {
         });
       }
       if (url.pathname === "/api/network/profiles" && request.method() === "GET") {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [] }) });
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [{
+          uuid: "11111111-2222-3333-4444-555555555555", name: "Office", kind: "wifi",
+          interface: "wlan0", active: true, autoconnect: true, priority: 100,
+          ipv4_method: "auto", ipv6_method: "auto"
+        }] }) });
+      }
+      if (url.pathname === "/api/network/wifi/scan" && request.method() === "POST") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+          interface: "wlan0",
+          networks: [
+            { ssid: "NewNet", bssid: "aa:bb:cc:dd:ee:11", channel: "36", rate: "866 Mbit/s", signal: 88, security: "WPA2", in_use: false },
+            { ssid: "Guest", bssid: "aa:bb:cc:dd:ee:22", channel: "1", rate: "144 Mbit/s", signal: 54, security: "WPA2", in_use: false }
+          ]
+        }) });
       }
       if (url.pathname === "/api/network/forwarding" && request.method() === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rules: [] }) });
@@ -236,7 +249,13 @@ async function main() {
       if (url.pathname === "/api/network/apply" && request.method() === "POST") {
         // Network configuration is intentionally outside the camera-password
         // gate. Return the broker's successful transaction response directly.
-        networkApplyRequests.push(request.postDataJSON());
+        const applyPayload = request.postDataJSON();
+        networkApplyRequests.push(applyPayload);
+        if (applyPayload.password === "wrong-password") {
+          return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({
+            error: "invalid Wi-Fi credentials", error_ru: "Неверный пароль Wi-Fi."
+          }) });
+        }
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -454,11 +473,23 @@ async function main() {
     // Network and system controls must remain usable after the camera session ends.
     await page.locator("#logout").click();
     assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false);
-    await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="network"]').click();
+    assert.equal(await page.locator('#manager-nav [data-tab="network"]').count(), 0,
+      "Network must not remain in the main navigation");
+    assert.equal(await page.locator("#admin-page-network").isVisible(), true,
+      "Network page must be inside Administration");
+    await page.locator('[data-network-view="tools"]').click();
+    assert.equal(await page.locator("#network-view-tools").isVisible(), true,
+      "NAT and Camera Bridge sub-view did not open");
+    assert.equal(await page.locator("#network-view-connections").isVisible(), false,
+      "Connection cards remained visible in the tools sub-view");
+    await page.locator('[data-network-view="connections"]').click();
     await waitFor(
       page,
-      () => document.querySelector("#network-devices")?.textContent.includes("wlan0"),
-      "Network adapter inventory did not load"
+      () => document.querySelector("#network-devices")?.textContent.includes("eth0") &&
+        document.querySelector("#network-saved-profiles")?.textContent.includes("wlan0"),
+      "Ethernet and saved Wi-Fi connection cards did not load"
     );
     await page.locator('[data-network-interface="wlan0"]').click();
     await page.locator("#network-config-security").selectOption("wpa-psk");
@@ -476,6 +507,37 @@ async function main() {
     assert.equal(networkApplyRequests.length, 1);
     assert.equal(networkApplyRequests[0].security, "sae");
     assert.equal(networkApplyRequests[0].password, "browser-wpa3-secret");
+    assert.equal(await page.locator("#network-config-dialog").evaluate((dialog) => dialog.open), false,
+      "Connection parameters dialog remained open after temporary apply");
+
+    // Wi-Fi scan results are displayed below saved connections. New networks
+    // use a focused password prompt; a rejected password must leave it open.
+    await page.locator("#wifi-scan").click();
+    await waitFor(page, () => document.querySelector("#wifi-networks")?.textContent.includes("NewNet"),
+      "Wi-Fi scan results did not render");
+    assert.equal(await page.locator("#wifi-networks .list-item").count(), 2,
+      "Wi-Fi scan should show one row per SSID");
+    await page.locator('[data-wifi-ssid="NewNet"]').click();
+    assert.equal(await page.locator("#wifi-connect-dialog").evaluate((dialog) => dialog.open), true);
+    await page.locator("#wifi-connect-password").fill("wrong-password");
+    await page.locator("#wifi-connect-submit").click();
+    await waitFor(page, () => document.querySelector("#wifi-connect-error")?.textContent.includes("Неверный пароль"),
+      "Wi-Fi authentication error was not shown");
+    assert.equal(await page.locator("#wifi-connect-dialog").evaluate((dialog) => dialog.open), true,
+      "Wi-Fi password dialog closed after rejected credentials");
+    await page.locator("#wifi-connect-password").fill("correct-network-secret");
+    await page.locator("#wifi-connect-visibility").click();
+    assert.equal(await page.locator("#wifi-connect-password").getAttribute("type"), "text",
+      "Wi-Fi password visibility toggle did not reveal the password");
+    await page.locator("#wifi-connect-visibility").click();
+    assert.equal(await page.locator("#wifi-connect-password").getAttribute("type"), "password",
+      "Wi-Fi password visibility toggle did not hide the password");
+    await page.locator("#wifi-connect-submit").click();
+    await waitFor(page, () => document.querySelector("#wifi-connect-dialog")?.open === false,
+      "Wi-Fi password dialog did not close after successful connection");
+    assert.equal(networkApplyRequests.length, 3);
+    assert.equal(networkApplyRequests[2].ssid, "NewNet");
+    assert.equal(networkApplyRequests[2].password, "correct-network-secret");
 
     // Physical display power remains available without the camera configuration session.
     await page.locator('[data-tab="settings"]').click();
@@ -493,7 +555,9 @@ async function main() {
     // Expose the second connected uplink before opening the Network tab so the
     // bridge selector receives the same inventory as the updater multi-uplink test.
     networkHasSecondUplink = true;
-    await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="network"]').click();
+    await page.locator('[data-network-view="tools"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");
     assert.equal(await page.locator("#bridge-camera-mac").inputValue(), "02:00:00:00:50:01");
@@ -533,15 +597,18 @@ async function main() {
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload");
-    await page.locator('[data-tab="network"]').click();
-    await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
-      "Network adapter IP address was not displayed");
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="network"]').click();
+    await page.locator('[data-network-view="tools"]').click();
+    await waitFor(page, () => document.querySelector("#network-saved-profiles")?.textContent.includes("192.168.1.20"),
+      "Saved Wi-Fi connection IP address was not displayed");
     const networkPresentation = await page.evaluate(() => ({
       devices: document.querySelector("#network-devices").textContent,
+      savedProfiles: document.querySelector("#network-saved-profiles").textContent,
       discoveryOptions: Array.from(document.querySelectorAll("#discovery-interface option"))
         .map((option) => ({ value: option.value, label: option.textContent }))
     }));
-    assert(!networkPresentation.devices.includes("/24"),
+    assert(!(networkPresentation.devices + networkPresentation.savedProfiles).includes("/24"),
       "Network device IP should not expose the subnet mask");
     assert(!networkPresentation.devices.includes("lo"),
       "Loopback must not appear in the user-facing network inventory");

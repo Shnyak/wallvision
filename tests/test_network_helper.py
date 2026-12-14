@@ -698,6 +698,10 @@ class NetworkBrokerTests(unittest.TestCase):
                 return "wlan0"
             if "802-11-wireless.ssid" in command:
                 return "Office"
+            if "ipv4.method" in command:
+                return "manual"
+            if "ipv6.method" in command:
+                return "auto"
             return output
         with patch.object(helper, "run_exec", side_effect=fake_run):
             profiles = helper.list_profiles()["profiles"]
@@ -705,6 +709,8 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(profiles[0]["kind"], "wifi")
         self.assertEqual(profiles[0]["name"], "Office")
         self.assertEqual(profiles[0]["priority"], 25)
+        self.assertEqual(profiles[0]["ipv4_method"], "manual")
+        self.assertEqual(profiles[0]["ipv6_method"], "auto")
 
     def test_profile_priority_only_accepts_wallvision_managed_uuid(self):
         profile = {

@@ -1142,22 +1142,59 @@
       $("network-saved-profiles").innerHTML = '<p class="muted">' + escapeHtml(error.message || String(error)) + '</p>';
       return { profiles: [] };
     });
-    $("network-saved-profiles").innerHTML = (savedProfiles.profiles || []).map(function (profile) {
-      var lifecycleActions = profile.kind === "wifi"
-        ? (profile.active
-          ? '<button type="button" class="secondary" data-profile-disconnect="' + escapeAttr(profile.uuid) + '">Отключиться</button>'
-          : '<button type="button" class="secondary" data-profile-connect="' + escapeAttr(profile.uuid) + '">Подключить</button>') +
-          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>'
-        : '<button type="button" class="secondary" data-profile-delete="' + escapeAttr(profile.uuid) + '"' +
-          (profile.active ? " disabled" : "") + '>Удалить</button>';
-      return '<article class="list-item"><div><strong>' + escapeHtml(profile.name) + '</strong><small>' +
-        escapeHtml((profile.kind === "wifi" ? "Wi-Fi" : "Ethernet") + " · " + (profile.interface || "адаптер не указан")) +
-        (profile.active ? " · активно" : "") + (profile.autoconnect ? " · автоподключение" : " · без автоподключения") +
-        '</small></div><div class="actions"><label>Приоритет <input type="number" min="-999" max="999" value="' +
+    var savedWifiProfiles = (savedProfiles.profiles || []).filter(function (profile) {
+      return profile.kind === "wifi";
+    }).sort(function (left, right) {
+      return Number(right.active) - Number(left.active) ||
+        String(left.name).localeCompare(String(right.name));
+    });
+    var ethernetDevices = networkDevices.filter(function (device) {
+      return device.kind === "ethernet" || device.kind === "802-3-ethernet";
+    }).sort(function (left, right) {
+      return (left.interface === "eth0" ? -1 : right.interface === "eth0" ? 1 : left.interface.localeCompare(right.interface));
+    });
+    $("network-devices").innerHTML = ethernetDevices.map(function (device) {
+      var connected = device.state === "connected";
+      var ipv4 = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || "";
+      var method = device.ipv4_method === "manual" ? "Статический" :
+        device.ipv4_method === "auto" ? "DHCP" : "не определён";
+      var canConfigure = connected && !!device.mac;
+      return '<article class="list-item network-connection-card"><div class="network-card-info">' +
+        '<div class="network-card-title"><strong>Ethernet · ' + escapeHtml(device.interface) + '</strong>' +
+        '<span class="status-pill ' + (connected ? "active-pill" : "") + '">' + escapeHtml(device.state) + '</span></div>' +
+        '<small>' + escapeHtml(device.connection || "Нет активного подключения") + '</small>' +
+        '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
+        (device.gateway ? '<small>Шлюз: ' + escapeHtml(device.gateway) + '</small>' : '') +
+        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : '') +
+        '</div><div class="actions network-card-actions">' +
+        (canConfigure ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
+        '</div></article>';
+    }).join("") || '<p class="muted">Ethernet-адаптеры не обнаружены.</p>';
+    $("network-saved-profiles").innerHTML = savedWifiProfiles.map(function (profile) {
+      var device = networkDevices.find(function (item) { return item.interface === profile.interface; });
+      var ipv4 = profile.active && device
+        ? (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || ""
+        : "";
+      var method = profile.ipv4_method === "manual" ? "Статический" :
+        profile.ipv4_method === "auto" ? "DHCP" : "не определён";
+      var lifecycleActions = profile.active
+        ? '<button type="button" class="secondary" data-profile-disconnect="' + escapeAttr(profile.uuid) + '">Отключиться</button>' +
+          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>' +
+          (device && device.mac ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(profile.interface) + '">Настроить</button>' : '')
+        : '<button type="button" data-profile-connect="' + escapeAttr(profile.uuid) + '">Подключить</button>' +
+          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>';
+      return '<article class="list-item network-connection-card"><div class="network-card-info">' +
+        '<div class="network-card-title"><strong>' + escapeHtml(profile.name) + '</strong>' +
+        (profile.active ? '<span class="status-pill active-pill">Подключено</span>' : '<span class="status-pill">Сохранена</span>') + '</div>' +
+        '<small>Wi-Fi · ' + escapeHtml(profile.interface || "адаптер не указан") +
+        (profile.autoconnect ? ' · автоподключение' : ' · автоподключение выключено') + '</small>' +
+        '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
+        (device && device.wifi_signal != null && profile.active ? '<small>Сигнал: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
+        '<details class="network-profile-extra"><summary>Дополнительно</summary><label>Приоритет автоподключения<input type="number" min="-999" max="999" value="' +
         escapeAttr(profile.priority) + '" data-profile-priority="' + escapeAttr(profile.uuid) + '"></label>' +
-        '<button type="button" class="secondary" data-profile-save="' + escapeAttr(profile.uuid) + '">Сохранить</button>' +
-        lifecycleActions + '</div></article>';
-    }).join("") || '<p class="muted">Сохранённых подключений WallVision пока нет.</p>';
+        '<button type="button" class="secondary" data-profile-save="' + escapeAttr(profile.uuid) + '">Сохранить приоритет</button></details>' +
+        '</div><div class="actions network-card-actions">' + lifecycleActions + '</div></article>';
+    }).join("") || '<p class="muted">Сохранённых Wi-Fi сетей пока нет. Нажмите «Найти Wi-Fi», чтобы добавить сеть.</p>';
     var configurable = networkDevices.filter(function (device) {
       return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен" && !!device.mac;
     });
@@ -1249,27 +1286,8 @@
     }).join("");
     if (wifiDevices.some(function (device) { return device.interface === previousWifi; })) wifiSelect.value = previousWifi;
     $("wifi-scan").disabled = wifiDevices.length === 0;
-    $("network-devices").innerHTML = networkDevices.map(function (device) {
-      var label = device.kind === "wifi" ? "Wi-Fi" : device.kind === "ethernet" ? "Ethernet" : device.kind;
-      var canConfigure = device.state !== "не обнаружен" && !!device.mac && (device.kind === "wifi" || device.kind === "ethernet");
-      return '<article class="list-item"><div><strong>' + escapeHtml(label + " · " + device.interface) + '</strong><small>' +
-        escapeHtml(device.state) + (device.connection ? " · " + escapeHtml(device.connection) : "") + '</small>' +
-        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : (device.state !== "не обнаружен" && (device.kind === "wifi" || device.kind === "ethernet") ? '<small>Изменение отключено: MAC-адрес адаптера не определён</small>' : '')) +
-        (device.driver ? '<small>Драйвер: ' + escapeHtml(device.driver) + '</small>' : '') +
-        (device.ssid ? '<small>SSID: ' + escapeHtml(device.ssid) + '</small>' : '') +
-        (device.wifi_signal != null ? '<small>Сигнал Wi-Fi: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
-        (device.wifi_security ? '<small>Защита Wi-Fi: ' + escapeHtml(device.wifi_security) + '</small>' : '') +
-        '<small>IP: ' + escapeHtml((device.addresses || []).map(formatNetworkAddress).join(", ") || "—") + '</small>' +
-        '<small>Шлюз: ' + escapeHtml(device.gateway || "—") + '</small>' +
-        (device.routes || []).slice(0, 8).map(function (route) {
-          return '<small>Маршрут ' + escapeHtml(route.family + " " + route.destination) +
-            (route.gateway ? " → " + escapeHtml(route.gateway) : "") +
-            (route.metric != null ? " · метрика " + escapeHtml(route.metric) : "") +
-            (route.is_default ? " · основной" : "") + '</small>';
-        }).join("") + '</div>' +
-        (canConfigure ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
-        '</article>';
-    }).join("") || '<p class="muted">NetworkManager не обнаружил сетевых интерфейсов.</p>';
+        // Ethernet cards are rendered once above; Wi-Fi cards live in saved profiles.
+
     if (!wifiDevices.length) $("wifi-networks").innerHTML = '<p class="muted">Wi-Fi адаптеры не обнаружены.</p>';
     await refreshCameraBridgeStatus();
   };
@@ -1312,8 +1330,8 @@
     $("network-security-wrap").hidden = !isWifi;
     $("network-password-wrap").hidden = !isWifi || $("network-config-security").value === "open";
     updateNetworkIpFields();
-    $("network-config-form").hidden = false;
-    $("network-config-form").scrollIntoView({ behavior: "smooth", block: "start" });
+    var configDialog = $("network-config-dialog");
+    if (!configDialog.open) configDialog.showModal();
   };
   var parseNetworkList = function (value) {
     return value.split(/[,\n]/).map(function (item) { return item.trim(); }).filter(Boolean);
@@ -1418,7 +1436,7 @@
         "Профиль на " + result.interface + " применён временно. На подтверждение осталось " +
         result.rollback_seconds + " секунд. Скопируйте ID и код до перехода на новый адрес.";
       $("network-config-password").value = "";
-      $("network-config-form").hidden = true;
+      $("network-config-dialog").close();
       $("network-transaction").scrollIntoView({ behavior: "smooth", block: "start" });
       toast("Новое соединение активно временно. Подтвердите его до истечения таймера.");
       loadNetwork().catch(function () {});
@@ -1589,6 +1607,67 @@
       toast(copied ? "ID и одноразовый код скопированы." : "Скопируйте ID и код вручную.");
     }
   };
+  var pendingWifiConnection = null;
+  var openWifiConnectDialog = function (ssid, security) {
+    var device = networkDevices.find(function (item) { return item.interface === $("wifi-interface").value; });
+    if (!device || !device.mac) {
+      toast("Выбранный Wi-Fi адаптер недоступен или его MAC-адрес не определён.", true);
+      return;
+    }
+    pendingWifiConnection = { ssid: ssid, security: security || "open", device: device };
+    $("wifi-connect-ssid").textContent = ssid + " · " + device.interface;
+    $("wifi-connect-password").value = "";
+    $("wifi-connect-password").required = pendingWifiConnection.security !== "open";
+    $("wifi-connect-password-wrap").hidden = pendingWifiConnection.security === "open";
+    $("wifi-connect-error").textContent = "";
+    $("wifi-connect-password").type = "password";
+    $("wifi-connect-visibility").setAttribute("aria-pressed", "false");
+    $("wifi-connect-visibility").setAttribute("aria-label", "Показать пароль");
+    if (!$("wifi-connect-dialog").open) $("wifi-connect-dialog").showModal();
+    if (pendingWifiConnection.security !== "open") $("wifi-connect-password").focus();
+    else $("wifi-connect-submit").focus();
+  };
+  var submitWifiConnect = async function (event) {
+    event.preventDefault();
+    if (!pendingWifiConnection) return;
+    var password = $("wifi-connect-password").value;
+    if (pendingWifiConnection.security !== "open" && !password) {
+      $("wifi-connect-error").textContent = "Введите пароль Wi-Fi.";
+      return;
+    }
+    var device = pendingWifiConnection.device;
+    var payload = {
+      interface: device.interface,
+      expected_mac: device.mac,
+      kind: "wifi",
+      ssid: pendingWifiConnection.ssid,
+      security: pendingWifiConnection.security,
+      ipv4: { method: "auto" },
+      ipv6: { method: "auto" },
+      autoconnect_priority: 100
+    };
+    if (pendingWifiConnection.security !== "open") payload.password = password;
+    $("wifi-connect-submit").disabled = true;
+    $("wifi-connect-error").textContent = "Проверка пароля и подключение…";
+    try {
+      var result = await api("/api/network/apply", { method: "POST", body: JSON.stringify(payload) });
+      $("network-transaction-id").value = result.transaction_id;
+      $("network-transaction-token").value = result.token;
+      $("network-transaction-message").textContent =
+        "Сеть «" + pendingWifiConnection.ssid + "» подключена временно. Проверьте доступ и подтвердите новое соединение в течение " +
+        result.rollback_seconds + " секунд. Если не подтвердить, прежняя конфигурация восстановится автоматически.";
+      $("wifi-connect-dialog").close();
+      $("wifi-connect-password").value = "";
+      pendingWifiConnection = null;
+      toast("Wi-Fi подключён. Подтвердите новое соединение.");
+      await loadNetwork();
+      $("network-transaction").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      $("wifi-connect-error").textContent = error.message || String(error);
+    } finally {
+      $("wifi-connect-submit").disabled = false;
+    }
+  };
   var scanWifi = async function () {
     var interfaceName = $("wifi-interface").value;
     if (!interfaceName) return;
@@ -1605,28 +1684,24 @@
         var networkSecurity = network.security || "";
         var secured = !!(networkSecurity && networkSecurity !== "--");
         var securityMode = /WPA3|SAE/i.test(networkSecurity) ? "sae" : "wpa-psk";
-        var matchingProfiles = (savedProfiles.profiles || []).filter(function (profile) {
+        var savedProfile = (savedProfiles.profiles || []).find(function (profile) {
           return profile.kind === "wifi" && profile.interface === interfaceName && profile.name === network.ssid;
         });
-        var savedProfile = matchingProfiles.find(function (profile) { return profile.active; }) || matchingProfiles[0];
-        var lifecycleActions = "";
-        if (savedProfile) {
-          lifecycleActions = savedProfile.active
-            ? '<button type="button" class="secondary" data-wifi-profile-disconnect="' + escapeAttr(savedProfile.uuid) + '">Отключиться</button>'
-            : '<button type="button" class="secondary" data-wifi-profile-connect="' + escapeAttr(savedProfile.uuid) + '">Подключить</button>';
-          lifecycleActions += '<button type="button" class="secondary" data-wifi-profile-forget="' + escapeAttr(savedProfile.uuid) + '" data-wifi-profile-name="' + escapeAttr(network.ssid) + '">Забыть</button>';
-        } else if (!network.in_use) {
-          lifecycleActions = '<button type="button" class="secondary" data-wifi-ssid="' + safeSsid + '" data-wifi-security="' + (secured ? securityMode : "open") + '">Подключить</button>';
-        }
-        return '<article class="list-item"><div><strong>' + escapeHtml(network.ssid) + '</strong><small>' +
+        var lifecycle = savedProfile
+          ? '<span class="status-pill">Сохранена</span>'
+          : (!network.in_use
+            ? '<button type="button" data-wifi-ssid="' + safeSsid + '" data-wifi-security="' + (secured ? securityMode : "open") + '">Подключить</button>'
+            : '');
+        return '<article class="list-item"><div class="network-card-info"><strong>' + escapeHtml(network.ssid) + '</strong><small>' +
           escapeHtml(network.bssid) + (network.channel ? " · канал " + escapeHtml(network.channel) : "") +
-          (network.rate ? " · " + escapeHtml(network.rate) : "") + '</small></div><div class="actions">' +
+          (network.rate ? " · " + escapeHtml(network.rate) : "") + '</small></div><div class="actions network-card-actions">' +
           '<span class="status-pill">' + escapeHtml(network.signal == null ? "—" : network.signal + "%") + '</span>' +
           '<span class="muted">' + escapeHtml(network.security || "Открытая сеть") + '</span>' +
           (network.in_use ? '<span class="status-pill active-pill">Подключено</span>' : '') +
-          lifecycleActions + '</div></article>';
+          lifecycle + '</div></article>';
       }).join("") || '<p class="muted">Wi-Fi сети не найдены.</p>';
-      $("network-message").textContent = "Сканирование " + data.interface + " завершено. Найдено сетей: " + data.networks.length + ".";
+      $("wifi-networks").hidden = false;
+      $("network-message").textContent = "Сканирование " + data.interface + " завершено. Найдено уникальных сетей: " + data.networks.length + ".";
     } catch (error) {
       $("network-message").textContent = error.message || String(error);
     } finally { $("wifi-scan").disabled = !$("wifi-interface").value; }
@@ -1815,6 +1890,29 @@
   $("logs-refresh").addEventListener("click", function () { loadLogs().catch(function (e) { toast(e.message, true); }); });
   $("logs-limit").addEventListener("change", function () { loadLogs().catch(function (e) { toast(e.message, true); }); });
   $("wifi-scan").addEventListener("click", scanWifi);
+  $("wifi-connect-form").addEventListener("submit", submitWifiConnect);
+  $("wifi-connect-cancel").addEventListener("click", function () {
+    $("wifi-connect-password").value = "";
+    pendingWifiConnection = null;
+    $("wifi-connect-dialog").close();
+  });
+  $("wifi-connect-visibility").addEventListener("click", function () {
+    var input = $("wifi-connect-password");
+    var visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    this.setAttribute("aria-pressed", visible ? "true" : "false");
+    this.setAttribute("aria-label", visible ? "Скрыть пароль" : "Показать пароль");
+  });
+  document.querySelectorAll("[data-network-view]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var selected = this.dataset.networkView;
+      document.querySelectorAll("[data-network-view]").forEach(function (item) {
+        item.classList.toggle("active", item.dataset.networkView === selected);
+      });
+      $("network-view-connections").hidden = selected !== "connections";
+      $("network-view-tools").hidden = selected !== "tools";
+    });
+  });
   $("network-forwarding-form").addEventListener("submit", addNetworkForwarding);
   $("network-forwarding-confirm-form").addEventListener("submit", confirmNetworkForwarding);
   $("network-forwarding-list").addEventListener("click", function (event) {
@@ -1826,6 +1924,12 @@
     if (saveButton) {
       var input = $("network-saved-profiles").querySelector('[data-profile-priority="' + saveButton.dataset.profileSave + '"]');
       if (input) saveNetworkProfilePriority(saveButton.dataset.profileSave, input);
+      return;
+    }
+    var settingsButton = event.target.closest("[data-network-interface]");
+    if (settingsButton) {
+      var settingsDevice = networkDevices.find(function (item) { return item.interface === settingsButton.dataset.networkInterface; });
+      openNetworkConfig(settingsDevice);
       return;
     }
     var connectButton = event.target.closest("[data-profile-connect]");
@@ -1852,11 +1956,10 @@
     if (forgetButton) { deleteNetworkProfile(forgetButton.dataset.wifiProfileForget, forgetButton.dataset.wifiProfileName); return; }
     var button = event.target.closest("[data-wifi-ssid]");
     if (!button) return;
-    var device = networkDevices.find(function (item) { return item.interface === $("wifi-interface").value; });
-    openNetworkConfig(device, button.dataset.wifiSsid, button.dataset.wifiSecurity);
+    openWifiConnectDialog(button.dataset.wifiSsid, button.dataset.wifiSecurity);
   });
   $("network-config-form").addEventListener("submit", submitNetworkConfig);
-  $("network-config-cancel").addEventListener("click", function () { $("network-config-form").hidden = true; });
+  $("network-config-cancel").addEventListener("click", function () { $("network-config-dialog").close(); });
   $("network-config-security").addEventListener("change", function () {
     $("network-password-wrap").hidden = $("network-config-kind").value !== "wifi" || this.value === "open";
   });
@@ -2878,7 +2981,7 @@
     button.addEventListener("click", function () {
       Array.prototype.forEach.call(document.querySelectorAll("#manager-nav .tab"), function (b) { b.classList.toggle("active", b === button); });
       Array.prototype.forEach.call(document.querySelectorAll(".tab-page"), function (page) { page.hidden = page.id !== "tab-" + button.dataset.tab; });
-      if (button.dataset.tab === "network" || button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
+      if (button.dataset.tab === "discovery") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
       if (button.dataset.tab === "integrations") loadMatterSettings().catch(function (error) { showError("matter-message", error); });
       if (button.dataset.tab === "cameras") loadCameraCredentials().catch(function (error) { toast(error.message, true); });
       if (button.dataset.tab === "admin") loadLogs().catch(function (error) { toast(error.message, true); });
@@ -2894,6 +2997,7 @@
       if (button.dataset.adminPage === "updates") {
         loadUpdateStatus().catch(function (error) { toast(error.message, true); });
       }
+      if (button.dataset.adminPage === "network") loadNetwork().catch(function (error) { $("network-message").textContent = error.message || String(error); });
     });
   });
 }());

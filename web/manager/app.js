@@ -1187,11 +1187,10 @@
         (profile.autoconnect ? ' · автоподключение' : ' · автоподключение выключено') + '</small>' +
         '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
         (device && device.wifi_signal != null && profile.active ? '<small>Сигнал: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
-        '</div><div class="actions network-card-actions">' + lifecycleActions +
         '<details class="network-profile-extra"><summary>Дополнительно</summary><label>Приоритет автоподключения<input type="number" min="-999" max="999" value="' +
         escapeAttr(profile.priority) + '" data-profile-priority="' + escapeAttr(profile.uuid) + '"></label>' +
         '<button type="button" class="secondary" data-profile-save="' + escapeAttr(profile.uuid) + '">Сохранить приоритет</button></details>' +
-        '</div></article>';
+        '</div><div class="actions network-card-actions">' + lifecycleActions + '</div></article>';
     }).join("") || '<p class="muted">Сохранённых Wi-Fi сетей пока нет. Нажмите «Найти Wi-Fi», чтобы добавить сеть.</p>';
     var configurable = networkDevices.filter(function (device) {
       return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен" && !!device.mac;

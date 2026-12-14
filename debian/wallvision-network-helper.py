@@ -774,6 +774,14 @@ def list_profiles():
                 NMCLI, "--get-values", "802-11-wireless.ssid",
                 "connection", "show", "uuid", profile_uuid,
             ], timeout=5, check=False).strip() or None
+        ipv4_method = run_exec([
+            NMCLI, "--get-values", "ipv4.method",
+            "connection", "show", "uuid", profile_uuid,
+        ], timeout=5, check=False).strip() or "auto"
+        ipv6_method = run_exec([
+            NMCLI, "--get-values", "ipv6.method",
+            "connection", "show", "uuid", profile_uuid,
+        ], timeout=5, check=False).strip() or "auto"
         try:
             route_priority = int(priority)
         except ValueError:
@@ -783,6 +791,7 @@ def list_profiles():
             "interface": interface or None, "active": device not in ("", "--"),
             "autoconnect": autoconnect.lower() == "yes",
             "priority": route_priority,
+            "ipv4_method": ipv4_method, "ipv6_method": ipv6_method,
         })
     profiles.sort(key=lambda item: (item["interface"] or "", -item["priority"], item["name"]))
     return {"profiles": profiles}

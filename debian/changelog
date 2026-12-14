@@ -1,5 +1,7 @@
 wallvision (0.5.3-1) unstable; urgency=medium
 
+  * Move the Network page into its own Administration subpage, removing it
+    from the main navigation.
   * Redesign the Network page around persistent Ethernet and saved Wi-Fi
     connection cards, with active connections first and IP address/method
     information (DHCP or static).

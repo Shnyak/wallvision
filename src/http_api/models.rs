@@ -234,6 +234,7 @@ pub type ViewportDto = ViewportConfig;
 /// Partial settings update (`PUT /api/settings`): every field optional.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct SettingsPatch {
+    pub hdmi_brightness_percent: Option<u8>,
     pub spacing: Option<u32>,
     pub hardware_decoder_limit: Option<u32>,
     pub pause_off_screen: Option<bool>,
@@ -250,6 +251,7 @@ impl SettingsPatch {
     /// Apply the patch on top of `base`, producing the candidate settings.
     pub fn merge(&self, base: &DisplaySettings) -> DisplaySettings {
         DisplaySettings {
+            hdmi_brightness_percent: self.hdmi_brightness_percent.unwrap_or(base.hdmi_brightness_percent),
             spacing: self.spacing.unwrap_or(base.spacing),
             hardware_decoder_limit: self
                 .hardware_decoder_limit

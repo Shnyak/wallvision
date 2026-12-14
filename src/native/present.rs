@@ -251,11 +251,13 @@ impl Card {
         if percent > 100 {
             return Err("HDMI brightness must be between 0 and 100 percent".into());
         }
-        let resources = self.resource_handles()
+        let resources = self
+            .resource_handles()
             .map_err(|e| format!("could not enumerate DRM CRTCs: {e}"))?;
         let mut applied = 0usize;
         for crtc in resources.crtcs() {
-            let info = self.get_crtc(*crtc)
+            let info = self
+                .get_crtc(*crtc)
                 .map_err(|e| format!("could not inspect CRTC gamma capability: {e}"))?;
             if info.mode().is_none() {
                 continue;

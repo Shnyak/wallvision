@@ -309,6 +309,14 @@ pub async fn scan_wifi(
             in_use: fields[0] == "*",
         });
     }
+    let networks = strongest_networks_by_ssid(networks);
+    Ok(Json(WifiScanResponse {
+        interface: input.interface,
+        networks,
+    }))
+}
+
+fn strongest_networks_by_ssid(mut networks: Vec<WifiNetwork>) -> Vec<WifiNetwork> {
     networks.sort_by(|left, right| {
         left.ssid.cmp(&right.ssid).then_with(|| {
             right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0))
@@ -322,10 +330,7 @@ pub async fn scan_wifi(
             .then_with(|| left.ssid.cmp(&right.ssid))
     });
     networks.truncate(128);
-    Ok(Json(WifiScanResponse {
-        interface: input.interface,
-        networks,
-    }))
+    networks
 }
 
 fn active_wifi_details(output: &str) -> (Option<String>, Option<u8>, Option<String>) {
@@ -458,7 +463,7 @@ fn nonempty(value: Option<&String>) -> Option<String> {
 mod tests {
     use super::{
         active_wifi_details, inventory_has_wifi_interface, split_escaped, split_escaped_once,
-        valid_interface_name, WifiNetwork,
+        strongest_networks_by_ssid, valid_interface_name, WifiNetwork,
     };
 
     #[test]
@@ -485,16 +490,12 @@ mod tests {
 
     #[test]
     fn wifi_scan_deduplication_keeps_the_strongest_bssid_per_ssid() {
-        let mut networks = vec![
+        let networks = vec![
             WifiNetwork { ssid: "Office".into(), bssid: "aa:aa".into(), channel: None, rate: None, signal: Some(42), security: None, in_use: false },
             WifiNetwork { ssid: "Guest".into(), bssid: "bb:bb".into(), channel: None, rate: None, signal: Some(65), security: None, in_use: false },
             WifiNetwork { ssid: "Office".into(), bssid: "cc:cc".into(), channel: None, rate: None, signal: Some(88), security: None, in_use: false },
         ];
-        networks.sort_by(|left, right| {
-            left.ssid.cmp(&right.ssid).then_with(|| right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0)))
-        });
-        networks.dedup_by(|left, right| left.ssid == right.ssid);
-        networks.sort_by(|left, right| right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0)));
+        let networks = strongest_networks_by_ssid(networks);
         assert_eq!(networks.len(), 2);
         assert_eq!(networks[0].ssid, "Office");
         assert_eq!(networks[0].bssid, "cc:cc");

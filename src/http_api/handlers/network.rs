@@ -397,6 +397,25 @@ fn split_escaped(value: &str, delimiter: char) -> Vec<String> {
     fields
 }
 
+fn unescape_nmcli_field(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut escaped = false;
+    for character in value.chars() {
+        if escaped {
+            output.push(character);
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else {
+            output.push(character);
+        }
+    }
+    if escaped {
+        output.push('\\');
+    }
+    output
+}
+
 fn split_escaped_once(value: &str, delimiter: char) -> Option<(String, String)> {
     let mut escaped = false;
     for (index, character) in value.char_indices() {
@@ -405,12 +424,10 @@ fn split_escaped_once(value: &str, delimiter: char) -> Option<(String, String)> 
         } else if character == '\\' {
             escaped = true;
         } else if character == delimiter {
-            let left = split_escaped(&value[..index], delimiter)
-                .into_iter()
-                .next()?;
-            let right = split_escaped(&value[index + character.len_utf8()..], delimiter)
-                .into_iter()
-                .next()?;
+            let left = unescape_nmcli_field(&value[..index]);
+            // Values may contain further unescaped delimiters (for example a
+            // MAC address). Only the first delimiter separates key from value.
+            let right = unescape_nmcli_field(&value[index + character.len_utf8()..]);
             return Some((left, right));
         }
     }
@@ -494,11 +511,18 @@ mod tests {
             Some(("IP4.ADDRESS[1]".into(), "192.168.1.20/24".into()))
         );
         assert_eq!(
-            split_escaped_once(r"GENERAL.CONNECTION:Office\: North", ':'),
+            split_escaped_once(r"GENERAL.CONNECTION:Office\\: North", ':'),
             Some(("GENERAL.CONNECTION".into(), "Office: North".into()))
         );
-    }
-}
+        assert_eq!(
+            split_escaped_once("GENERAL.HWADDR:B8:27:EB:70:8A:D6", ':'),
+            Some(("GENERAL.HWADDR".into(), "B8:27:EB:70:8A:D6".into()))
+        );
+        assert_eq!(
+            split_escaped_once(r"GENERAL.CONNECTION:Lab\\: AP:5GHz", ':'),
+            Some(("GENERAL.CONNECTION".into(), "Lab: AP:5GHz".into()))
+        );
+    }}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

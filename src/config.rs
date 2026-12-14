@@ -122,6 +122,8 @@ impl ScreenBootMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DisplaySettings {
+    /// HDMI output brightness applied through the KMS CRTC gamma ramp (0-100%).
+    pub hdmi_brightness_percent: u8,
     /// Grid separator thickness in pixels (0-20).
     pub spacing: u32,
     /// Maximum simultaneous hardware-decoded grid streams (0-16).
@@ -150,6 +152,7 @@ pub struct DisplaySettings {
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
+            hdmi_brightness_percent: 100,
             spacing: 1,
             hardware_decoder_limit: 6,
             pause_off_screen: true,
@@ -168,6 +171,11 @@ impl Default for DisplaySettings {
 impl DisplaySettings {
     /// Validate value ranges; returns the first error found.
     pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.hdmi_brightness_percent > 100 {
+            return Err(ConfigError::Validation(
+                "hdmi_brightness_percent must be between 0 and 100".into(),
+            ));
+        }
         if self.hardware_decoder_limit > 16 {
             return Err(ConfigError::Validation(
                 "hardware_decoder_limit must be between 0 and 16".into(),

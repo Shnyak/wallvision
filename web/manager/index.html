@@ -326,12 +326,81 @@
       </section>
 
       <section id="tab-network" class="tab-page" hidden>
-        <div class="section-heading"><div><h1>Сеть</h1><p class="muted">Управление встроенными и USB Ethernet/Wi-Fi адаптерами через NetworkManager</p></div><div class="actions"><button id="network-refresh" class="secondary">Обновить</button></div></div>
-        <p id="network-message" class="muted">Загрузка состояния сети…</p>
-        <div id="network-devices" class="list"></div>
-        <div class="section-heading"><div><h2>Сохранённые подключения</h2><p class="muted">Приоритет автоподключения для сетей, добавленных через WallVision.</p></div></div>
-        <div id="network-saved-profiles" class="list"><p class="muted">Загрузка профилей…</p></div>
-        <section class="panel" id="network-forwarding">
+        <div class="section-heading"><div><h1>Сеть</h1><p class="muted">Сетевые подключения, маршрутизация и Camera Bridge</p></div><div class="actions"><button id="network-refresh" class="secondary">Обновить</button></div></div>
+        <nav class="tabs network-subtabs" aria-label="Разделы сети">
+          <button type="button" class="tab active" data-network-view="connections">Подключения</button>
+          <button type="button" class="tab" data-network-view="tools">Переадресация и Camera Bridge</button>
+        </nav>
+        <div id="network-view-connections">
+          <p id="network-message" class="muted">Загрузка состояния сети…</p>
+          <section class="network-group">
+            <div class="section-heading"><div><h2>Проводное подключение</h2><p class="muted">Ethernet-адаптеры отображаются всегда, включая отключённые.</p></div></div>
+            <div id="network-devices" class="list"><p class="muted">Загрузка Ethernet…</p></div>
+          </section>
+          <section class="network-group">
+            <div class="section-heading"><div><h2>Сохранённые Wi-Fi сети</h2><p class="muted">Активное подключение отображается первым. Пароли хранятся в NetworkManager.</p></div></div>
+            <div id="network-saved-profiles" class="list"><p class="muted">Загрузка профилей…</p></div>
+          </section>
+          <section class="network-scan-section">
+            <div class="section-heading"><div><h2>Новые сети</h2><p class="muted">Найти доступные Wi-Fi сети поблизости.</p></div></div>
+            <div class="network-scan-controls">
+              <label>Wi-Fi адаптер<select id="wifi-interface" aria-label="Wi-Fi адаптер"></select></label>
+              <button id="wifi-scan" type="button">Найти Wi-Fi</button>
+            </div>
+            <div id="wifi-networks" class="list" hidden></div>
+          </section>
+          <dialog id="wifi-connect-dialog" class="panel network-dialog">
+            <form id="wifi-connect-form" class="form-grid">
+              <div class="wide"><h2>Подключение к Wi-Fi</h2><p id="wifi-connect-ssid" class="muted"></p></div>
+              <label id="wifi-connect-password-wrap" class="wide">Пароль сети
+                <div class="password-field">
+                  <input id="wifi-connect-password" type="password" autocomplete="new-password" maxlength="256">
+                  <button id="wifi-connect-visibility" class="password-visibility" type="button" aria-label="Показать пароль" aria-pressed="false"><span aria-hidden="true">◉</span></button>
+                </div>
+              </label>
+              <p id="wifi-connect-error" class="error wide" role="alert"></p>
+              <div class="actions wide"><button id="wifi-connect-submit" type="submit">Подключить</button><button id="wifi-connect-cancel" class="secondary" type="button">Отмена</button></div>
+            </form>
+          </dialog>
+          <dialog id="network-config-dialog" class="panel network-dialog">
+            <form id="network-config-form" class="form-grid">
+          <div class="wide"><h2>Параметры подключения</h2><p class="muted">Изменения применяются как временная транзакция. Если новое соединение не подтвердить, прежний профиль будет восстановлен автоматически.</p></div>
+          <label>Адаптер<input id="network-config-interface" readonly required></label>
+          <label>Тип<input id="network-config-kind" readonly required></label>
+          <input id="network-config-mac" type="hidden">
+          <label id="network-ssid-wrap">SSID Wi-Fi<input id="network-config-ssid" maxlength="32" autocomplete="off"></label>
+          <label id="network-security-wrap">Защита Wi-Fi<select id="network-config-security"><option value="open">Открытая сеть</option><option value="wpa-psk">WPA/WPA2 Personal</option><option value="sae">WPA3 SAE</option></select></label>
+          <label id="network-password-wrap">Пароль Wi-Fi<input id="network-config-password" type="password" autocomplete="new-password"></label>
+          <label>IPv4 режим<select id="network-ipv4-method"><option value="auto">DHCP</option><option value="manual">Статический</option><option value="disabled">Отключить IPv4</option></select></label>
+          <label>IPv4 адреса (CIDR)<textarea id="network-ipv4-addresses" rows="2" placeholder="192.168.1.50/24"></textarea></label>
+          <label>IPv4 шлюз<input id="network-ipv4-gateway" placeholder="192.168.1.1"></label>
+          <label>IPv4 DNS<input id="network-ipv4-dns" placeholder="1.1.1.1, 8.8.8.8"></label>
+          <label>Метрика IPv4 маршрута<input id="network-ipv4-metric" type="number" min="0" max="65535" value="100"></label>
+          <label class="wide">Статические IPv4 маршруты<textarea id="network-ipv4-routes" rows="2" placeholder="10.20.0.0/16 via 192.168.1.1 metric 200"></textarea></label>
+          <label>IPv6 режим<select id="network-ipv6-method"><option value="auto">Автоматически</option><option value="manual">Статический</option><option value="ignore">Отключить IPv6</option></select></label>
+          <label>IPv6 адреса (CIDR)<textarea id="network-ipv6-addresses" rows="2" placeholder="2001:db8::50/64"></textarea></label>
+          <label>IPv6 шлюз<input id="network-ipv6-gateway" placeholder="2001:db8::1"></label>
+          <label>IPv6 DNS<input id="network-ipv6-dns" placeholder="2606:4700:4700::1111"></label>
+          <label>Метрика IPv6 маршрута<input id="network-ipv6-metric" type="number" min="0" max="65535" value="100"></label>
+          <label class="wide">Статические IPv6 маршруты<textarea id="network-ipv6-routes" rows="2" placeholder="2001:db8:20::/64 via 2001:db8::1 metric 200"></textarea></label>
+          <label>Приоритет автоподключения<input id="network-autoconnect-priority" type="number" min="-999" max="999" value="100"></label>
+          <div class="actions wide"><button id="network-config-submit" type="submit">Применить временно</button><button id="network-config-cancel" type="button" class="secondary">Отмена</button></div>
+          <p id="network-config-error" class="error wide"></p>
+        </form>
+          </dialog>
+          <section id="network-transaction" class="panel">
+          <h2>Подтверждение сетевого изменения</h2>
+          <p class="muted">После применения скопируйте идентификатор и одноразовый код. Если IP-адрес изменится, откройте Web Manager по новому адресу, войдите и вставьте оба значения. Без подтверждения прежняя конфигурация восстановится автоматически.</p>
+          <div class="form-grid">
+            <label>Идентификатор транзакции<input id="network-transaction-id" autocomplete="off" spellcheck="false"></label>
+            <label>Одноразовый код<input id="network-transaction-token" autocomplete="off" spellcheck="false"></label>
+            <div class="actions wide"><button id="network-transaction-copy" type="button" class="secondary">Скопировать ID и код</button><button id="network-confirm" type="button">Подтвердить новое соединение</button><button id="network-rollback" type="button" class="secondary">Откатить изменение</button></div>
+            <p id="network-transaction-message" class="muted wide">Активных транзакций нет.</p>
+          </div>
+        </section>
+        </div>
+        <div id="network-view-tools" hidden>
+          <section class="panel" id="network-forwarding">
           <h2>Переадресация портов (NAT / DNAT)</h2>
           <p class="muted">Это входящее перенаправление порта на камеру. Оно не включает маршрутизацию между интерфейсами и не меняет RTSP-воспроизведение WallVision. Правила выключены по умолчанию. Создавайте их только осознанно: укажите разрешённую исходную CIDR-сеть; 0.0.0.0/0 разрешает подключения с любого IPv4-адреса. Входящий порт может сделать камеру доступной извне, если это разрешает остальной firewall.</p>
           <form id="network-forwarding-form" class="form-grid">
@@ -390,44 +459,8 @@
           </form>
         </section>
 
-        <form id="network-config-form" class="panel form-grid" hidden>
-          <div class="wide"><h2>Параметры подключения</h2><p class="muted">Изменения применяются как временная транзакция. Если новое соединение не подтвердить, прежний профиль будет восстановлен автоматически.</p></div>
-          <label>Адаптер<input id="network-config-interface" readonly required></label>
-          <label>Тип<input id="network-config-kind" readonly required></label>
-          <input id="network-config-mac" type="hidden">
-          <label id="network-ssid-wrap">SSID Wi-Fi<input id="network-config-ssid" maxlength="32" autocomplete="off"></label>
-          <label id="network-security-wrap">Защита Wi-Fi<select id="network-config-security"><option value="open">Открытая сеть</option><option value="wpa-psk">WPA/WPA2 Personal</option><option value="sae">WPA3 SAE</option></select></label>
-          <label id="network-password-wrap">Пароль Wi-Fi<input id="network-config-password" type="password" autocomplete="new-password"></label>
-          <label>IPv4 режим<select id="network-ipv4-method"><option value="auto">DHCP</option><option value="manual">Статический</option><option value="disabled">Отключить IPv4</option></select></label>
-          <label>IPv4 адреса (CIDR)<textarea id="network-ipv4-addresses" rows="2" placeholder="192.168.1.50/24"></textarea></label>
-          <label>IPv4 шлюз<input id="network-ipv4-gateway" placeholder="192.168.1.1"></label>
-          <label>IPv4 DNS<input id="network-ipv4-dns" placeholder="1.1.1.1, 8.8.8.8"></label>
-          <label>Метрика IPv4 маршрута<input id="network-ipv4-metric" type="number" min="0" max="65535" value="100"></label>
-          <label class="wide">Статические IPv4 маршруты<textarea id="network-ipv4-routes" rows="2" placeholder="10.20.0.0/16 via 192.168.1.1 metric 200"></textarea></label>
-          <label>IPv6 режим<select id="network-ipv6-method"><option value="auto">Автоматически</option><option value="manual">Статический</option><option value="ignore">Отключить IPv6</option></select></label>
-          <label>IPv6 адреса (CIDR)<textarea id="network-ipv6-addresses" rows="2" placeholder="2001:db8::50/64"></textarea></label>
-          <label>IPv6 шлюз<input id="network-ipv6-gateway" placeholder="2001:db8::1"></label>
-          <label>IPv6 DNS<input id="network-ipv6-dns" placeholder="2606:4700:4700::1111"></label>
-          <label>Метрика IPv6 маршрута<input id="network-ipv6-metric" type="number" min="0" max="65535" value="100"></label>
-          <label class="wide">Статические IPv6 маршруты<textarea id="network-ipv6-routes" rows="2" placeholder="2001:db8:20::/64 via 2001:db8::1 metric 200"></textarea></label>
-          <label>Приоритет автоподключения<input id="network-autoconnect-priority" type="number" min="-999" max="999" value="100"></label>
-          <div class="actions wide"><button id="network-config-submit" type="submit">Применить временно</button><button id="network-config-cancel" type="button" class="secondary">Отмена</button></div>
-          <p id="network-config-error" class="error wide"></p>
-        </form>
-
-        <div class="section-heading"><div><h2>Сканирование Wi-Fi</h2><p class="muted">Выберите конкретный адаптер, включая USB Wi-Fi.</p></div><div class="actions"><select id="wifi-interface" aria-label="Wi-Fi адаптер"></select><button id="wifi-scan">Найти Wi-Fi</button></div></div>
-        <div id="wifi-networks" class="list"><p class="muted">Выберите адаптер и нажмите «Найти Wi-Fi».</p></div>
-
-        <section id="network-transaction" class="panel">
-          <h2>Подтверждение сетевого изменения</h2>
-          <p class="muted">После применения скопируйте идентификатор и одноразовый код. Если IP-адрес изменится, откройте Web Manager по новому адресу, войдите и вставьте оба значения. Без подтверждения прежняя конфигурация восстановится автоматически.</p>
-          <div class="form-grid">
-            <label>Идентификатор транзакции<input id="network-transaction-id" autocomplete="off" spellcheck="false"></label>
-            <label>Одноразовый код<input id="network-transaction-token" autocomplete="off" spellcheck="false"></label>
-            <div class="actions wide"><button id="network-transaction-copy" type="button" class="secondary">Скопировать ID и код</button><button id="network-confirm" type="button">Подтвердить новое соединение</button><button id="network-rollback" type="button" class="secondary">Откатить изменение</button></div>
-            <p id="network-transaction-message" class="muted wide">Активных транзакций нет.</p>
-          </div>
-        </section>
+        
+        </div>
       </section>
 
       <section id="tab-integrations" class="tab-page" hidden>

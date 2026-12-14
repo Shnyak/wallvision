@@ -25,7 +25,11 @@ pub struct NativeRendererController {
 }
 
 impl NativeRendererController {
-    pub fn new(config_path: impl Into<String>, initial_display_on: bool, initial_hdmi_brightness_percent: u8) -> Self {
+    pub fn new(
+        config_path: impl Into<String>,
+        initial_display_on: bool,
+        initial_hdmi_brightness_percent: u8,
+    ) -> Self {
         let binary_path = std::env::var_os("WALLVISION_NATIVE_RENDERER")
             .or_else(|| std::env::var_os("WALLVISION_NATIVE_RENDERER"))
             .map(PathBuf::from)
@@ -244,11 +248,15 @@ impl NativeRendererController {
     }
 
     pub async fn set_hdmi_brightness(&self, percent: u8) -> anyhow::Result<()> {
-        if percent > 100 { anyhow::bail!("HDMI brightness must be between 0 and 100 percent"); }
+        if percent > 100 {
+            anyhow::bail!("HDMI brightness must be between 0 and 100 percent");
+        }
         self.hdmi_brightness_percent.store(percent, Ordering::Release);
         let _operation = self.operation.lock().await;
         let mut guard = self.child.lock().await;
-        let running = guard.as_mut().ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
+        let running = guard
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
         running.stdin.write_all(format!("BRIGHTNESS {percent}\n").as_bytes()).await?;
         running.stdin.flush().await?;
         Ok(())
@@ -267,7 +275,10 @@ impl NativeRendererController {
         command
             .arg(&self.config_path)
             .env("WALLVISION_PANEL", panel)
-            .env("WALLVISION_HDMI_BRIGHTNESS", self.hdmi_brightness_percent.load(Ordering::Acquire).to_string())
+            .env(
+                "WALLVISION_HDMI_BRIGHTNESS",
+                self.hdmi_brightness_percent.load(Ordering::Acquire).to_string(),
+            )
             .env(
                 "WALLVISION_SCREEN_ON",
                 if self.display_on.load(Ordering::Acquire) {

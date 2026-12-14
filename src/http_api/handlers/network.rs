@@ -194,9 +194,24 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
             (None, None, None)
         };
         let ipv4_method = if let Some(uuid) = connection_uuid.as_deref() {
-            run_nmcli(&["--get-values", "ipv4.method", "connection", "show", "uuid", uuid], COMMAND_TIMEOUT)
-                .await.ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty() && value != "--")
-        } else { None };
+            run_nmcli(
+                &[
+                    "--get-values",
+                    "ipv4.method",
+                    "connection",
+                    "show",
+                    "uuid",
+                    uuid,
+                ],
+                COMMAND_TIMEOUT,
+            )
+            .await
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty() && value != "--")
+        } else {
+            None
+        };
         let routes = interface_routes(&interface).await;
         devices.push(NetworkDevice {
             interface,
@@ -318,15 +333,18 @@ pub async fn scan_wifi(
 
 fn strongest_networks_by_ssid(mut networks: Vec<WifiNetwork>) -> Vec<WifiNetwork> {
     networks.sort_by(|left, right| {
-        left.ssid.cmp(&right.ssid).then_with(|| {
-            right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0))
-        })
+        left.ssid
+            .cmp(&right.ssid)
+            .then_with(|| right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0)))
     });
     // One row per SSID: because the list is grouped by SSID and strongest
     // signal first, deduplication retains the best BSSID for each network.
     networks.dedup_by(|left, right| left.ssid == right.ssid);
     networks.sort_by(|left, right| {
-        right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0))
+        right
+            .signal
+            .unwrap_or(0)
+            .cmp(&left.signal.unwrap_or(0))
             .then_with(|| left.ssid.cmp(&right.ssid))
     });
     networks.truncate(128);

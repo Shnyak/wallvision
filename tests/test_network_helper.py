@@ -35,6 +35,33 @@ class FakeConnection:
 
 
 class NetworkBrokerTests(unittest.TestCase):
+    def test_broker_keeps_serving_multiple_socket_activated_requests(self):
+        class StopServing(Exception):
+            pass
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        class FakeServer:
+            def __init__(self):
+                self.connections = [FakeConnection(), FakeConnection()]
+
+            def accept(self):
+                if self.connections:
+                    return self.connections.pop(0), None
+                raise StopServing
+
+        server = FakeServer()
+        with patch.object(helper, "serve_connection") as serve:
+            with self.assertRaises(StopServing):
+                helper.serve_forever(server)
+        self.assertEqual(serve.call_count, 2)
+
+
     def test_privileged_network_state_is_separate_from_credential_vault(self):
         self.assertEqual(helper.STATE_DIR, Path("/var/lib/wallvision-network"))
         for unit_name in (

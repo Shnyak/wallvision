@@ -357,7 +357,7 @@ mod tests {
     fn settings_patch_merge_full() {
         let base = DisplaySettings::default();
         let patch: SettingsPatch = serde_json::from_str(
-            r##"{"spacing":2,"hardware_decoder_limit":4,"pause_off_screen":false,"background":"#ff0000","rotation_interval":30,"fullscreen_timeout":90}"##,
+            r##"{"spacing":2,"hardware_decoder_limit":4,"pause_off_screen":false,"background":"#ff0000","rotation_interval":30,"fullscreen_timeout":90,"hdmi_brightness_percent":42}"##,
         )
         .unwrap();
         let merged = patch.merge(&base);
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(merged.background, "#ff0000");
         assert_eq!(merged.rotation_interval, 30);
         assert_eq!(merged.fullscreen_timeout, 90);
-        assert_eq!(merged.hdmi_brightness_percent, base.hdmi_brightness_percent);
+        assert_eq!(merged.hdmi_brightness_percent, 42);
     }
 
     #[test]

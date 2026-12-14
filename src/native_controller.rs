@@ -251,13 +251,17 @@ impl NativeRendererController {
         if percent > 100 {
             anyhow::bail!("HDMI brightness must be between 0 and 100 percent");
         }
-        self.hdmi_brightness_percent.store(percent, Ordering::Release);
+        self.hdmi_brightness_percent
+            .store(percent, Ordering::Release);
         let _operation = self.operation.lock().await;
         let mut guard = self.child.lock().await;
         let running = guard
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
-        running.stdin.write_all(format!("BRIGHTNESS {percent}\n").as_bytes()).await?;
+        running
+            .stdin
+            .write_all(format!("BRIGHTNESS {percent}\n").as_bytes())
+            .await?;
         running.stdin.flush().await?;
         Ok(())
     }
@@ -277,7 +281,9 @@ impl NativeRendererController {
             .env("WALLVISION_PANEL", panel)
             .env(
                 "WALLVISION_HDMI_BRIGHTNESS",
-                self.hdmi_brightness_percent.load(Ordering::Acquire).to_string(),
+                self.hdmi_brightness_percent
+                    .load(Ordering::Acquire)
+                    .to_string(),
             )
             .env(
                 "WALLVISION_SCREEN_ON",

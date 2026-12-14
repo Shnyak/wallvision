@@ -26,6 +26,8 @@ class DebianIdentityTests(unittest.TestCase):
         self.assertIn("ExecStart=/usr/bin/wallvision /etc/wallvision/wallvision.yaml", unit)
         self.assertNotIn("Alias=", unit)
         self.assertIn("SocketGroup=wallvision", socket)
+        self.assertIn("Restart=on-failure", service)
+        self.assertIn("RestartSec=1s", service)
         self.assertIn("ListenStream=/run/wallvision-update.sock", socket)
         legacy_identity = "view" + "pie"
         self.assertNotIn(legacy_identity, socket.lower())

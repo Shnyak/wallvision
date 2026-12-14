@@ -2092,7 +2092,7 @@ def serve_forever(server):
             try:
                 serve_connection(connection)
             except BrokerError as error:
-                payload = json.dumps({"ok": False, "error": str(error)}).encode("utf-8") + b"\\n"
+                payload = json.dumps({"ok": False, "error": str(error)}).encode("utf-8") + b"\n"
                 try:
                     connection.sendall(payload[:MAX_OUTPUT])
                 except OSError:

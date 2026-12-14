@@ -484,6 +484,24 @@ mod tests {
     }
 
     #[test]
+    fn wifi_scan_deduplication_keeps_the_strongest_bssid_per_ssid() {
+        let mut networks = vec![
+            WifiNetwork { ssid: "Office".into(), bssid: "aa:aa".into(), channel: None, rate: None, signal: Some(42), security: None, in_use: false },
+            WifiNetwork { ssid: "Guest".into(), bssid: "bb:bb".into(), channel: None, rate: None, signal: Some(65), security: None, in_use: false },
+            WifiNetwork { ssid: "Office".into(), bssid: "cc:cc".into(), channel: None, rate: None, signal: Some(88), security: None, in_use: false },
+        ];
+        networks.sort_by(|left, right| {
+            left.ssid.cmp(&right.ssid).then_with(|| right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0)))
+        });
+        networks.dedup_by(|left, right| left.ssid == right.ssid);
+        networks.sort_by(|left, right| right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0)));
+        assert_eq!(networks.len(), 2);
+        assert_eq!(networks[0].ssid, "Office");
+        assert_eq!(networks[0].bssid, "cc:cc");
+        assert_eq!(networks[0].signal, Some(88));
+    }
+
+    #[test]
     fn active_wifi_details_are_taken_only_from_the_in_use_network() {
         let output = "*:Office\\: North:78:WPA2\n:Guest:42:--\n";
         assert_eq!(

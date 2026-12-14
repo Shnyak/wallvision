@@ -25,6 +25,15 @@ use std::time::Duration;
 /// A DRM device, opened for modesetting.
 pub struct Card(File, u32);
 
+fn brightness_gamma_ramp(length: usize, percent: u8) -> Vec<u16> {
+    if length <= 1 {
+        return vec![((u32::from(u16::MAX) * u32::from(percent)) / 100) as u16; length];
+    }
+    (0..length).map(|index| {
+        let linear = (index as u64 * u64::from(u16::MAX)) / (length as u64 - 1);
+        ((linear * u64::from(percent)) / 100) as u16
+    }).collect()
+}
 impl Card {
     /// DRM card index used to match its HDMI-CEC connector in sysfs.
     pub fn card_number(&self) -> u32 {
@@ -234,6 +243,30 @@ impl Card {
         Ok(card)
     }
 
+    /// Apply HDMI image brightness through each active CRTC's KMS gamma ramp.
+    /// This changes the HDMI picture only; it does not touch SPI backlight sysfs.
+    pub fn set_brightness_percent(&self, percent: u8) -> Result<(), String> {
+        if percent > 100 {
+            return Err("HDMI brightness must be between 0 and 100 percent".into());
+        }
+        let resources = self.resource_handles()
+            .map_err(|e| format!("could not enumerate DRM CRTCs: {e}"))?;
+        let mut applied = 0usize;
+        for crtc in resources.crtcs() {
+            let info = self.get_crtc(*crtc)
+                .map_err(|e| format!("could not inspect CRTC gamma capability: {e}"))?;
+            let length = info.gamma_length as usize;
+            if length == 0 { continue; }
+            let ramp = brightness_gamma_ramp(length, percent);
+            self.set_gamma(*crtc, &ramp, &ramp, &ramp)
+                .map_err(|e| format!("could not set HDMI CRTC gamma ramp: {e}"))?;
+            applied += 1;
+        }
+        if applied == 0 {
+            return Err("the active HDMI output does not expose a KMS gamma ramp".into());
+        }
+        Ok(())
+    }
     /// Set the physical connector DPMS state without stopping the renderer.
     pub fn set_dpms(&self, connector: connector::Handle, on: bool) -> Result<(), String> {
         let props = self

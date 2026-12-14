@@ -6,6 +6,7 @@ wallvision (0.5.1-1) unstable; urgency=medium
     checks, preserving strict hardware-address binding for Wi-Fi and bridges.
   * Add regression tests for disconnected and unmanaged devices and escaped
     hardware addresses.
+  * Preserve existing routes and shared-LAN Ethernet/Wi-Fi configurations.
 
  -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 14 Dec 2026 15:30:00 +0300
 

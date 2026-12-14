@@ -1659,3 +1659,88 @@ class CameraBridgePlannerTests(unittest.TestCase):
         self.assertTrue(planner.interfaces_are_distinct_and_bound(config, camera, uplink))
         uplink["mac"] = "aa:bb:cc:dd:ee:03"
         self.assertFalse(planner.interfaces_are_distinct_and_bound(config, camera, uplink))
+
+
+class WifiProfileLifecycleTests(unittest.TestCase):
+    UUID = "11111111-2222-3333-4444-555555555555"
+
+    def wifi_profile(self, active=False):
+        return {
+            "uuid": self.UUID,
+            "kind": "wifi",
+            "interface": "wlan0",
+            "active": active,
+        }
+
+    def test_connect_saved_wifi_profile_uses_exact_uuid_and_bound_adapter(self):
+        profile = self.wifi_profile()
+        with patch.object(helper, "owned_profile", return_value=profile), \
+             patch.object(helper, "ensure_interface_not_camera_bridge_reserved"), \
+             patch.object(helper, "device_snapshot", return_value={"kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff"}), \
+             patch.object(helper, "run_exec") as run:
+            result = helper.connect_profile({"op": "connect_profile", "uuid": self.UUID})
+        self.assertTrue(result["updated"])
+        self.assertEqual(result["uuid"], self.UUID)
+        run.assert_called_once_with([
+            helper.NMCLI, "connection", "up", "uuid", self.UUID, "ifname", "wlan0",
+        ], timeout=30)
+
+    def test_disconnect_preserves_inactive_saved_profile_without_network_commands(self):
+        profile = self.wifi_profile(active=False)
+        with patch.object(helper, "owned_profile", return_value=profile), \
+             patch.object(helper, "ensure_interface_not_camera_bridge_reserved"), \
+             patch.object(helper, "device_snapshot", return_value={"kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff"}), \
+             patch.object(helper, "run_exec") as run:
+            result = helper.disconnect_profile({"op": "disconnect_profile", "uuid": self.UUID})
+        self.assertTrue(result["updated"])
+        run.assert_not_called()
+
+    def test_disconnect_active_wifi_uses_device_disconnect_and_keeps_profile(self):
+        profile = self.wifi_profile(active=True)
+        device = {"kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": self.UUID}
+        with patch.object(helper, "owned_profile", return_value=profile), \
+             patch.object(helper, "ensure_interface_not_camera_bridge_reserved"), \
+             patch.object(helper, "device_snapshot", return_value=device), \
+             patch.object(helper, "run_exec") as run:
+            result = helper.disconnect_profile({"op": "disconnect_profile", "uuid": self.UUID})
+        self.assertTrue(result["updated"])
+        run.assert_called_once_with([helper.NMCLI, "device", "disconnect", "wlan0"], timeout=15)
+
+    def test_forget_active_wifi_disconnects_before_deleting_profile_and_keyfile(self):
+        profile = self.wifi_profile(active=True)
+        device = {"kind": "wifi", "mac": "aa:bb:cc:dd:ee:ff", "connection_uuid": self.UUID}
+        with tempfile.TemporaryDirectory() as temporary:
+            keyfile = Path(temporary) / (self.UUID + ".nmconnection")
+            keyfile.write_text("[connection]\nuuid=" + self.UUID + "\n", encoding="utf-8")
+            with patch.object(helper, "owned_profile", return_value=profile), \
+                 patch.object(helper, "ensure_interface_not_camera_bridge_reserved"), \
+                 patch.object(helper, "device_snapshot", return_value=device), \
+                 patch.object(helper, "profile_keyfile_path", return_value=keyfile), \
+                 patch.object(helper, "run_exec") as run:
+                result = helper.delete_profile({"op": "delete_profile", "uuid": self.UUID})
+            self.assertTrue(result["deleted"])
+            self.assertFalse(keyfile.exists())
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(commands, [
+                [helper.NMCLI, "device", "disconnect", "wlan0"],
+                [helper.NMCLI, "connection", "delete", "uuid", self.UUID],
+            ])
+
+    def test_forget_refuses_to_disconnect_an_active_ethernet_profile(self):
+        profile = {
+            "uuid": self.UUID, "kind": "ethernet", "interface": "eth0", "active": True,
+        }
+        with patch.object(helper, "owned_profile", return_value=profile), \
+             patch.object(helper, "ensure_interface_not_camera_bridge_reserved"), \
+             patch.object(helper, "run_exec") as run:
+            with self.assertRaisesRegex(helper.BrokerError, "active non-Wi-Fi"):
+                helper.delete_profile({"op": "delete_profile", "uuid": self.UUID})
+        run.assert_not_called()
+
+    def test_connect_rejects_non_wifi_profile(self):
+        profile = {"uuid": self.UUID, "kind": "ethernet", "interface": "eth0", "active": False}
+        with patch.object(helper, "owned_profile", return_value=profile), \
+             patch.object(helper, "device_snapshot") as snapshot:
+            with self.assertRaisesRegex(helper.BrokerError, "not a Wi-Fi"):
+                helper.connect_profile({"op": "connect_profile", "uuid": self.UUID})
+        snapshot.assert_not_called()

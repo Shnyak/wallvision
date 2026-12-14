@@ -1,6 +1,6 @@
 [Unit]
 Description=WallVision network configuration request socket
-After=wallvision-network-restore.service
+Before=wallvision.service
 
 [Socket]
 ListenStream=/run/wallvision-network.sock

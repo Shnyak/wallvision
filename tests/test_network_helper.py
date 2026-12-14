@@ -1,4 +1,8 @@
-"""Security and transaction tests for the privileged NetworkManager broker."""
+"""Security and transaction tests for the privileged NetworkManager broker.
+
+The socket-activated Accept=no broker must keep its listener alive across
+multiple UI requests; see the persistent-accept regression test below.
+"""
 import contextlib
 import hashlib
 import importlib.util

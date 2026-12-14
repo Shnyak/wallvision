@@ -1,5 +1,7 @@
 """Security and transaction tests for the privileged NetworkManager broker.
 
+Command failures are surfaced with bounded, secret-redacted diagnostics.
+
 The socket-activated Accept=no broker must keep its listener alive across
 multiple UI requests; see the persistent-accept regression test below.
 """

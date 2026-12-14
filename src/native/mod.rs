@@ -860,7 +860,9 @@ fn run(config: &Config) -> Result<(), String> {
                 }
                 command if command.starts_with("BRIGHTNESS ") => {
                     if let Ok(percent) = command[11..].trim().parse::<u8>() {
-                        if percent <= 100 { let _ = input_tx.send(RendererCommand::Brightness(percent)); }
+                        if percent <= 100 {
+                            let _ = input_tx.send(RendererCommand::Brightness(percent));
+                        }
                     }
                 }
                 "STOP" => {

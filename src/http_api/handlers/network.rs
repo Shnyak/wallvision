@@ -458,7 +458,7 @@ fn nonempty(value: Option<&String>) -> Option<String> {
 mod tests {
     use super::{
         active_wifi_details, inventory_has_wifi_interface, split_escaped, split_escaped_once,
-        valid_interface_name,
+        valid_interface_name, WifiNetwork,
     };
 
     #[test]

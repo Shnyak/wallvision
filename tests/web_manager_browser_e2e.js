@@ -551,6 +551,7 @@ async function main() {
     // bridge selector receives the same inventory as the updater multi-uplink test.
     networkHasSecondUplink = true;
     await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-network-view="tools"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");
     assert.equal(await page.locator("#bridge-camera-mac").inputValue(), "02:00:00:00:50:01");

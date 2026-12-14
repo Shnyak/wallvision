@@ -1557,13 +1557,17 @@
     } catch (error) { toast(error.message || String(error), true); }
   };
   var deleteNetworkProfile = async function (uuid, name) {
-    var networkName = name ? " «" + name + "»" : "";
-    if (!window.confirm("Забыть сеть" + networkName + "? Активное Wi-Fi-соединение будет отключено, сохранённый профиль и пароль удалены. Ethernet и его настройки не изменяются.")) return;
+    var isWifi = typeof name === "string" && name.length > 0;
+    var networkName = isWifi ? " «" + name + "»" : "";
+    var confirmation = isWifi
+      ? "Забыть Wi-Fi-сеть" + networkName + "? Активное соединение будет отключено, сохранённый профиль и пароль удалены. Ethernet и его настройки не изменяются."
+      : "Удалить сохранённый профиль WallVision?";
+    if (!window.confirm(confirmation)) return;
     try {
       await api("/api/network/profiles/" + encodeURIComponent(uuid), { method: "DELETE" });
-      toast("Сеть забыта. Сохранённый профиль и пароль удалены.");
+      toast(isWifi ? "Сеть забыта. Сохранённый профиль и пароль удалены." : "Профиль удалён.");
       await loadNetwork();
-      await scanWifi();
+      if (isWifi) await scanWifi();
     } catch (error) { toast(error.message || String(error), true); }
   };
   var copyNetworkConfirmation = async function () {

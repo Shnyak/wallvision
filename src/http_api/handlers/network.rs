@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn active_wifi_details_are_taken_only_from_the_in_use_network() {
-        let output = "*:Office\: North:78:WPA2\n:Guest:42:--\n";
+        let output = "*:Office\\: North:78:WPA2\n:Guest:42:--\n";
         assert_eq!(
             active_wifi_details(output),
             (Some("Office: North".into()), Some(78), Some("WPA2".into()))

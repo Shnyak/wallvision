@@ -1286,27 +1286,8 @@
     }).join("");
     if (wifiDevices.some(function (device) { return device.interface === previousWifi; })) wifiSelect.value = previousWifi;
     $("wifi-scan").disabled = wifiDevices.length === 0;
-    $("network-devices").innerHTML = networkDevices.map(function (device) {
-      var label = device.kind === "wifi" ? "Wi-Fi" : device.kind === "ethernet" ? "Ethernet" : device.kind;
-      var canConfigure = device.state !== "не обнаружен" && !!device.mac && (device.kind === "wifi" || device.kind === "ethernet");
-      return '<article class="list-item"><div><strong>' + escapeHtml(label + " · " + device.interface) + '</strong><small>' +
-        escapeHtml(device.state) + (device.connection ? " · " + escapeHtml(device.connection) : "") + '</small>' +
-        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : (device.state !== "не обнаружен" && (device.kind === "wifi" || device.kind === "ethernet") ? '<small>Изменение отключено: MAC-адрес адаптера не определён</small>' : '')) +
-        (device.driver ? '<small>Драйвер: ' + escapeHtml(device.driver) + '</small>' : '') +
-        (device.ssid ? '<small>SSID: ' + escapeHtml(device.ssid) + '</small>' : '') +
-        (device.wifi_signal != null ? '<small>Сигнал Wi-Fi: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
-        (device.wifi_security ? '<small>Защита Wi-Fi: ' + escapeHtml(device.wifi_security) + '</small>' : '') +
-        '<small>IP: ' + escapeHtml((device.addresses || []).map(formatNetworkAddress).join(", ") || "—") + '</small>' +
-        '<small>Шлюз: ' + escapeHtml(device.gateway || "—") + '</small>' +
-        (device.routes || []).slice(0, 8).map(function (route) {
-          return '<small>Маршрут ' + escapeHtml(route.family + " " + route.destination) +
-            (route.gateway ? " → " + escapeHtml(route.gateway) : "") +
-            (route.metric != null ? " · метрика " + escapeHtml(route.metric) : "") +
-            (route.is_default ? " · основной" : "") + '</small>';
-        }).join("") + '</div>' +
-        (canConfigure ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
-        '</article>';
-    }).join("") || '<p class="muted">NetworkManager не обнаружил сетевых интерфейсов.</p>';
+        // Ethernet cards are rendered once above; Wi-Fi cards live in saved profiles.
+
     if (!wifiDevices.length) $("wifi-networks").innerHTML = '<p class="muted">Wi-Fi адаптеры не обнаружены.</p>';
     await refreshCameraBridgeStatus();
   };

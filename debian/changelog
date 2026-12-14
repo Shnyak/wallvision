@@ -1,3 +1,14 @@
+wallvision (0.4.9-1) unstable; urgency=medium
+
+  * Fix NetworkManager key/value parsing so complete MAC addresses are
+    preserved when reading adapter details; add regression coverage for
+    colon-delimited hardware addresses and escaped connection names.
+  * Include the Web Manager physical SPI display brightness controls and
+    retain the explicit separation between local backlight and HDMI/KMS
+    output control.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 14 Dec 2026 13:35:00 +0300
+
 wallvision (0.4.8-1) unstable; urgency=medium
 
   * Remove the indeterminate updater progress bar and keep installation

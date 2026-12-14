@@ -45,6 +45,7 @@ pub struct NetworkDevice {
     pub ssid: Option<String>,
     pub wifi_signal: Option<u8>,
     pub wifi_security: Option<String>,
+    pub ipv4_method: Option<String>,
     pub addresses: Vec<String>,
     pub gateway: Option<String>,
     pub routes: Vec<NetworkRoute>,
@@ -133,7 +134,7 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
                 "--escape",
                 "yes",
                 "--fields",
-                "GENERAL.HWADDR,GENERAL.DRIVER,IP4.ADDRESS,IP4.GATEWAY,IP6.ADDRESS,IP6.GATEWAY",
+                "GENERAL.HWADDR,GENERAL.DRIVER,GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP6.ADDRESS,IP6.GATEWAY",
                 "device",
                 "show",
                 &interface,
@@ -146,12 +147,15 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
         let mut gateway = None;
         let mut mac = None;
         let mut driver = None;
+        let mut connection_uuid = None;
         for detail in details.lines() {
             if let Some((key, value)) = split_escaped_once(detail, ':') {
                 if key == "GENERAL.HWADDR" && !value.is_empty() && value != "--" {
                     mac = Some(value);
                 } else if key == "GENERAL.DRIVER" && !value.is_empty() && value != "--" {
                     driver = Some(value);
+                } else if key == "GENERAL.CON-UUID" && !value.is_empty() && value != "--" {
+                    connection_uuid = Some(value);
                 } else if (key.starts_with("IP4.ADDRESS") || key.starts_with("IP6.ADDRESS"))
                     && !value.is_empty()
                 {
@@ -189,6 +193,10 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
         } else {
             (None, None, None)
         };
+        let ipv4_method = if let Some(uuid) = connection_uuid.as_deref() {
+            run_nmcli(&["--get-values", "ipv4.method", "connection", "show", "uuid", uuid], COMMAND_TIMEOUT)
+                .await.ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty() && value != "--")
+        } else { None };
         let routes = interface_routes(&interface).await;
         devices.push(NetworkDevice {
             interface,
@@ -200,6 +208,7 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
             ssid,
             wifi_signal,
             wifi_security,
+            ipv4_method,
             addresses,
             gateway,
             routes,
@@ -220,6 +229,7 @@ pub async fn status() -> Result<Json<NetworkStatus>, ApiError> {
                 ssid: None,
                 wifi_signal: None,
                 wifi_security: None,
+                ipv4_method: None,
                 addresses: Vec::new(),
                 gateway: None,
                 routes: Vec::new(),
@@ -300,13 +310,17 @@ pub async fn scan_wifi(
         });
     }
     networks.sort_by(|left, right| {
-        right
-            .signal
-            .unwrap_or(0)
-            .cmp(&left.signal.unwrap_or(0))
+        left.ssid.cmp(&right.ssid).then_with(|| {
+            right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0))
+        })
+    });
+    // One row per SSID: because the list is grouped by SSID and strongest
+    // signal first, deduplication retains the best BSSID for each network.
+    networks.dedup_by(|left, right| left.ssid == right.ssid);
+    networks.sort_by(|left, right| {
+        right.signal.unwrap_or(0).cmp(&left.signal.unwrap_or(0))
             .then_with(|| left.ssid.cmp(&right.ssid))
     });
-    networks.dedup_by(|left, right| left.bssid == right.bssid);
     networks.truncate(128);
     Ok(Json(WifiScanResponse {
         interface: input.interface,
@@ -902,6 +916,8 @@ pub struct NetworkSavedProfile {
     pub active: bool,
     pub autoconnect: bool,
     pub priority: i32,
+    pub ipv4_method: String,
+    pub ipv6_method: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

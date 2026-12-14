@@ -473,7 +473,12 @@ async function main() {
     // Network and system controls must remain usable after the camera session ends.
     await page.locator("#logout").click();
     assert.equal(await page.locator("#login").evaluate((dialog) => dialog.open), false);
-    await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="network"]').click();
+    assert.equal(await page.locator('#manager-nav [data-tab="network"]').count(), 0,
+      "Network must not remain in the main navigation");
+    assert.equal(await page.locator("#admin-page-network").isVisible(), true,
+      "Network page must be inside Administration");
     await page.locator('[data-network-view="tools"]').click();
     assert.equal(await page.locator("#network-view-tools").isVisible(), true,
       "NAT and Camera Bridge sub-view did not open");
@@ -550,7 +555,8 @@ async function main() {
     // Expose the second connected uplink before opening the Network tab so the
     // bridge selector receives the same inventory as the updater multi-uplink test.
     networkHasSecondUplink = true;
-    await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="network"]').click();
     await page.locator('[data-network-view="tools"]').click();
     await page.locator("#bridge-camera-interface").selectOption("eth0");
     await page.locator("#bridge-uplink-interface").selectOption("wlan1");
@@ -591,7 +597,8 @@ async function main() {
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload");
-    await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-tab="admin"]').click();
+    await page.locator('[data-admin-page="network"]').click();
     await page.locator('[data-network-view="tools"]').click();
     await waitFor(page, () => document.querySelector("#network-saved-profiles")?.textContent.includes("192.168.1.20"),
       "Saved Wi-Fi connection IP address was not displayed");

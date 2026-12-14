@@ -138,11 +138,13 @@ class NetworkLifecyclePackagingTests(unittest.TestCase):
         socket = self.read("debian/wallvision-network.socket")
         restore = self.read("debian/wallvision-network-restore.service")
         postinst = self.read("debian/postinst")
+        wallvision = self.read("debian/wallvision.service")
         self.assertIn("WantedBy=sockets.target", socket)
         self.assertNotIn("After=wallvision-network-restore.service", socket)
         self.assertIn("Before=wallvision.service", socket)
         self.assertIn("WantedBy=multi-user.target", restore)
         self.assertIn("systemctl enable --now wallvision-network.socket", postinst)
+        self.assertIn("After=network-online.target wallvision-network-restore.service", wallvision)
 
     def test_web_manager_exposes_saved_wifi_connect_disconnect_and_forget(self):
         app = self.read("web/manager/app.js")

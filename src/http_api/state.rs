@@ -38,6 +38,7 @@ pub enum WallCommand {
     CecShow(oneshot::Sender<Result<(), String>>),
     CecReturn(oneshot::Sender<Result<(), String>>),
     UpdateSettings(DisplaySettings),
+    SetHdmiBrightness(u8),
     ReloadConfig,
 }
 

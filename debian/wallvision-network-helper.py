@@ -341,8 +341,8 @@ def device_snapshot(interface):
     ]).splitlines()
     details += [""] * (4 - len(details))
     state_text = details[3].strip()
-    state_match = re.match(r"^(\\d+)(?:\\s|$)", state_text)
-    managed = (state_match.group(1) != "10") if state_match else None
+    state_code = state_text.split(" ", 1)[0]
+    managed = (state_code != "10") if state_code.isdigit() else None
     mac = details[1].strip().replace("\\:", ":").lower()
     return {
         "kind": details[0].strip() or device_type,

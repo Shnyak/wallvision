@@ -257,8 +257,13 @@ impl Card {
         for crtc in resources.crtcs() {
             let info = self.get_crtc(*crtc)
                 .map_err(|e| format!("could not inspect CRTC gamma capability: {e}"))?;
-            let length = info.gamma_length as usize;
-            if length == 0 { continue; }
+            if info.mode().is_none() {
+                continue;
+            }
+            let length = info.gamma_length() as usize;
+            if length == 0 {
+                continue;
+            }
             let ramp = brightness_gamma_ramp(length, percent);
             self.set_gamma(*crtc, &ramp, &ramp, &ramp)
                 .map_err(|e| format!("could not set HDMI CRTC gamma ramp: {e}"))?;

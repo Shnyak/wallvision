@@ -1194,10 +1194,10 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(result["removed"], 2)
         self.assertEqual(delete.call_count, 2)
 
-    def test_active_saved_profile_cannot_be_deleted(self):
+    def test_active_saved_ethernet_profile_cannot_be_deleted(self):
         with patch.object(helper, "owned_profile", return_value={
             "uuid": "11111111-2222-3333-4444-555555555555",
-            "interface": "eth0", "active": True,
+            "kind": "ethernet", "interface": "eth0", "active": True,
         }), patch.object(helper, "run_exec") as run:
             with self.assertRaises(helper.BrokerError):
                 helper.delete_profile({"op": "delete_profile", "uuid": "11111111-2222-3333-4444-555555555555"})

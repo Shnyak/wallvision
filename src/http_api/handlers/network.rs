@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn active_wifi_details_are_taken_only_from_the_in_use_network() {
-        let output = "*:Office\\: North:78:WPA2\n:Guest:42:--\n";
+        let output = "*:Office\: North:78:WPA2\n:Guest:42:--\n";
         assert_eq!(
             active_wifi_details(output),
             (Some("Office: North".into()), Some(78), Some("WPA2".into()))
@@ -511,7 +511,7 @@ mod tests {
             Some(("IP4.ADDRESS[1]".into(), "192.168.1.20/24".into()))
         );
         assert_eq!(
-            split_escaped_once(r"GENERAL.CONNECTION:Office\\: North", ':'),
+            split_escaped_once(r"GENERAL.CONNECTION:Office\: North", ':'),
             Some(("GENERAL.CONNECTION".into(), "Office: North".into()))
         );
         assert_eq!(
@@ -519,7 +519,7 @@ mod tests {
             Some(("GENERAL.HWADDR".into(), "B8:27:EB:70:8A:D6".into()))
         );
         assert_eq!(
-            split_escaped_once(r"GENERAL.CONNECTION:Lab\\: AP:5GHz", ':'),
+            split_escaped_once(r"GENERAL.CONNECTION:Lab\: AP:5GHz", ':'),
             Some(("GENERAL.CONNECTION".into(), "Lab: AP:5GHz".into()))
         );
     }

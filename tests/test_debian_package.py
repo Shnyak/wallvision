@@ -130,5 +130,37 @@ class DebianIdentityTests(unittest.TestCase):
         self.assertNotIn("\n  push:", workflow)
 
 
+class NetworkLifecyclePackagingTests(unittest.TestCase):
+    def read(self, path):
+        return (ROOT / path).read_text(encoding="utf-8")
+
+    def test_network_socket_starts_without_restore_target_ordering_cycle(self):
+        socket = self.read("debian/wallvision-network.socket")
+        restore = self.read("debian/wallvision-network-restore.service")
+        postinst = self.read("debian/postinst")
+        wallvision = self.read("debian/wallvision.service")
+        self.assertIn("WantedBy=sockets.target", socket)
+        self.assertNotIn("After=wallvision-network-restore.service", socket)
+        self.assertIn("Before=wallvision.service", socket)
+        self.assertIn("WantedBy=multi-user.target", restore)
+        self.assertIn("systemctl enable --now wallvision-network.socket", postinst)
+        self.assertIn("After=network-online.target wallvision-network-restore.service", wallvision)
+
+    def test_web_manager_exposes_saved_wifi_connect_disconnect_and_forget(self):
+        app = self.read("web/manager/app.js")
+        handler = self.read("src/http_api/handlers/network.rs")
+        routes = self.read("src/http_api/routes.rs")
+        helper = self.read("debian/wallvision-network-helper.py")
+        for action in ("data-wifi-profile-connect", "data-wifi-profile-disconnect", "data-wifi-profile-forget"):
+            self.assertIn(action, app)
+        self.assertIn("connect_saved_profile", handler)
+        self.assertIn("disconnect_saved_profile", handler)
+        self.assertIn("/api/network/profiles/:uuid/connect", routes)
+        self.assertIn("/api/network/profiles/:uuid/disconnect", routes)
+        self.assertIn('if operation == "connect_profile":', helper)
+        self.assertIn('if operation == "disconnect_profile":', helper)
+        self.assertIn('NMCLI, "connection", "delete", "uuid", profile["uuid"]', helper)
+
+
 if __name__ == "__main__":
     unittest.main()

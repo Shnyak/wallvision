@@ -124,6 +124,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/network/rollback", post(network::rollback_profile))
         .route("/api/network/profiles", get(network::saved_profiles))
         .route(
+            "/api/network/profiles/:uuid/connect",
+            post(network::connect_saved_profile),
+        )
+        .route(
+            "/api/network/profiles/:uuid/disconnect",
+            post(network::disconnect_saved_profile),
+        )
+        .route(
             "/api/network/forwarding",
             get(network::list_forwarding).post(network::add_forwarding),
         )

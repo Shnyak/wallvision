@@ -1,6 +1,6 @@
 [Unit]
 Description=WallVision camera wall on KMS overlay planes
-After=network-online.target
+After=network-online.target wallvision-network-restore.service
 Wants=network-online.target
 # Keep retrying after runtime failures: a unit systemd has abandoned shows
 # nothing at all. Disable the default start limit so the wall can recover

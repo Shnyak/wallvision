@@ -1,3 +1,16 @@
+wallvision (0.5.2-1) unstable; urgency=medium
+
+  * Fix the network broker socket boot-order dependency so the listener is
+    available after boot, package installation and upgrades.
+  * Explicitly enable and start the socket during package configuration.
+  * Add Wi-Fi profile connect and disconnect actions while preserving saved
+    credentials; add a separate forget action that disconnects and removes
+    the saved profile and password.
+  * Keep Ethernet and existing routing configuration unchanged.
+  * Add regression coverage for Wi-Fi profile lifecycle and socket startup.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Mon, 14 Dec 2026 16:00:00 +0300
+
 wallvision (0.5.1-1) unstable; urgency=medium
 
   * Fix NetworkManager device discovery on versions that do not expose

@@ -766,6 +766,8 @@ def list_profiles():
             NMCLI, "--get-values", "connection.interface-name",
             "connection", "show", "uuid", profile_uuid,
         ], timeout=5, check=False).strip()
+        if not interface and device not in ("", "--"):
+            interface = device
         ssid = None
         if kind == "wifi":
             ssid = run_exec([
@@ -795,6 +797,43 @@ def owned_profile(profile_uuid):
     raise BrokerError("connection profile is not managed by WallVision")
 
 
+def wifi_profile(request):
+    """Resolve a saved WallVision Wi-Fi profile and verify its adapter."""
+    validate_keys(request, ("op", "uuid"))
+    profile = owned_profile(request["uuid"])
+    if profile["kind"] != "wifi":
+        raise BrokerError("selected profile is not a Wi-Fi connection")
+    interface = profile["interface"]
+    if not isinstance(interface, str) or not INTERFACE_RE.fullmatch(interface):
+        raise BrokerError("saved Wi-Fi profile has no valid adapter binding")
+    ensure_interface_not_camera_bridge_reserved(interface)
+    device = device_snapshot(interface)
+    if device["kind"] not in ("wifi", "802-11-wireless"):
+        raise BrokerError("selected adapter is not a Wi-Fi device")
+    return profile, device
+
+
+def connect_profile(request):
+    profile, _device = wifi_profile(request)
+    run_exec([
+        NMCLI, "connection", "up", "uuid", profile["uuid"],
+        "ifname", profile["interface"],
+    ], timeout=30)
+    return {"updated": True, "uuid": profile["uuid"]}
+
+
+def disconnect_profile(request):
+    profile, device = wifi_profile(request)
+    if profile["active"]:
+        if device["connection_uuid"].lower() != profile["uuid"].lower():
+            raise BrokerError("saved Wi-Fi profile is not the active connection on its adapter")
+        # Device disconnect suppresses automatic reconnection until the user
+        # explicitly selects a saved profile again. The profile and password
+        # remain untouched in NetworkManager.
+        run_exec([NMCLI, "device", "disconnect", profile["interface"]], timeout=15)
+    return {"updated": True, "uuid": profile["uuid"]}
+
+
 def set_profile_priority(request):
     validate_keys(request, ("op", "uuid", "priority"))
     profile = owned_profile(request["uuid"])
@@ -815,7 +854,17 @@ def delete_profile(request):
     profile = owned_profile(request["uuid"])
     ensure_interface_not_camera_bridge_reserved(profile["interface"])
     if profile["active"]:
-        raise BrokerError("active connection profile cannot be deleted")
+        if profile["kind"] != "wifi":
+            raise BrokerError("active non-Wi-Fi connection profile cannot be deleted")
+        interface = profile["interface"]
+        if not isinstance(interface, str) or not INTERFACE_RE.fullmatch(interface):
+            raise BrokerError("active Wi-Fi profile has no valid adapter binding")
+        device = device_snapshot(interface)
+        if device["connection_uuid"].lower() != profile["uuid"].lower():
+            raise BrokerError("saved Wi-Fi profile is not the active connection on its adapter")
+        # Disconnect first so NetworkManager cannot silently rejoin the
+        # forgotten network while the profile is being removed.
+        run_exec([NMCLI, "device", "disconnect", interface], timeout=15)
     run_exec([NMCLI, "connection", "delete", "uuid", profile["uuid"]], timeout=10)
     try:
         profile_keyfile_path(profile["uuid"]).unlink()
@@ -2065,6 +2114,10 @@ def dispatch_non_forwarding(request):
     if operation == "list_profiles":
         validate_keys(request, ("op",))
         return list_profiles()
+    if operation == "connect_profile":
+        return connect_profile(request)
+    if operation == "disconnect_profile":
+        return disconnect_profile(request)
     if operation == "set_profile_priority":
         return set_profile_priority(request)
     if operation == "delete_profile":

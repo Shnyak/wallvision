@@ -1152,7 +1152,7 @@
     });
     $("network-devices").innerHTML = ethernetDevices.map(function (device) {
       var connected = device.state === "connected";
-      var ipv4 = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\/.test(address); }) || "";
+      var ipv4 = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || "";
       var method = device.ipv4_method === "manual" ? "Статический" :
         device.ipv4_method === "auto" ? "DHCP" : "не определён";
       var canConfigure = connected && !!device.mac;
@@ -1170,7 +1170,7 @@
     $("network-saved-profiles").innerHTML = savedWifiProfiles.map(function (profile) {
       var device = networkDevices.find(function (item) { return item.interface === profile.interface; });
       var ipv4 = profile.active && device
-        ? (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\/.test(address); }) || ""
+        ? (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || ""
         : "";
       var method = profile.ipv4_method === "manual" ? "Статический" :
         profile.ipv4_method === "auto" ? "DHCP" : "не определён";

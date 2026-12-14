@@ -367,6 +367,7 @@ mod tests {
         assert_eq!(merged.background, "#ff0000");
         assert_eq!(merged.rotation_interval, 30);
         assert_eq!(merged.fullscreen_timeout, 90);
+        assert_eq!(merged.hdmi_brightness_percent, base.hdmi_brightness_percent);
     }
 
     #[test]

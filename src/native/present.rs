@@ -29,10 +29,12 @@ fn brightness_gamma_ramp(length: usize, percent: u8) -> Vec<u16> {
     if length <= 1 {
         return vec![((u32::from(u16::MAX) * u32::from(percent)) / 100) as u16; length];
     }
-    (0..length).map(|index| {
-        let linear = (index as u64 * u64::from(u16::MAX)) / (length as u64 - 1);
-        ((linear * u64::from(percent)) / 100) as u16
-    }).collect()
+    (0..length)
+        .map(|index| {
+            let linear = (index as u64 * u64::from(u16::MAX)) / (length as u64 - 1);
+            ((linear * u64::from(percent)) / 100) as u16
+        })
+        .collect()
 }
 impl Card {
     /// DRM card index used to match its HDMI-CEC connector in sysfs.

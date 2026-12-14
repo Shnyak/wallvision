@@ -336,15 +336,17 @@ def device_snapshot(interface):
         raise BrokerError("selected network adapter is not present")
     details = run_exec([
         NMCLI, "--get-values",
-        "GENERAL.TYPE,GENERAL.HWADDR,GENERAL.CON-UUID,GENERAL.MANAGED",
+        "GENERAL.TYPE,GENERAL.HWADDR,GENERAL.CON-UUID,GENERAL.STATE",
         "device", "show", interface,
     ]).splitlines()
     details += [""] * (4 - len(details))
-    managed_text = details[3].strip().lower()
-    managed = True if managed_text in ("yes", "true") else False if managed_text in ("no", "false") else None
+    state_text = details[3].strip()
+    state_code = state_text.split(" ", 1)[0]
+    managed = (state_code != "10") if state_code.isdigit() else None
+    mac = details[1].strip().replace("\\:", ":").lower()
     return {
         "kind": details[0].strip() or device_type,
-        "mac": details[1].strip().lower() if details[1].strip() not in ("", "--") else "",
+        "mac": mac if mac not in ("", "--") else "",
         "connection_uuid": details[2].strip() if details[2].strip() not in ("", "--") else "",
         "managed": managed,
     }

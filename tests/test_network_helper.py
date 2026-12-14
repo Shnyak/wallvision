@@ -568,6 +568,26 @@ class NetworkBrokerTests(unittest.TestCase):
             with self.assertRaises(helper.BrokerError):
                 helper.peer_uid(connection)
 
+    def test_device_snapshot_uses_supported_state_and_normalizes_escaped_mac(self):
+        inventory = "wlan0:wifi\n"
+        details = "wifi\nB8\\:27\\:EB\\:70\\:8A\\:D6\n\n30 (disconnected)\n"
+        with patch.object(helper, "run_exec", side_effect=[inventory, details]) as run:
+            snapshot = helper.device_snapshot("wlan0")
+        self.assertEqual(snapshot["kind"], "wifi")
+        self.assertEqual(snapshot["mac"], "b8:27:eb:70:8a:d6")
+        self.assertEqual(snapshot["connection_uuid"], "")
+        self.assertTrue(snapshot["managed"])
+        command = run.call_args_list[1].args[0]
+        self.assertIn("GENERAL.STATE", command[2])
+        self.assertNotIn("GENERAL.MANAGED", command[2])
+
+    def test_device_snapshot_marks_networkmanager_state_10_unmanaged(self):
+        inventory = "eth0:ethernet\n"
+        details = "ethernet\n02:00:00:00:00:01\n\n10 (unmanaged)\n"
+        with patch.object(helper, "run_exec", side_effect=[inventory, details]):
+            snapshot = helper.device_snapshot("eth0")
+        self.assertFalse(snapshot["managed"])
+
     def test_wifi_secret_is_only_written_to_private_keyfile_not_command_argv(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

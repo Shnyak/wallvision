@@ -64,7 +64,7 @@ class NetworkBrokerTests(unittest.TestCase):
         result = SimpleNamespace(stdout=b"", stderr=b"", returncode=4)
         with patch.object(helper.subprocess, "run", return_value=result):
             with self.assertRaisesRegex(
-                helper.BrokerError, "nmcli connection load failed (exit 4)"
+                helper.BrokerError, r"nmcli connection load failed \(exit 4\)"
             ):
                 helper.run_exec([helper.NMCLI, "connection", "load", "/tmp/profile.nmconnection"])
 

@@ -592,6 +592,7 @@ async function main() {
     await waitFor(page, () => document.querySelector("#connection")?.textContent === "Подключено",
       "Manager did not reconnect after reload");
     await page.locator('[data-tab="network"]').click();
+    await page.locator('[data-network-view="tools"]').click();
     await waitFor(page, () => document.querySelector("#network-saved-profiles")?.textContent.includes("192.168.1.20"),
       "Saved Wi-Fi connection IP address was not displayed");
     const networkPresentation = await page.evaluate(() => ({

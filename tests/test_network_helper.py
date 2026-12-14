@@ -578,8 +578,8 @@ class NetworkBrokerTests(unittest.TestCase):
         self.assertEqual(snapshot["connection_uuid"], "")
         self.assertTrue(snapshot["managed"])
         command = run.call_args_list[1].args[0]
-        self.assertIn("GENERAL.STATE", command)
-        self.assertNotIn("GENERAL.MANAGED", command)
+        self.assertIn("GENERAL.STATE", command[2])
+        self.assertNotIn("GENERAL.MANAGED", command[2])
 
     def test_device_snapshot_marks_networkmanager_state_10_unmanaged(self):
         inventory = "eth0:ethernet\n"

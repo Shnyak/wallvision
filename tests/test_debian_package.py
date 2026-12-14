@@ -115,6 +115,8 @@ class DebianIdentityTests(unittest.TestCase):
             "ReadWritePaths=/etc/NetworkManager/system-connections /etc/NetworkManager/conf.d",
             service,
         )
+        self.assertIn("Restart=on-failure", service)
+        self.assertIn("RestartSec=1s", service)
         self.assertIn(
             "ReadWritePaths=/etc/NetworkManager/system-connections /etc/NetworkManager/conf.d",
             restore,

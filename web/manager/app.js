@@ -1592,6 +1592,8 @@
   };
   var loadSettings = async function () {
     var s = await api("/api/settings");
+    $("hdmi-brightness").value = s.hdmi_brightness_percent == null ? 100 : s.hdmi_brightness_percent;
+    $("hdmi-brightness-value").textContent = $("hdmi-brightness").value + "%";
     $("rotation").value = s.rotation_interval;
     $("fullscreen-timeout").value = s.fullscreen_timeout;
     $("monitor-idle-timeout").value = s.monitor_idle_timeout_seconds == null ? 300 : s.monitor_idle_timeout_seconds;
@@ -1998,9 +2000,11 @@
     var turnOn = this.getAttribute("aria-pressed") === "true";
     setMonitorDisplay({ powered: turnOn });
   });
+  $("hdmi-brightness").addEventListener("input", function () { $("hdmi-brightness-value").textContent = this.value + "%"; });
   $("settings-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var patch = {
+      hdmi_brightness_percent: Number($("hdmi-brightness").value),
       rotation_interval: Number($("rotation").value),
       fullscreen_timeout: Number($("fullscreen-timeout").value),
       monitor_idle_timeout_seconds: Number($("monitor-idle-timeout").value),

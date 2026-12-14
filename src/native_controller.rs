@@ -249,7 +249,7 @@ impl NativeRendererController {
         let _operation = self.operation.lock().await;
         let mut guard = self.child.lock().await;
         let running = guard.as_mut().ok_or_else(|| anyhow::anyhow!("native renderer is not running"))?;
-        running.stdin.write_all(format!("BRIGHTNESS {percent}\\n").as_bytes()).await?;
+        running.stdin.write_all(format!("BRIGHTNESS {percent}\n").as_bytes()).await?;
         running.stdin.flush().await?;
         Ok(())
     }

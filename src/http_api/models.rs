@@ -251,7 +251,9 @@ impl SettingsPatch {
     /// Apply the patch on top of `base`, producing the candidate settings.
     pub fn merge(&self, base: &DisplaySettings) -> DisplaySettings {
         DisplaySettings {
-            hdmi_brightness_percent: self.hdmi_brightness_percent.unwrap_or(base.hdmi_brightness_percent),
+            hdmi_brightness_percent: self
+                .hdmi_brightness_percent
+                .unwrap_or(base.hdmi_brightness_percent),
             spacing: self.spacing.unwrap_or(base.spacing),
             hardware_decoder_limit: self
                 .hardware_decoder_limit

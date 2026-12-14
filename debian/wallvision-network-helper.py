@@ -2076,6 +2076,33 @@ def serve_connection(connection):
     connection.sendall(payload)
 
 
+def serve_forever(server):
+    """Serve every queued socket-activated request until systemd stops us.
+
+    With Accept=no, systemd passes the listening socket to one long-lived
+    service process. Exiting after one accept makes every request restart the
+    service and can exhaust systemd's start limit during a normal UI refresh.
+    """
+    while True:
+        try:
+            connection, _address = server.accept()
+        except InterruptedError:
+            continue
+        with connection:
+            try:
+                serve_connection(connection)
+            except BrokerError as error:
+                payload = json.dumps({"ok": False, "error": str(error)}).encode("utf-8") + b"\\n"
+                try:
+                    connection.sendall(payload[:MAX_OUTPUT])
+                except OSError:
+                    pass
+            except OSError:
+                # A client that disconnects mid-request must not take down
+                # the privileged broker for every other client.
+                continue
+
+
 def main():
     if os.geteuid() != 0:
         raise SystemExit("network broker must run as root")
@@ -2104,14 +2131,7 @@ def main():
             rollback_forwarding(sys.argv[2])
         return 0
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=os.dup(3))
-    connection, _address = server.accept()
-    with connection:
-        try:
-            serve_connection(connection)
-        except BrokerError as error:
-            payload = json.dumps({"ok": False, "error": str(error)}).encode("utf-8") + b"\n"
-            connection.sendall(payload[:MAX_OUTPUT])
-            return 2
+    serve_forever(server)
     return 0
 
 

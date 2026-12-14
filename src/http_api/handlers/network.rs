@@ -955,7 +955,7 @@ pub async fn set_profile_priority(
     ))
 }
 
-/// Delete only an inactive profile created by WallVision.
+/// Forget a saved Wi-Fi profile, disconnecting it first when it is active.
 pub async fn delete_saved_profile(
     Path(uuid): Path<String>,
 ) -> Result<Json<NetworkProfileUpdateResponse>, ApiError> {

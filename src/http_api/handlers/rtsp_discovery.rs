@@ -50,7 +50,7 @@ pub struct RtspDiscoveryRequest {
     pub timeout_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RtspStreamCandidate {
     pub label: String,
     pub path: String,

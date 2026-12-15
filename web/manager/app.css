@@ -186,3 +186,20 @@ dialog.login-panel{width:min(480px,calc(100vw - 24px));max-width:480px;max-heigh
  .network-scan-controls button{width:100%}
  .network-dialog{padding:16px}
 }
+
+/* Camera discovery: compact one-line search and split ONVIF / RTSP tables. */
+.discovery-search-row{display:grid;grid-template-columns:minmax(150px,1fr) minmax(180px,1.2fr) minmax(180px,1.2fr) auto;gap:12px;align-items:end}
+.discovery-search-row button{min-height:42px;white-space:nowrap}
+.discovery-form>p{margin:10px 0 0}
+.discovery-table-wrap{width:100%;overflow-x:auto}
+.discovery-table{width:100%;border-collapse:collapse;font-size:13px;text-align:left;min-width:760px}
+.discovery-table th,.discovery-table td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.discovery-table th{color:var(--muted);font-weight:600;white-space:nowrap}
+.discovery-table td input,.discovery-table td select{min-width:110px;padding:8px 9px}
+.discovery-table td:first-child input{min-width:0;width:18px;height:18px}
+.discovery-table-actions{justify-content:flex-end;margin-top:12px}
+.discovery-table-divider{height:1px;background:var(--line);margin:20px 0}
+.discovery-row-status{min-width:150px;display:inline-block}
+.discovery-row-status.error{color:var(--danger)}
+@media(max-width:850px){.discovery-search-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.discovery-search-row{grid-template-columns:1fr}.discovery-search-row button{width:100%}}

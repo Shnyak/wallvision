@@ -339,6 +339,22 @@ async function main() {
       }
       return route.continue();
     });
+    await page.route("**/api/discovery/rtsp/verify", async (route) => {
+      if (route.request().method() === "POST") {
+        const request = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            valid_candidates: (request.candidates || []).map((candidate) => ({
+              ...candidate,
+              label: candidate.label,
+              uri: candidate.uri
+            }))
+          })
+        });
+      }
+      return route.continue();
+    });
     await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
     assert(page.url().endsWith("/manager/"), "root URL did not redirect to Web Manager");
     await waitFor(page, () => document.querySelector("#manager") && !document.querySelector("#manager").hidden,

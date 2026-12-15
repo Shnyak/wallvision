@@ -484,15 +484,20 @@
     var added = $("discovery-rtsp-added");
     var addedRows = [];
     var pendingRows = [];
+    var matchedCameraIds = [];
     devices.forEach(function (device, deviceIndex) {
       var identities = (device.allCandidates || []).map(function (candidate) {
         return normalizeRtspIdentity(candidate.uri);
       }).filter(Boolean);
       var existing = (cameras || []).find(function (camera) {
-        return [camera.url, camera.fullscreen_url].filter(Boolean).map(normalizeRtspIdentity)
-          .some(function (identity) { return identity && identities.indexOf(identity) >= 0; });
+        var cameraHost = cameraHostAddress(camera.url);
+        var cameraIdentities = [camera.url, camera.fullscreen_url].filter(Boolean).map(normalizeRtspIdentity);
+        return cameraHost === device.host || cameraIdentities.some(function (identity) {
+          return identity && identities.indexOf(identity) >= 0;
+        });
       });
       if (existing) {
+        matchedCameraIds.push(existing.id);
         addedRows.push('<tr><td>' + escapeHtml(device.host) + '</td><td>' +
           escapeHtml(existing.name || existing.id) + '</td><td>' +
           escapeHtml(device.username || "—") + '</td><td><span class="status-pill active-pill">Добавлена</span></td>' +
@@ -510,8 +515,16 @@
           '<td class="discovery-row-status muted">Ожидает добавления</td></tr>');
       }
     });
+    (cameras || []).forEach(function (camera) {
+      if (matchedCameraIds.indexOf(camera.id) >= 0) return;
+      var host = cameraHostAddress(camera.url);
+      addedRows.push('<tr><td>' + escapeHtml(host) + '</td><td>' +
+        escapeHtml(camera.name || camera.id) + '</td><td>—</td><td><span class="status-pill active-pill">Добавлена</span></td>' +
+        '<td><button type="button" class="secondary discovery-edit-camera" data-camera-id="' +
+        escapeAttr(camera.id) + '">Изменить</button></td></tr>');
+    });
     if (pending) pending.innerHTML = pendingRows.join("") || '<tr><td colspan="6" class="muted">Новых RTSP-устройств нет.</td></tr>';
-    if (added) added.innerHTML = addedRows.join("") || '<tr><td colspan="5" class="muted">Камеры из этого поиска ещё не добавлены.</td></tr>';
+    if (added) added.innerHTML = addedRows.join("") || '<tr><td colspan="5" class="muted">Камеры ещё не добавлены.</td></tr>';
     var bulkButton = $("discovery-add-selected");
     if (bulkButton) bulkButton.disabled = true;
     Array.prototype.forEach.call(document.querySelectorAll(".discovery-device-select"), function (checkbox) {

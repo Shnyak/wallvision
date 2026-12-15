@@ -1060,14 +1060,14 @@ async function main() {
     await page.locator(".discovery-row-profile").first().selectOption({ label: "Test camera profile · operator" });
     await page.locator(".discovery-device-select").first().check();
     await page.locator("#discovery-add-selected").click();
-    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30"),
       "Bulk camera import did not create the selected camera");
     await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("camera_192_168_1_30_p554"),
       "Discovery result did not move the imported camera into the added-cameras table");
     assert.match(await page.locator("#discovery-rtsp-added").textContent(), /Добавлена/, 
       "Imported camera must be marked as added in the discovery table");
     const importedDiscoveryCamera = await page.evaluate(async () =>
-      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "camera_192_168_1_30_p554"));
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === "camera_192_168_1_30_p554"));
     assert.equal(importedDiscoveryCamera.url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102",
       "Bulk import must use the detected secondary stream for grid view and keep credentials masked");
     assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101",

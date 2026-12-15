@@ -2507,10 +2507,25 @@
         failed++;
       }
     }
+    var rowErrors = {};
+    rows.forEach(function (row) {
+      var index = Number(row.dataset.discoveryDeviceIndex);
+      var device = window.wallvisionDiscoveryDevices[index];
+      var status = row.querySelector(".discovery-row-status");
+      if (device && status && status.classList.contains("error")) rowErrors[device.host] = status.textContent;
+    });
     await loadCameras();
     await loadStatus();
     var cameras = await api("/api/cameras");
     refreshDiscoveryCameraStates(cameras);
+    Array.prototype.forEach.call(document.querySelectorAll("#discovery-rtsp-pending tr"), function (row) {
+      var device = window.wallvisionDiscoveryDevices[Number(row.dataset.discoveryDeviceIndex)];
+      var status = row.querySelector(".discovery-row-status");
+      if (device && status && rowErrors[device.host]) {
+        status.textContent = rowErrors[device.host];
+        status.classList.add("error");
+      }
+    });
     $("rtsp-discovery-status").textContent = "Добавлено: " + added + " · ошибок: " + failed + ".";
     toast("Добавление завершено. Успешно: " + added + ", ошибок: " + failed + (failed ? ". Проверьте строки с ошибками." : "."));
     button.disabled = !document.querySelector(".discovery-device-select:checked");

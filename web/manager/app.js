@@ -2402,7 +2402,7 @@
         rtspByHost[device.host].rtsp.push(device);
         (device.candidates || []).forEach(function (candidate) {
           rtspByHost[device.host].allCandidates.push({
-            uri: candidate.uri, label: candidate.label, port: device.port
+            uri: candidate.uri, path: candidate.path, label: candidate.label, port: device.port
           });
         });
       });

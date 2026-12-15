@@ -1134,6 +1134,18 @@
     renderPanelPresets(); renderVisualPanelGrid(); syncPanelPayloadFields();
   };
   var renderPanelPreview = function () { renderVisualPanelGrid(); syncPanelPayloadFields(); };
+  var networkStateLabel = function (state) {
+    var labels = {
+      connected: "Подключено",
+      disconnected: "Отключено",
+      connecting: "Подключение…",
+      disconnecting: "Отключение…",
+      unavailable: "Недоступен",
+      unmanaged: "Не управляется",
+      "не обнаружен": "Не обнаружен"
+    };
+    return labels[state] || state || "Неизвестно";
+  };
   var loadNetwork = async function () {
     var data = await api("/api/network");
     $("network-message").textContent = data.message || (data.available ? "NetworkManager доступен. Показаны все обнаруженные адаптеры." : "NetworkManager недоступен.");
@@ -1161,7 +1173,7 @@
       var canConfigure = connected && !!device.mac;
       return '<article class="list-item network-connection-card"><div class="network-card-info">' +
         '<div class="network-card-title"><strong>Ethernet · ' + escapeHtml(device.interface) + '</strong>' +
-        '<span class="status-pill ' + (connected ? "active-pill" : "") + '">' + escapeHtml(device.state) + '</span></div>' +
+        '<span class="status-pill ' + (connected ? "active-pill" : "") + '">' + escapeHtml(networkStateLabel(device.state)) + '</span></div>' +
         '<small>' + escapeHtml(device.connection || "Нет активного подключения") + '</small>' +
         '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
         (device.gateway ? '<small>Шлюз: ' + escapeHtml(device.gateway) + '</small>' : '') +

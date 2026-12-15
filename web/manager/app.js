@@ -1217,7 +1217,7 @@
       return leftRank - rightRank || left.interface.localeCompare(right.interface);
     });
     var renderNetworkDetails = function (device) {
-      var ipv4 = (device.addresses || []).find(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); }) || "";
+      var ipv4 = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || "";
       var method = device.ipv4_method === "manual" ? "Статика" :
         device.ipv4_method === "auto" ? "DHCP" : "не определён";
       var gateway = device.gateway || "—";

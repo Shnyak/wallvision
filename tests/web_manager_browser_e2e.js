@@ -487,9 +487,10 @@ async function main() {
     await page.locator('[data-network-view="connections"]').click();
     await waitFor(
       page,
-      () => document.querySelector("#network-devices")?.textContent.includes("eth0") &&
-        document.querySelector("#network-saved-profiles")?.textContent.includes("wlan0"),
-      "Ethernet and saved Wi-Fi connection cards did not load"
+      () => document.querySelector("#network-devices")?.textContent.includes("Ethernet · eth0") &&
+        document.querySelector("#network-devices")?.textContent.includes("Wi-Fi · Office") &&
+        document.querySelector("#network-saved-profiles")?.textContent.includes("Guest"),
+      "Active Ethernet/Wi-Fi connections and inactive saved Wi-Fi profiles did not load"
     );
     await page.locator('[data-network-interface="wlan0"]').click();
     await page.locator("#network-config-security").selectOption("wpa-psk");

@@ -68,6 +68,10 @@ pub fn router(state: AppState) -> Router {
             "/api/discovery/rtsp",
             post(rtsp_discovery::discover_rtsp_devices).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .route(
+            "/api/discovery/rtsp/verify",
+            post(rtsp_discovery::verify_rtsp_credentials).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
         // Read-only NetworkManager inventory and on-demand Wi-Fi scan.
         .route(
             "/api/matter/settings",

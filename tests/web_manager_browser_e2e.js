@@ -1025,8 +1025,12 @@ async function main() {
     assert.equal(await page.locator("#discovery-interface option").first().textContent(), "Все");
     assert.equal(await page.locator("#discovery-additional-cidrs").inputValue(), "");
     await page.locator("#discover-all").click();
-    await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
-      "Combined ONVIF/RTSP discovery result did not render");
+    await waitFor(page, () => document.querySelector("#discovery-rtsp-pending")?.textContent.includes("192.168.1.30")
+      || document.querySelector("#discovery-status")?.textContent.startsWith("Поиск не выполнен"),
+      "Combined discovery did not finish: " + await page.locator("#discovery-status").textContent() +
+        " · RTSP requests: " + rtspDiscoveryRequests.length);
+    assert((await page.locator("#discovery-rtsp-pending").textContent()).includes("192.168.1.30"),
+      "RTSP result table did not contain the discovered camera");
     assert.equal(await page.locator(".discovery-camera-status").first().textContent(), "Не добавлена",
       "Newly discovered camera must be marked as not added");
     await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),

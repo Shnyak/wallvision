@@ -1160,53 +1160,58 @@
       return Number(right.active) - Number(left.active) ||
         String(left.name).localeCompare(String(right.name));
     });
-    var ethernetDevices = networkDevices.filter(function (device) {
-      return device.kind === "ethernet" || device.kind === "802-3-ethernet";
+    var activeNetworkDevices = networkDevices.filter(function (device) {
+      return (device.kind === "ethernet" || device.kind === "802-3-ethernet" || device.kind === "wifi") &&
+        device.state === "connected";
     }).sort(function (left, right) {
-      return (left.interface === "eth0" ? -1 : right.interface === "eth0" ? 1 : left.interface.localeCompare(right.interface));
+      var leftRank = left.interface === "eth0" ? 0 : left.interface === "wlan0" ? 1 : 2;
+      var rightRank = right.interface === "eth0" ? 0 : right.interface === "wlan0" ? 1 : 2;
+      return leftRank - rightRank || left.interface.localeCompare(right.interface);
     });
-    $("network-devices").innerHTML = ethernetDevices.map(function (device) {
-      var connected = device.state === "connected";
-      var ipv4 = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || "";
-      var method = device.ipv4_method === "manual" ? "Статический" :
+    var renderNetworkDetails = function (device) {
+      var ipv4 = (device.addresses || []).find(function (address) { return /^\\d+\\.\\d+\\.\\d+\\.\\d+\\//.test(address); }) || "";
+      var method = device.ipv4_method === "manual" ? "Статика" :
         device.ipv4_method === "auto" ? "DHCP" : "не определён";
-      var canConfigure = connected && !!device.mac;
+      var gateway = device.gateway || "—";
+      var mac = device.mac || "—";
+      var signal = device.kind === "wifi" && device.wifi_signal != null ? device.wifi_signal + "%" : "—";
+      return "IP: " + (ipv4 ? formatNetworkAddress(ipv4) : "—") +
+        " · шлюз: " + gateway + " · " + method + " · MAC: " + mac + " · сигнал: " + signal;
+    };
+    $("network-devices").innerHTML = activeNetworkDevices.map(function (device) {
+      var isWifi = device.kind === "wifi";
+      var title = isWifi
+        ? "Wi-Fi · " + (device.ssid || device.interface)
+        : "Ethernet · " + device.interface;
       return '<article class="list-item network-connection-card"><div class="network-card-info">' +
-        '<div class="network-card-title"><strong>Ethernet · ' + escapeHtml(device.interface) + '</strong>' +
-        '<span class="status-pill ' + (connected ? "active-pill" : "") + '">' + escapeHtml(networkStateLabel(device.state)) + '</span></div>' +
+        '<div class="network-card-title"><strong>' + escapeHtml(title) + '</strong>' +
+        '<span class="status-pill active-pill">' + escapeHtml(networkStateLabel(device.state)) + '</span></div>' +
         '<small>' + escapeHtml(device.connection || "Нет активного подключения") + '</small>' +
-        '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
-        (device.gateway ? '<small>Шлюз: ' + escapeHtml(device.gateway) + '</small>' : '') +
-        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : '') +
+        '<small class="network-connection-details">' + escapeHtml(renderNetworkDetails(device)) + '</small>' +
         '</div><div class="actions network-card-actions">' +
-        (canConfigure ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
+        (device.mac ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
         '</div></article>';
-    }).join("") || '<p class="muted">Ethernet-адаптеры не обнаружены.</p>';
-    $("network-saved-profiles").innerHTML = savedWifiProfiles.map(function (profile) {
+    }).join("") || '<p class="muted">Активных сетевых подключений нет.</p>';
+    var inactiveWifiProfiles = savedWifiProfiles.filter(function (profile) { return !profile.active; });
+    $("network-saved-profiles").innerHTML = inactiveWifiProfiles.map(function (profile) {
       var device = networkDevices.find(function (item) { return item.interface === profile.interface; });
-      var ipv4 = profile.active && device
-        ? (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || ""
-        : "";
-      var method = profile.ipv4_method === "manual" ? "Статический" :
+      var method = profile.ipv4_method === "manual" ? "Статика" :
         profile.ipv4_method === "auto" ? "DHCP" : "не определён";
-      var lifecycleActions = profile.active
-        ? '<button type="button" class="secondary" data-profile-disconnect="' + escapeAttr(profile.uuid) + '">Отключиться</button>' +
-          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>' +
-          (device && device.mac ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(profile.interface) + '">Настроить</button>' : '')
-        : '<button type="button" data-profile-connect="' + escapeAttr(profile.uuid) + '">Подключить</button>' +
-          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>';
+      var lifecycleActions =
+        '<button type="button" data-profile-connect="' + escapeAttr(profile.uuid) + '">Подключить</button>' +
+        '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>';
       return '<article class="list-item network-connection-card"><div class="network-card-info">' +
         '<div class="network-card-title"><strong>' + escapeHtml(profile.name) + '</strong>' +
-        (profile.active ? '<span class="status-pill active-pill">Подключено</span>' : '<span class="status-pill">Сохранена</span>') + '</div>' +
+        '<span class="status-pill">Сохранена</span></div>' +
         '<small>Wi-Fi · ' + escapeHtml(profile.interface || "адаптер не указан") +
         (profile.autoconnect ? ' · автоподключение' : ' · автоподключение выключено') + '</small>' +
-        '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
-        (device && device.wifi_signal != null && profile.active ? '<small>Сигнал: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
+        '<small class="network-connection-details">IP: — · шлюз: — · ' + escapeHtml(method) +
+        ' · MAC: ' + escapeHtml(device && device.mac ? device.mac : "—") + ' · сигнал: —</small>' +
         '<details class="network-profile-extra"><summary>Дополнительно</summary><label>Приоритет автоподключения<input type="number" min="-999" max="999" value="' +
         escapeAttr(profile.priority) + '" data-profile-priority="' + escapeAttr(profile.uuid) + '"></label>' +
         '<button type="button" class="secondary" data-profile-save="' + escapeAttr(profile.uuid) + '">Сохранить приоритет</button></details>' +
         '</div><div class="actions network-card-actions">' + lifecycleActions + '</div></article>';
-    }).join("") || '<p class="muted">Сохранённых Wi-Fi сетей пока нет. Нажмите «Найти Wi-Fi», чтобы добавить сеть.</p>';
+    }).join("") || '<p class="muted">Сохранённых неактивных Wi-Fi профилей нет.</p>';
     var configurable = networkDevices.filter(function (device) {
       return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен" && !!device.mac;
     });

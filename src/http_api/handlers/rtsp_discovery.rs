@@ -7,11 +7,12 @@
 
 use std::{
     collections::HashSet,
+    process::Stdio,
     net::{Ipv4Addr, SocketAddr},
     time::{Duration, Instant},
 };
 
-use axum::extract::Json;
+use axum::extract::{Json, State};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -24,6 +25,7 @@ use tokio::{
 
 use crate::http_api::{
     errors::ApiError,
+    state::AppState,
     handlers::discovery::{
         interface_ipv4_address, parse_cidr, valid_discovery_interface, Ipv4Cidr,
     },
@@ -73,6 +75,122 @@ pub struct RtspDiscoveryResponse {
     pub scanned_ports: usize,
     pub scanned_targets: usize,
     pub elapsed_ms: u64,
+}
+
+
+#[derive(Debug, Deserialize)]
+pub struct RtspCredentialCheckRequest {
+    pub candidates: Vec<RtspStreamCandidate>,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub credential_profile_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RtspCredentialCheckResponse {
+    pub valid_candidates: Vec<RtspStreamCandidate>,
+    pub error: Option<String>,
+}
+
+/// Verify a supplied credential set against candidate RTSP paths by asking
+/// FFprobe to open a video stream. Credentials are never returned or logged.
+pub async fn verify_rtsp_credentials(
+    State(state): State<AppState>,
+    Json(request): Json<RtspCredentialCheckRequest>,
+) -> Result<Json<RtspCredentialCheckResponse>, ApiError> {
+    if request.candidates.is_empty() || request.candidates.len() > 8 {
+        return Err(ApiError::bad_request("provide between 1 and 8 RTSP candidates"));
+    }
+    if request.username.len() > 256 || request.password.len() > 1024 {
+        return Err(ApiError::bad_request("camera credentials exceed the allowed length"));
+    }
+    let (username, password) = if let Some(profile_id) = request.credential_profile_id.as_deref() {
+        let config = state.config.read().await;
+        let profile = config.credential_profiles.get(profile_id)
+            .ok_or_else(|| ApiError::bad_request("credential profile not found"))?;
+        (profile.username.clone(), profile.password.clone())
+    } else {
+        (request.username, request.password)
+    };
+
+    let mut valid = Vec::new();
+    for candidate in request.candidates {
+        let url = rtsp_url_with_credentials(&candidate.uri, &username, &password)
+            .map_err(ApiError::bad_request)?;
+        if verify_rtsp_video(&url).await {
+            valid.push(candidate);
+        }
+    }
+    let error = if valid.is_empty() {
+        Some("Не удалось открыть видеопоток: проверьте логин, пароль и RTSP-адрес.".to_string())
+    } else {
+        None
+    };
+    Ok(Json(RtspCredentialCheckResponse { valid_candidates: valid, error }))
+}
+
+fn encode_rtsp_userinfo(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+fn rtsp_url_with_credentials(uri: &str, username: &str, password: &str) -> Result<String, String> {
+    let (scheme, remainder) = uri.split_once("://").ok_or("invalid RTSP candidate URL")?;
+    if scheme != "rtsp" && scheme != "rtspt" {
+        return Err("candidate must use RTSP".into());
+    }
+    let authority_end = remainder.find(|ch| matches!(ch, '/' | '?' | '#')).unwrap_or(remainder.len());
+    let authority = &remainder[..authority_end];
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    if host.is_empty() { return Err("candidate has no host".into()); }
+    if username.is_empty() && password.is_empty() {
+        return Ok(uri.to_string());
+    }
+    Ok(format!(
+        "{scheme}://{}:{}@{}{}",
+        encode_rtsp_userinfo(username),
+        encode_rtsp_userinfo(password),
+        host,
+        &remainder[authority_end..]
+    ))
+}
+
+async fn verify_rtsp_video(url: &str) -> bool {
+    let mut command = Command::new("ffprobe");
+    command.args([
+        "-v", "error",
+        "-rtsp_transport", "tcp",
+        "-timeout", "7000000",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=codec_type,width,height",
+        "-of", "json",
+    ])
+    .arg(url)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+    let output = match timeout(Duration::from_secs(9), command.output()).await {
+        Ok(Ok(output)) if output.status.success() => output,
+        _ => return false,
+    };
+    let parsed: serde_json::Value = match serde_json::from_slice(&output.stdout) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    parsed.get("streams")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|streams| !streams.is_empty())
 }
 
 pub async fn discover_rtsp_devices(

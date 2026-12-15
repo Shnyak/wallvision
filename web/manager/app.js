@@ -1323,7 +1323,6 @@
     $("network-ipv6-method").value = "auto";
     $("network-ipv4-metric").value = "100";
     $("network-ipv6-metric").value = "100";
-    $("network-autoconnect-priority").value = "100";
     $("network-config-error").textContent = "";
     var isWifi = device.kind === "wifi";
     $("network-ssid-wrap").hidden = !isWifi;
@@ -1420,7 +1419,7 @@
       kind: kind,
       ipv4: ipv4,
       ipv6: ipv6,
-      autoconnect_priority: Number($("network-autoconnect-priority").value || 0)
+      autoconnect_priority: 100
     };
     if (kind === "wifi") {
       payload.ssid = $("network-config-ssid").value.trim();

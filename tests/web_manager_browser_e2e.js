@@ -605,8 +605,8 @@ async function main() {
     await page.locator('[data-tab="admin"]').click();
     await page.locator('[data-admin-page="network"]').click();
     await page.locator('[data-network-view="tools"]').click();
-    await waitFor(page, () => document.querySelector("#network-saved-profiles")?.textContent.includes("192.168.1.20"),
-      "Saved Wi-Fi connection IP address was not displayed");
+    await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
+      "Active Wi-Fi connection IP address was not displayed");
     const networkPresentation = await page.evaluate(() => ({
       devices: document.querySelector("#network-devices").textContent,
       savedProfiles: document.querySelector("#network-saved-profiles").textContent,

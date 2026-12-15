@@ -558,8 +558,8 @@ mod tests {
 
     #[test]
     fn wifi_scan_fingerprint_ignores_signal_changes_and_row_order() {
-        let first = "*:GuestGJ:aa:bb:cc:dd:ee:01:1:54 Mbit/s:80:WPA2\n:Other:aa:bb:cc:dd:ee:02:6:54 Mbit/s:60:WPA2";
-        let second = ":Other:aa:bb:cc:dd:ee:02:6:54 Mbit/s:57:WPA2\n*:GuestGJ:aa:bb:cc:dd:ee:01:1:54 Mbit/s:76:WPA2";
+        let first = "*:GuestGJ:aa\\:bb\\:cc\\:dd\\:ee\\:01:1:54 Mbit/s:80:WPA2\n:Other:aa\\:bb\\:cc\\:dd\\:ee\\:02:6:54 Mbit/s:60:WPA2";
+        let second = ":Other:aa\\:bb\\:cc\\:dd\\:ee\\:02:6:54 Mbit/s:57:WPA2\n*:GuestGJ:aa\\:bb\\:cc\\:dd\\:ee\\:01:1:54 Mbit/s:76:WPA2";
         assert_eq!(wifi_scan_fingerprint(first), wifi_scan_fingerprint(second));
     }
 

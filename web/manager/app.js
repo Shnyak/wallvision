@@ -2310,7 +2310,14 @@
     var rtspCompleted = false;
     var progressStage = "Обновляю список сетевых интерфейсов";
     var updateDiscoveryProgress = function () {
-      $("discovery-progress").textContent = progressStage;
+      var elapsed = Math.max(0, Math.floor((Date.now() - discoveryStartedAt) / 1000));
+      var elapsedText = String(Math.floor(elapsed / 60)).padStart(2, "0") + ":" +
+        String(elapsed % 60).padStart(2, "0");
+      var details = "ONVIF: " + onvifCompleted + "/" + onvifTotal + " интерфейсов · RTSP: " +
+        (rtspCompleted ? "завершён" : "выполняется") + " · прошло " + elapsedText;
+      $("discovery-progress").textContent = progressStage
+        ? progressStage + " · " + details
+        : details;
     };
     button.disabled = true;
     $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
@@ -2394,7 +2401,14 @@
         device.vendor = device.rtsp.map(function (item) { return item.vendor; }).find(Boolean) || null;
         return device;
       });
-      $("discovery-status").textContent = "";
+      var scannedNetworks = interfaces.length || 1;
+      var scannedRtspAddresses = Number(rtspResult.scanned_targets || rtspResult.scanned_ports || 0);
+      var discoveredHosts = {};
+      onvifDevices.forEach(function (device) { discoveredHosts[device.host] = true; });
+      rtspDevices.forEach(function (device) { discoveredHosts[device.host] = true; });
+      var discoveredCount = Object.keys(discoveredHosts).length;
+      $("discovery-status").textContent = "Готово. Проверено сетей: " + scannedNetworks +
+        " · RTSP-адресов: " + scannedRtspAddresses + " · найдено устройств: " + discoveredCount + ".";
       progressStage = "";
       updateDiscoveryProgress();
       $("discovery-onvif-list").innerHTML = onvifDevices.map(function (device) {

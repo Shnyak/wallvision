@@ -101,8 +101,8 @@ pub async fn verify_rtsp_credentials(
     State(state): State<AppState>,
     Json(request): Json<RtspCredentialCheckRequest>,
 ) -> Result<Json<RtspCredentialCheckResponse>, ApiError> {
-    if request.candidates.is_empty() || request.candidates.len() > 8 {
-        return Err(ApiError::bad_request("provide between 1 and 8 RTSP candidates"));
+    if request.candidates.is_empty() || request.candidates.len() > 24 {
+        return Err(ApiError::bad_request("provide between 1 and 24 RTSP candidates"));
     }
     if request.username.len() > 256 || request.password.len() > 1024 {
         return Err(ApiError::bad_request("camera credentials exceed the allowed length"));
@@ -116,14 +116,19 @@ pub async fn verify_rtsp_credentials(
         (request.username, request.password)
     };
 
-    let mut valid = Vec::new();
-    for candidate in request.candidates {
-        let url = rtsp_url_with_credentials(&candidate.uri, &username, &password)
-            .map_err(ApiError::bad_request)?;
-        if verify_rtsp_video(&url).await {
-            valid.push(candidate);
+    let mut valid = futures::stream::iter(request.candidates.into_iter().map(|candidate| {
+        let username = username.clone();
+        let password = password.clone();
+        async move {
+            let url = rtsp_url_with_credentials(&candidate.uri, &username, &password).ok()?;
+            if verify_rtsp_video(&url).await { Some(candidate) } else { None }
         }
-    }
+    }))
+    .buffer_unordered(4)
+    .filter_map(async move |candidate| candidate)
+    .collect::<Vec<_>>()
+    .await;
+    valid.sort_by(|left, right| left.label.cmp(&right.label));
     let error = if valid.is_empty() {
         Some("Не удалось открыть видеопоток: проверьте логин, пароль и RTSP-адрес.".to_string())
     } else {

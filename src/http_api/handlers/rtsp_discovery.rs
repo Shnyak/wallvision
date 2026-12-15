@@ -179,7 +179,7 @@ fn rtsp_url_with_credentials(uri: &str, username: &str, password: &str) -> Resul
         "{scheme}://{}:{}@{}{}",
         encode_rtsp_userinfo(username),
         encode_rtsp_userinfo(password),
-        host,
+        host_port,
         &remainder[authority_end..]
     ))
 }

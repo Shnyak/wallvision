@@ -1041,7 +1041,7 @@ async function main() {
     assert.match(discoveryProgressText, /прошло \d{2}:\d{2}/);
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
-    await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });
+    await page.locator(".discovery-row-profile").first().selectOption({ label: "Test camera profile · operator" });
     await page.locator(".discovery-device-select").first().check();
     await page.locator("#discovery-add-selected").click();
     await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),

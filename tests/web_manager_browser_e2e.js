@@ -196,6 +196,10 @@ async function main() {
           uuid: "11111111-2222-3333-4444-555555555555", name: "Office", kind: "wifi",
           interface: "wlan0", active: true, autoconnect: true, priority: 100,
           ipv4_method: "auto", ipv6_method: "auto"
+        }, {
+          uuid: "66666666-7777-8888-9999-000000000000", name: "Guest", kind: "wifi",
+          interface: "wlan1", active: false, autoconnect: false, priority: 0,
+          ipv4_method: "auto", ipv6_method: "auto"
         }] }) });
       }
       if (url.pathname === "/api/network/wifi/scan" && request.method() === "POST") {

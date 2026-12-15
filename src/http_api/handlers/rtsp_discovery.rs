@@ -156,8 +156,22 @@ fn rtsp_url_with_credentials(uri: &str, username: &str, password: &str) -> Resul
     }
     let authority_end = remainder.find(|ch| matches!(ch, '/' | '?' | '#')).unwrap_or(remainder.len());
     let authority = &remainder[..authority_end];
-    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => (host, Some(port)),
+        _ => (host_port, None),
+    };
     if host.is_empty() { return Err("candidate has no host".into()); }
+    let address = host.parse::<Ipv4Addr>().map_err(|_| "candidate host must be an IPv4 address")?;
+    if !is_private_or_link_local(address) {
+        return Err("RTSP verification is restricted to private and link-local IPv4 addresses".into());
+    }
+    if port.is_some_and(|value| value.parse::<u16>().is_err()) {
+        return Err("candidate contains an invalid RTSP port".into());
+    }
+    if uri.len() > 4096 || remainder[authority_end..].len() > 2048 {
+        return Err("candidate RTSP URL is too long".into());
+    }
     if username.is_empty() && password.is_empty() {
         return Ok(uri.to_string());
     }
@@ -526,6 +540,7 @@ mod tests {
             rtsp_url_with_credentials("rtsp://192.168.1.20/live", "", "").unwrap(),
             "rtsp://192.168.1.20/live",
         );
+        assert!(rtsp_url_with_credentials("rtsp://8.8.8.8/live", "admin", "secret").is_err());
     }
 
     #[test]

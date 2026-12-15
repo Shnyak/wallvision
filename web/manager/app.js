@@ -1255,9 +1255,6 @@
         (profile.autoconnect ? ' · автоподключение' : ' · автоподключение выключено') + '</small>' +
         '<small class="network-connection-details">IP: — · шлюз: — · ' + escapeHtml(method) +
         ' · MAC: ' + escapeHtml(device && device.mac ? device.mac : "—") + ' · сигнал: —</small>' +
-        '<details class="network-profile-extra"><summary>Дополнительно</summary><label>Приоритет автоподключения<input type="number" min="-999" max="999" value="' +
-        escapeAttr(profile.priority) + '" data-profile-priority="' + escapeAttr(profile.uuid) + '"></label>' +
-        '<button type="button" class="secondary" data-profile-save="' + escapeAttr(profile.uuid) + '">Сохранить приоритет</button></details>' +
         '</div><div class="actions network-card-actions">' + lifecycleActions + '</div></article>';
     }).join("") || '<p class="muted">Сохранённых неактивных Wi-Fi профилей нет.</p>';
     var configurable = networkDevices.filter(function (device) {
@@ -1611,15 +1608,6 @@
       }
       await loadNetwork();
       toast("Правило DNAT отключено.");
-    } catch (error) { toast(error.message || String(error), true); }
-  };
-  var saveNetworkProfilePriority = async function (uuid, input) {
-    try {
-      await api("/api/network/profiles/" + encodeURIComponent(uuid), {
-        method: "PUT", body: JSON.stringify({ priority: Number(input.value) })
-      });
-      toast("Приоритет автоподключения сохранён.");
-      await loadNetwork();
     } catch (error) { toast(error.message || String(error), true); }
   };
   var connectNetworkProfile = async function (uuid) {
@@ -1984,12 +1972,6 @@
     if (button) deleteNetworkForwarding(button.dataset.forwardingDelete);
   });
   $("network-saved-profiles").addEventListener("click", function (event) {
-    var saveButton = event.target.closest("[data-profile-save]");
-    if (saveButton) {
-      var input = $("network-saved-profiles").querySelector('[data-profile-priority="' + saveButton.dataset.profileSave + '"]');
-      if (input) saveNetworkProfilePriority(saveButton.dataset.profileSave, input);
-      return;
-    }
     var settingsButton = event.target.closest("[data-network-interface]");
     if (settingsButton) {
       var settingsDevice = networkDevices.find(function (item) { return item.interface === settingsButton.dataset.networkInterface; });

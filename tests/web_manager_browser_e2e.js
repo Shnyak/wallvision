@@ -1062,7 +1062,7 @@ async function main() {
     await page.locator("#discovery-add-selected").click();
     await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30"),
       "Bulk camera import did not create the selected camera");
-    await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("camera_192_168_1_30_p554"),
+    await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("Камера 192.168.1.30"),
       "Discovery result did not move the imported camera into the added-cameras table");
     assert.match(await page.locator("#discovery-rtsp-added").textContent(), /Добавлена/, 
       "Imported camera must be marked as added in the discovery table");

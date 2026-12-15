@@ -2398,8 +2398,8 @@
         device.vendor = device.rtsp.map(function (item) { return item.vendor; }).find(Boolean) || null;
         return device;
       });
-      $("discovery-status").textContent = "Поиск завершён.";
-      progressStage = "Поиск завершён";
+      $("discovery-status").textContent = "";
+      progressStage = "";
       updateDiscoveryProgress();
       $("discovery-onvif-list").innerHTML = onvifDevices.map(function (device) {
         var xaddr = (device.xaddrs || [])[0] || "";

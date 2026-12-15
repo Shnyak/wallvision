@@ -174,7 +174,7 @@ async function main() {
               ssid: "Office", wifi_signal: 90, wifi_security: "WPA3", ipv4_method: "auto",
               addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
             }, {
-              interface: "eth0", kind: "ethernet", state: "disconnected",
+              interface: "eth0", kind: "ethernet", state: "connected",
               connection: null, mac: "02:00:00:00:50:01", driver: "test",
               ssid: null, wifi_signal: null, wifi_security: null,
               addresses: [], gateway: null, routes: [], ipv4_method: null

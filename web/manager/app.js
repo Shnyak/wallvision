@@ -543,12 +543,13 @@
       button.addEventListener("click", function () {
         var camera = (cameras || []).find(function (item) { return item.id === button.dataset.cameraId; });
         if (!camera) return;
-        editingCamera = camera;
+        editingCamera = camera.id;
         $("camera-id").value = camera.id;
         $("camera-name").value = camera.name || camera.id;
         $("camera-name").readOnly = false;
         $("camera-url").value = camera.url || "";
         $("camera-fullscreen").value = camera.fullscreen_url || "";
+        $("camera-decoder").value = camera.decoder || "auto";
         $("camera-username").value = "";
         $("camera-password").value = "";
         $("camera-credential-profile").value = "";

@@ -125,7 +125,7 @@ pub async fn verify_rtsp_credentials(
         }
     }))
     .buffer_unordered(4)
-    .filter_map(async move |candidate| candidate)
+    .filter_map(|candidate| async move { candidate })
     .collect::<Vec<_>>()
     .await;
     valid.sort_by(|left, right| left.label.cmp(&right.label));

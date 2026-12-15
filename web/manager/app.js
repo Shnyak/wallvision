@@ -2314,17 +2314,14 @@
     var rtspCompleted = false;
     var progressStage = "Обновляю список сетевых интерфейсов";
     var updateDiscoveryProgress = function () {
-      var seconds = Math.floor((Date.now() - discoveryStartedAt) / 1000);
-      var elapsed = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
-      $("discovery-progress").textContent = progressStage + " · ONVIF: " + onvifCompleted + "/" + onvifTotal +
-        " интерфейсов · RTSP: " + (rtspCompleted ? "завершён" : "выполняется") + " · прошло " + elapsed;
+      $("discovery-progress").textContent = progressStage;
     };
     button.disabled = true;
     $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
     $("rtsp-discovery-status").textContent = "Выполняется поиск…";
-    $("discovery-list").textContent = "";
-    $("discovery-added-list").textContent = "";
-    $("discovery-added-details").hidden = true;
+    $("discovery-onvif-list").textContent = "";
+    $("discovery-rtsp-pending").textContent = "";
+    $("discovery-rtsp-added").textContent = "";
     updateDiscoveryProgress();
     progressTimer = window.setInterval(updateDiscoveryProgress, 500);
     try {
@@ -2459,14 +2456,25 @@
       var password = row.querySelector(".discovery-row-password").value;
       var profileId = row.querySelector(".discovery-row-profile").value || null;
       var candidates = device.allCandidates || [];
-      var main = candidates.find(function (item) { return /основн|main/i.test(item.label); }) || candidates[0];
-      var sub = candidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
-      if (!main) { status.textContent = "Ошибка: RTSP-поток не найден"; status.classList.add("error"); failed++; continue; }
-      status.textContent = "Добавление…";
+      if (!candidates.length) { status.textContent = "Ошибка: RTSP-потоки не найдены"; status.classList.add("error"); failed++; continue; }
+      status.textContent = "Проверяю логин и пароль…";
       try {
+        var verification = await api("/api/discovery/rtsp/verify", {
+          method: "POST",
+          body: JSON.stringify({
+            candidates: candidates,
+            username: username,
+            password: password,
+            credential_profile_id: profileId
+          })
+        });
+        var valid = verification.valid_candidates || [];
+        if (!valid.length) throw new Error(verification.error || "Не удалось подтвердить доступ к видеопотоку.");
+        var main = valid.find(function (item) { return /основн|main/i.test(item.label); }) || valid[0];
+        var sub = valid.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
+        var hasSub = sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri);
         var mainUrl = profileId ? main.uri : applyRtspCredentials(main.uri, username, password);
-        var subUrl = sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri)
-          ? (profileId ? sub.uri : applyRtspCredentials(sub.uri, username, password)) : null;
+        var subUrl = hasSub ? (profileId ? sub.uri : applyRtspCredentials(sub.uri, username, password)) : null;
         var payload = {
           name: "Камера " + device.host,
           generate_id: true,
@@ -2475,6 +2483,7 @@
           credential_profile_id: profileId,
           decoder: "auto"
         };
+        status.textContent = "Проверка пройдена. Добавляю камеру…";
         await api("/api/cameras", { method: "POST", body: JSON.stringify(payload) });
         status.textContent = "Добавлена";
         status.classList.remove("error");

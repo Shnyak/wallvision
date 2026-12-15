@@ -502,10 +502,26 @@ fn candidate_paths(vendor: Option<&str>) -> Vec<(&'static str, &'static str)> {
 mod tests {
     use super::{
         candidate_paths, cidr_is_local, detect_vendor, enumerate_hosts,
-        parse_default_route_interface, parse_rtsp_response,
+        parse_default_route_interface, parse_rtsp_response, rtsp_url_with_credentials,
     };
     use crate::http_api::handlers::discovery::{parse_cidr, Ipv4Cidr};
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn rtsp_credentials_are_percent_encoded_without_changing_the_stream_path() {
+        assert_eq!(
+            rtsp_url_with_credentials(
+                "rtsp://192.168.1.20:554/Streaming/Channels/101",
+                "cam user",
+                "p@ss:word",
+            ).unwrap(),
+            "rtsp://cam%20user:p%40ss%3Aword@192.168.1.20:554/Streaming/Channels/101",
+        );
+        assert_eq!(
+            rtsp_url_with_credentials("rtsp://192.168.1.20/live", "", "").unwrap(),
+            "rtsp://192.168.1.20/live",
+        );
+    }
 
     #[test]
     fn default_route_parser_uses_the_interface_from_ip_route_output() {

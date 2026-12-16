@@ -2296,7 +2296,8 @@
   });
   var vendorFromText = function (value) {
     var text = String(value || "").toLowerCase();
-    if (text.indexOf("hikvision") >= 0 || text.indexOf("hik-webs") >= 0 || text.indexOf("hiwatch") >= 0) return "Hikvision";
+    if (text.indexOf("hiwatch") >= 0) return "HiWatch";
+    if (text.indexOf("hikvision") >= 0 || text.indexOf("hik-webs") >= 0) return "Hikvision";
     if (text.indexOf("dahua") >= 0 || text.indexOf("dvr") >= 0) return "Dahua";
     if (text.indexOf("reolink") >= 0) return "Reolink";
     if (text.indexOf("axis") >= 0) return "Axis";
@@ -2357,7 +2358,7 @@
       var score = function (item) { return /sub|low|extra|secondary/i.test(item.name) ? 1 : 0; };
       return score(a) - score(b);
     });
-    return resolved.map(function (item, index) {
+    var candidates = resolved.map(function (item, index) {
       var isSub = /sub|low|extra|secondary/i.test(item.name) || (index > 0 && resolved.length > 1);
       return {
         label: (isSub ? "Дополнительный поток" : "Основной поток") + " · ONVIF" + (item.name ? " · " + item.name : ""),
@@ -2366,6 +2367,7 @@
         vendor: detected
       };
     });
+    return { vendor: detected, candidates: candidates };
   };
   $("discovery-interface").addEventListener("change", updateDiscoverySubnet);
   $("discover-all").addEventListener("click", async function () {
@@ -2554,14 +2556,16 @@
       try {
         if (device.xaddr) {
           try {
-            var onvifCandidates = await authenticatedOnvifCandidates(device, username, password);
-            if (onvifCandidates.length) {
-              candidates = onvifCandidates.concat(candidates).filter(function (candidate, index, all) {
-                return all.findIndex(function (item) { return normalizeRtspIdentity(item.uri) === normalizeRtspIdentity(candidate.uri); }) === index;
-              });
-              var onvifVendor = onvifCandidates.map(function (item) { return item.vendor; }).find(Boolean);
-              if (selectedVendor === "auto" && onvifVendor) effectiveVendor = cameraVendorKey(onvifVendor);
+            var onvifResult = await authenticatedOnvifCandidates(device, username, password);
+            if (selectedVendor === "auto" && onvifResult.vendor) {
+              effectiveVendor = cameraVendorKey(onvifResult.vendor);
             }
+            var onvifCandidates = onvifResult.candidates || [];
+            var detectedPresets = effectiveVendor === "auto" || effectiveVendor === "custom" ? [] :
+              vendorRtspCandidates(effectiveVendor, device.host, (device.rtsp[0] && device.rtsp[0].port) || 554);
+            candidates = onvifCandidates.concat(detectedPresets, candidates).filter(function (candidate, index, all) {
+              return all.findIndex(function (item) { return normalizeRtspIdentity(item.uri) === normalizeRtspIdentity(candidate.uri); }) === index;
+            });
           } catch (_) {
             // ONVIF is optional: vendor RTSP templates and scanned candidates remain available.
           }

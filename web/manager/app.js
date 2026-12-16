@@ -2547,7 +2547,11 @@
           (device.rtsp[0] && device.rtsp[0].port) || 554);
       // Put the selected manufacturer's paths first: a generic /stream1
       // candidate must never outrank a Hikvision /Streaming/Channels/101 path.
-      var candidates = presetCandidates.concat(scannedCandidates).filter(function (candidate, index, all) {
+      var candidates = presetCandidates.map(function (candidate) {
+        return Object.assign({}, candidate, { label: "1 · " + candidate.label });
+      }).concat(scannedCandidates.map(function (candidate) {
+        return Object.assign({}, candidate, { label: "2 · " + candidate.label });
+      })).filter(function (candidate, index, all) {
         return all.findIndex(function (item) {
           return normalizeRtspIdentity(item.uri) === normalizeRtspIdentity(candidate.uri);
         }) === index;
@@ -2563,7 +2567,9 @@
             var onvifCandidates = onvifResult.candidates || [];
             var detectedPresets = effectiveVendor === "auto" || effectiveVendor === "custom" ? [] :
               vendorRtspCandidates(effectiveVendor, device.host, (device.rtsp[0] && device.rtsp[0].port) || 554);
-            candidates = onvifCandidates.concat(detectedPresets, candidates).filter(function (candidate, index, all) {
+            candidates = onvifCandidates.map(function (candidate) {
+              return Object.assign({}, candidate, { label: "0 · " + candidate.label });
+            }).concat(candidates).filter(function (candidate, index, all) {
               return all.findIndex(function (item) { return normalizeRtspIdentity(item.uri) === normalizeRtspIdentity(candidate.uri); }) === index;
             });
           } catch (_) {

@@ -1081,9 +1081,11 @@ async function main() {
     // The added-camera table must expose an editor for the imported camera.
     // Editing must load the persisted streams without exposing saved credentials.
     await page.locator(".discovery-edit-camera").first().click();
-    await waitFor(page, () => !document.querySelector("#camera-form").hidden
-      && document.querySelector("#camera-id").value === importedDiscoveryCamera.id,
-      "Edit action did not open the imported camera in the camera editor");
+    await page.waitForFunction((cameraId) => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-id").value === cameraId, importedDiscoveryCamera.id,
+      { timeout: 10000 }).catch(() => {
+        throw new Error("Edit action did not open the imported camera in the camera editor");
+      });
     assert.equal(await page.locator("#camera-url").inputValue(),
       "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102");
     assert.equal(await page.locator("#camera-fullscreen").inputValue(),

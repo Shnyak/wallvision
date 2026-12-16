@@ -98,6 +98,7 @@ async function main() {
     page.on("pageerror", (error) => browserLifecycle.push("page error: " + error.message));
     const networkApplyRequests = [];
     const rtspDiscoveryRequests = [];
+    const rtspVerificationRequests = [];
     const cameraBridgeValidationRequests = [];
     const cameraBridgeApplyRequests = [];
     const cameraBridgeConfirmRequests = [];
@@ -342,6 +343,7 @@ async function main() {
     await page.route("**/api/discovery/rtsp/verify", async (route) => {
       if (route.request().method() === "POST") {
         const request = route.request().postDataJSON();
+        rtspVerificationRequests.push(request);
         return route.fulfill({
           status: 200, contentType: "application/json",
           body: JSON.stringify({
@@ -1060,6 +1062,13 @@ async function main() {
     await page.locator(".discovery-row-profile").first().selectOption({ label: "Test camera profile · operator" });
     await page.locator(".discovery-device-select").first().check();
     await page.locator("#discovery-add-selected").click();
+    await waitFor(page, () => rtspVerificationRequests.length === 1,
+      "RTSP credential verification was not requested");
+    const verifiedPaths = rtspVerificationRequests[0].candidates.map((candidate) => candidate.path);
+    assert(verifiedPaths.includes("/Streaming/Channels/101"),
+      "Hikvision main-stream preset was not added to verification candidates");
+    assert(verifiedPaths.includes("/Streaming/Channels/102"),
+      "Hikvision sub-stream preset was not added to verification candidates");
     await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30"),
       "Bulk camera import did not create the selected camera");
     await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("Камера 192.168.1.30"),

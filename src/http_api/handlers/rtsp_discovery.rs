@@ -77,7 +77,6 @@ pub struct RtspDiscoveryResponse {
     pub elapsed_ms: u64,
 }
 
-
 #[derive(Debug, Deserialize)]
 pub struct RtspCredentialCheckRequest {
     pub candidates: Vec<RtspStreamCandidate>,

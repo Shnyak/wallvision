@@ -512,7 +512,10 @@
           escapeAttr(device.host) + '"></td><td>' + escapeHtml(device.host) + '</td><td><input class="discovery-row-username" autocomplete="username" placeholder="Логин"></td>' +
           '<td><input class="discovery-row-password" type="password" autocomplete="new-password" placeholder="Пароль"></td>' +
           '<td><select class="discovery-row-profile"><option value="">Ввести вручную</option>' + profiles + '</select></td>' +
-          '<td class="discovery-row-status muted">Ожидает добавления</td></tr>');
+          '<td><select class="discovery-row-vendor" aria-label="Производитель камеры">' +
+          cameraVendorOptions.map(function (option) { return '<option value="' + option[0] + '"' +
+            (option[0] === cameraVendorKey(device.vendor) ? ' selected' : '') + '>' + escapeHtml(option[1]) + '</option>'; }).join("") +
+          '</select></td><td class="discovery-row-status muted">Ожидает добавления</td></tr>');
       }
     });
     (cameras || []).forEach(function (camera) {
@@ -2293,12 +2296,76 @@
   });
   var vendorFromText = function (value) {
     var text = String(value || "").toLowerCase();
-    if (text.indexOf("hikvision") >= 0 || text.indexOf("hik-webs") >= 0) return "Hikvision";
+    if (text.indexOf("hikvision") >= 0 || text.indexOf("hik-webs") >= 0 || text.indexOf("hiwatch") >= 0) return "Hikvision";
     if (text.indexOf("dahua") >= 0 || text.indexOf("dvr") >= 0) return "Dahua";
     if (text.indexOf("reolink") >= 0) return "Reolink";
     if (text.indexOf("axis") >= 0) return "Axis";
     if (text.indexOf("uniview") >= 0 || text.indexOf("unv") >= 0) return "Uniview";
+    if (text.indexOf("tapo") >= 0 || text.indexOf("tp-link") >= 0 || text.indexOf("tplink") >= 0) return "TP-Link / Tapo";
     return null;
+  };
+  var cameraVendorOptions = [
+    ["auto", "Автоопределение"], ["hikvision", "Hikvision"], ["hiwatch", "HiWatch"],
+    ["dahua", "Dahua"], ["uniview", "Uniview"], ["reolink", "Reolink"],
+    ["tplink", "TP-Link / Tapo"], ["axis", "Axis"], ["generic", "Универсальный RTSP"],
+    ["custom", "Вручную"]
+  ];
+  var cameraVendorKey = function (vendor) {
+    var value = String(vendor || "").toLowerCase();
+    if (value === "hiwatch") return "hiwatch";
+    if (value === "hikvision") return "hikvision";
+    if (value === "dahua") return "dahua";
+    if (value === "uniview") return "uniview";
+    if (value === "reolink") return "reolink";
+    if (value.indexOf("tp-link") >= 0 || value.indexOf("tapo") >= 0) return "tplink";
+    if (value === "axis") return "axis";
+    return "auto";
+  };
+  var vendorRtspCandidates = function (vendor, host, port) {
+    var root = "rtsp://" + host + ":" + (port || 554);
+    var paths = {
+      hikvision: [["Основной поток", "/Streaming/Channels/101"], ["Дополнительный поток", "/Streaming/Channels/102"]],
+      hiwatch: [["Основной поток", "/Streaming/Channels/101"], ["Дополнительный поток", "/Streaming/Channels/102"]],
+      dahua: [["Основной поток", "/cam/realmonitor?channel=1&subtype=0"], ["Дополнительный поток", "/cam/realmonitor?channel=1&subtype=1"]],
+      uniview: [["Основной поток", "/unicast/c1/s0/live"], ["Дополнительный поток", "/unicast/c1/s1/live"]],
+      reolink: [["Основной поток", "/h264Preview_01_main"], ["Дополнительный поток", "/h264Preview_01_sub"]],
+      tplink: [["Основной поток", "/stream1"], ["Дополнительный поток", "/stream2"]],
+      axis: [["Основной поток", "/axis-media/media.amp"]],
+      generic: [["Основной поток", "/stream1"], ["Дополнительный поток", "/stream2"]]
+    };
+    return (paths[vendor] || paths.generic).map(function (item) {
+      return { label: item[0] + " · шаблон", path: item[1], uri: root + item[1] };
+    });
+  };
+  var authenticatedOnvifCandidates = async function (device, username, password) {
+    if (!device.xaddr) return [];
+    var credentials = { xaddr: device.xaddr, username: username || null, password: password || null };
+    var info = await api("/api/discovery/onvif/device-info", { method: "POST", body: JSON.stringify(credentials) });
+    var profiles = await api("/api/discovery/onvif/profiles", { method: "POST", body: JSON.stringify(credentials) });
+    var resolved = [];
+    for (const profile of (profiles.profiles || []).slice(0, 8)) {
+      try {
+        var stream = await api("/api/discovery/onvif/stream-uri", {
+          method: "POST",
+          body: JSON.stringify(Object.assign({}, credentials, { profile_token: profile.token }))
+        });
+        if (stream.uri) resolved.push({ name: profile.name || "", uri: stream.uri, token: profile.token });
+      } catch (_) {}
+    }
+    var detected = vendorFromText([info.manufacturer, info.model, info.hardware_id].filter(Boolean).join(" "));
+    resolved.sort(function (a, b) {
+      var score = function (item) { return /sub|low|extra|secondary/i.test(item.name) ? 1 : 0; };
+      return score(a) - score(b);
+    });
+    return resolved.map(function (item, index) {
+      var isSub = /sub|low|extra|secondary/i.test(item.name) || (index > 0 && resolved.length > 1);
+      return {
+        label: (isSub ? "Дополнительный поток" : "Основной поток") + " · ONVIF" + (item.name ? " · " + item.name : ""),
+        path: (new URL(item.uri)).pathname,
+        uri: item.uri,
+        vendor: detected
+      };
+    });
   };
   $("discovery-interface").addEventListener("change", updateDiscoverySubnet);
   $("discover-all").addEventListener("click", async function () {
@@ -2398,7 +2465,11 @@
       });
       var rtspDevices = Object.keys(rtspByHost).sort().map(function (host) {
         var device = rtspByHost[host];
-        device.vendor = device.rtsp.map(function (item) { return item.vendor; }).find(Boolean) || null;
+        var onvif = onvifByHost[host];
+        device.xaddr = onvif && (onvif.xaddrs || [])[0] || null;
+        device.onvif = !!onvif;
+        device.vendor = device.rtsp.map(function (item) { return item.vendor; }).find(Boolean) ||
+          (onvif && onvif.vendor) || null;
         return device;
       });
       var scannedNetworks = interfaces.length || 1;
@@ -2465,14 +2536,38 @@
       var username = row.querySelector(".discovery-row-username").value.trim();
       var password = row.querySelector(".discovery-row-password").value;
       var profileId = row.querySelector(".discovery-row-profile").value || null;
-      var candidates = device.allCandidates || [];
-      if (!candidates.length) { status.textContent = "Ошибка: RTSP-потоки не найдены"; status.classList.add("error"); failed++; continue; }
-      status.textContent = "Проверяю логин и пароль…";
+      var selectedVendor = row.querySelector(".discovery-row-vendor").value;
+      var detectedVendor = cameraVendorKey(device.vendor);
+      var effectiveVendor = selectedVendor === "auto" ? detectedVendor : selectedVendor;
+      var candidates = (device.allCandidates || []).slice();
+      if (effectiveVendor !== "custom") {
+        vendorRtspCandidates(effectiveVendor === "auto" ? "generic" : effectiveVendor, device.host,
+          (device.rtsp[0] && device.rtsp[0].port) || 554).forEach(function (candidate) {
+          if (!candidates.some(function (item) { return normalizeRtspIdentity(item.uri) === normalizeRtspIdentity(candidate.uri); })) candidates.push(candidate);
+        });
+      }
+      status.textContent = device.xaddr ? "Проверяю ONVIF с указанными учётными данными…" : "Подготавливаю RTSP-шаблоны…";
       try {
+        if (device.xaddr) {
+          try {
+            var onvifCandidates = await authenticatedOnvifCandidates(device, username, password);
+            if (onvifCandidates.length) {
+              candidates = onvifCandidates.concat(candidates).filter(function (candidate, index, all) {
+                return all.findIndex(function (item) { return normalizeRtspIdentity(item.uri) === normalizeRtspIdentity(candidate.uri); }) === index;
+              });
+              var onvifVendor = onvifCandidates.map(function (item) { return item.vendor; }).find(Boolean);
+              if (selectedVendor === "auto" && onvifVendor) effectiveVendor = cameraVendorKey(onvifVendor);
+            }
+          } catch (_) {
+            // ONVIF is optional: vendor RTSP templates and scanned candidates remain available.
+          }
+        }
+        if (!candidates.length) throw new Error("Не удалось сформировать RTSP-кандидаты. Выберите производителя или режим «Вручную».");
+        status.textContent = "Проверяю основной и дополнительный потоки…";
         var verification = await api("/api/discovery/rtsp/verify", {
           method: "POST",
           body: JSON.stringify({
-            candidates: candidates,
+            candidates: candidates.slice(0, 24),
             username: username,
             password: password,
             credential_profile_id: profileId
@@ -2480,7 +2575,8 @@
         });
         var valid = verification.valid_candidates || [];
         if (!valid.length) throw new Error(verification.error || "Не удалось подтвердить доступ к видеопотоку.");
-        var main = valid.find(function (item) { return /основн|main/i.test(item.label); }) || valid[0];
+        var main = valid.find(function (item) { return /основн|main/i.test(item.label); }) ||
+          valid.find(function (item) { return !/дополнительн|sub/i.test(item.label); }) || valid[0];
         var sub = valid.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
         var hasSub = sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri);
         var mainUrl = profileId ? main.uri : applyRtspCredentials(main.uri, username, password);

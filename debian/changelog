@@ -1,3 +1,15 @@
+wallvision (0.5.5-1) unstable; urgency=medium
+
+  * Merge ONVIF and RTSP discovery by device address and use authenticated
+    ONVIF device information, media profiles and stream URIs when available.
+  * Add manufacturer presets and a per-camera override for Hikvision, HiWatch,
+    Dahua, Uniview, Reolink, TP-Link/Tapo, Axis and generic RTSP devices.
+  * Verify both main and sub streams independently and retain the correct
+    low-resolution grid / high-resolution fullscreen mapping.
+  * Keep ONVIF optional and fall back to vendor RTSP templates when unavailable.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 16 Dec 2026 11:00:00 +0300
+
 wallvision (0.5.4-1) unstable; urgency=medium
 
   * Stabilize Wi-Fi scanning by explicitly triggering NetworkManager scans and

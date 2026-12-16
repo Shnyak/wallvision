@@ -353,11 +353,11 @@ async function main() {
         return route.fulfill({
           status: 200, contentType: "application/json",
           body: JSON.stringify({
-            valid_candidates: (request.candidates || []).map((candidate) => ({
-              ...candidate,
-              label: candidate.label,
-              uri: candidate.uri
-            }))
+            // Mirror the backend's deterministic label sort before the UI
+            // chooses main/sub; priority prefixes must survive this ordering.
+            valid_candidates: (request.candidates || []).slice()
+              .sort((left, right) => left.label < right.label ? -1 : left.label > right.label ? 1 : 0)
+              .map((candidate) => ({ ...candidate, label: candidate.label, uri: candidate.uri }))
           })
         });
       }

@@ -1067,9 +1067,12 @@ async function main() {
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
     await page.locator(".discovery-row-profile").first().selectOption({ label: "Test camera profile · operator" });
     await page.locator(".discovery-device-select").first().check();
+    assert.equal(await page.locator(".discovery-row-vendor").first().inputValue(), "hikvision",
+      "ONVIF vendor discovery must preselect the Hikvision preset for the matching RTSP device");
     await page.locator("#discovery-add-selected").click();
-    await waitFor(page, () => rtspVerificationRequests.length === 1,
-      "RTSP credential verification was not requested");
+    await waitFor(page, () => document.querySelector(".discovery-row-status")?.textContent === "Добавлена",
+      "RTSP credential verification and camera import did not complete");
+    assert.equal(rtspVerificationRequests.length, 1, "RTSP credential verification must run exactly once");
     const verifiedPaths = rtspVerificationRequests[0].candidates.map((candidate) => candidate.path);
     assert(verifiedPaths.includes("/Streaming/Channels/101"),
       "Hikvision main-stream preset was not added to verification candidates");

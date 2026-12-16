@@ -1,27 +1,37 @@
-# RTSP discovery
+# RTSP discovery and camera import
 
-WallVision provides an explicit, bounded RTSP discovery operation for local IPv4 networks.
+WallVision discovers local RTSP endpoints without attempting credentials. The Web Manager merges RTSP and ONVIF discovery by IPv4 address, then lets the operator select a manufacturer preset for each device.
 
-## API
+## Import flow
 
-- `POST /api/discovery/rtsp`
-- Request fields:
-  - `interface`: optional network interface name. If omitted together with `subnet` and `additional_cidrs`, WallVision derives the interface from the IPv4 default route.
-  - `subnet`: optional IPv4 CIDR to scan instead of the selected interface's directly connected subnet.
-  - `additional_cidrs`: optional list of additional IPv4 CIDRs.
-  - `ports`: optional list of 1–8 TCP ports; defaults to 554, 8554 and 10554.
-  - `timeout_ms`: optional per-connect/read timeout, clamped to 250–2000 ms; default 900 ms.
+1. RTSP discovery identifies reachable RTSP endpoints and returns candidate paths.
+2. When WS-Discovery found the same host, its ONVIF XAddr is attached to the RTSP result.
+3. After the operator supplies credentials, WallVision tries authenticated ONVIF device information, media profiles and GetStreamUri calls.
+4. If ONVIF is unavailable, disabled, or rejected by the camera, the selected manufacturer preset contributes RTSP path candidates.
+5. FFprobe verifies each candidate independently. A camera is imported only when at least one video stream opens successfully.
 
-## Safety and limits
+ONVIF is a protocol, not a manufacturer. It is an optional authenticated source of model and stream metadata; it is not required for RTSP discovery or import.
 
-- Only RFC1918 and IPv4 link-local ranges are accepted.
-- At most 4096 unique IPv4 hosts and 8 ports are scanned per request.
-- At most one RTSP scan runs at a time; probes use bounded concurrency.
-- The probe sends an unauthenticated RTSP OPTIONS request only. It does not guess passwords or issue camera-control commands.
-- The result is a server response and optional vendor hint. A suggested stream path is not proof that the stream exists or that the supplied credentials work.
+## Manufacturer presets
 
-## Suggested stream paths
+- Hikvision and HiWatch: /Streaming/Channels/101 (main) and /Streaming/Channels/102 (sub).
+- Dahua: /cam/realmonitor?channel=1&subtype=0 (main) and subtype=1 (sub).
+- Uniview: /unicast/c1/s0/live (main) and /unicast/c1/s1/live (sub).
+- Reolink: /h264Preview_01_main and /h264Preview_01_sub.
+- TP-Link/Tapo: /stream1 and /stream2.
+- Axis: /axis-media/media.amp.
+- Generic RTSP: /stream1 and /stream2.
 
-Known Server headers may produce vendor-specific candidates for Hikvision, Dahua, Reolink, Axis and Uniview. Unknown servers receive generic candidates. The Web Manager can transfer a candidate into the camera editor or copy the host/RTSP port into the NVR setup form.
+Presets are candidates, not guarantees: camera firmware, channel number, permissions and stream configuration can change the paths. The operator can override automatic detection or select custom candidates.
 
-RTSP username and password are entered separately in the camera editor and encoded into the stream URI when saved. API responses mask stored credentials.
+## Stream mapping
+
+When both streams pass verification, WallVision saves the sub stream as camera.url for normal multi-camera viewing and the main stream as camera.fullscreen_url for fullscreen. If only one stream is available, it is saved as the normal stream and fullscreen falls back to it.
+
+## Security
+
+- Discovery and RTSP verification are restricted to private and link-local IPv4 networks.
+- ONVIF requests are sent only to the literal private IPv4 XAddr returned by discovery.
+- Credentials are supplied by the operator or resolved server-side from a saved credential profile.
+- Credentials are not included in discovery results or diagnostic logs.
+- ONVIF is attempted only with explicitly supplied credentials; no password guessing is performed.

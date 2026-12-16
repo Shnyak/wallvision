@@ -98,6 +98,7 @@ async function main() {
     page.on("pageerror", (error) => browserLifecycle.push("page error: " + error.message));
     const networkApplyRequests = [];
     const rtspDiscoveryRequests = [];
+    const rtspVerificationRequests = [];
     const cameraBridgeValidationRequests = [];
     const cameraBridgeApplyRequests = [];
     const cameraBridgeConfirmRequests = [];
@@ -295,11 +296,17 @@ async function main() {
       if (route.request().method() === "POST") {
         return route.fulfill({
           status: 200, contentType: "application/json",
-          body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [] })
+          body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [{
+            host: "192.168.1.30", xaddrs: ["http://192.168.1.30/onvif/device_service"],
+            types: "NetworkVideoTransmitter", scopes: "onvif://www.onvif.org/name/Hikvision Camera"
+          }] })
         });
       }
       return route.continue();
     });
+    await page.route("**/api/discovery/onvif/device-info", async (route) => route.fulfill({
+      status: 401, contentType: "application/json", body: JSON.stringify({ error: "ONVIF auth unavailable in this test" })
+    }));
     await page.route("**/api/discovery/nvr/channels", async (route) => {
       if (route.request().method() === "POST"
           && route.request().postDataJSON()?.host === "192.168.50.20") {
@@ -325,13 +332,13 @@ async function main() {
           body: JSON.stringify({
             scanned_hosts: 254, scanned_ports: 3, scanned_targets: 762, elapsed_ms: 320,
             devices: [{
-              host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
-              vendor: "Hikvision", requires_auth: true,
+              host: "192.168.1.30", port: 554, status_code: 401, server: "Generic RTSP",
+              vendor: null, requires_auth: true,
               candidates: [
-                { label: "Основной поток", path: "/Streaming/Channels/101",
-                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" },
-                { label: "Дополнительный поток", path: "/Streaming/Channels/102",
-                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/102" }
+                { label: "Основной поток", path: "/stream1",
+                  uri: "rtsp://192.168.1.30:554/stream1" },
+                { label: "Дополнительный поток", path: "/stream2",
+                  uri: "rtsp://192.168.1.30:554/stream2" }
               ]
             }]
           })
@@ -342,14 +349,15 @@ async function main() {
     await page.route("**/api/discovery/rtsp/verify", async (route) => {
       if (route.request().method() === "POST") {
         const request = route.request().postDataJSON();
+        rtspVerificationRequests.push(request);
         return route.fulfill({
           status: 200, contentType: "application/json",
           body: JSON.stringify({
-            valid_candidates: (request.candidates || []).map((candidate) => ({
-              ...candidate,
-              label: candidate.label,
-              uri: candidate.uri
-            }))
+            // Mirror the backend's deterministic label sort before the UI
+            // chooses main/sub; priority prefixes must survive this ordering.
+            valid_candidates: (request.candidates || []).slice()
+              .sort((left, right) => left.label < right.label ? -1 : left.label > right.label ? 1 : 0)
+              .map((candidate) => ({ ...candidate, label: candidate.label, uri: candidate.uri }))
           })
         });
       }
@@ -1059,7 +1067,17 @@ async function main() {
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
     await page.locator(".discovery-row-profile").first().selectOption({ label: "Test camera profile · operator" });
     await page.locator(".discovery-device-select").first().check();
+    assert.equal(await page.locator(".discovery-row-vendor").first().inputValue(), "hikvision",
+      "ONVIF vendor discovery must preselect the Hikvision preset for the matching RTSP device");
     await page.locator("#discovery-add-selected").click();
+    await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("Камера 192.168.1.30"),
+      "RTSP credential verification and camera import did not complete");
+    assert.equal(rtspVerificationRequests.length, 1, "RTSP credential verification must run exactly once");
+    const verifiedPaths = rtspVerificationRequests[0].candidates.map((candidate) => candidate.path);
+    assert(verifiedPaths.includes("/Streaming/Channels/101"),
+      "Hikvision main-stream preset was not added to verification candidates");
+    assert(verifiedPaths.includes("/Streaming/Channels/102"),
+      "Hikvision sub-stream preset was not added to verification candidates");
     await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30"),
       "Bulk camera import did not create the selected camera");
     await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("Камера 192.168.1.30"),

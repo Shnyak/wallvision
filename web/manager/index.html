@@ -331,7 +331,7 @@
       </section>
 
       <section id="tab-discovery" class="tab-page" hidden>
-        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">Единый поиск ONVIF и RTSP в выбранных сетях</p></div></div>
+        <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">Поиск RTSP-устройств и необязательное ONVIF-определение модели и потоков</p></div></div>
         <div class="panel discovery-form">
           <div class="discovery-search-row">
             <label>Сетевой адаптер<select id="discovery-interface"><option value="all">Все</option></select></label>
@@ -344,15 +344,15 @@
         </div>
         <section class="panel">
           <h2>Найденные устройства · ONVIF</h2>
-          <p class="muted">Устройства, обнаруженные через ONVIF. Добавление и настройка выполняются отдельно для каждого устройства.</p>
+          <p class="muted">ONVIF — дополнительный способ получить модель и реальные URI потоков после ввода логина и пароля. Камеры без ONVIF добавляются через шаблоны производителя.</p>
           <div id="discovery-onvif-list" class="list"></div>
         </section>
         <section class="panel">
           <h2>Найденные устройства · RTSP</h2>
-          <p class="muted">Проверка учётных данных выполняется для каждой выбранной камеры отдельно. Ошибка одной камеры не мешает добавлению остальных.</p>
+          <p class="muted">Введите учётные данные. WallVision попробует получить модель и оба потока через ONVIF; если он отключён, используйте шаблон производителя. Перед добавлением проверяется доступность каждого потока.</p>
           <div class="discovery-table-wrap">
             <table class="discovery-table">
-              <thead><tr><th>Добавить</th><th>IP-адрес</th><th>Логин</th><th>Пароль</th><th>Сохранённый пароль</th><th>Результат</th></tr></thead>
+              <thead><tr><th>Добавить</th><th>IP-адрес</th><th>Логин</th><th>Пароль</th><th>Сохранённый пароль</th><th>Производитель / шаблон</th><th>Результат</th></tr></thead>
               <tbody id="discovery-rtsp-pending"></tbody>
             </table>
           </div>

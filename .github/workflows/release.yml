@@ -87,7 +87,7 @@ jobs:
           echo "$MIRROR" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
           sudo apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+            pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
             libclang-dev libssl-dev clang
       - name: Validate package helpers and manager assets
         run: |

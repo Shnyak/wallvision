@@ -1070,7 +1070,7 @@ async function main() {
     assert.equal(await page.locator(".discovery-row-vendor").first().inputValue(), "hikvision",
       "ONVIF vendor discovery must preselect the Hikvision preset for the matching RTSP device");
     await page.locator("#discovery-add-selected").click();
-    await waitFor(page, () => document.querySelector(".discovery-row-status")?.textContent === "Добавлена",
+    await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("Камера 192.168.1.30"),
       "RTSP credential verification and camera import did not complete");
     assert.equal(rtspVerificationRequests.length, 1, "RTSP credential verification must run exactly once");
     const verifiedPaths = rtspVerificationRequests[0].candidates.map((candidate) => candidate.path);

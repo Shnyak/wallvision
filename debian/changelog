@@ -1,3 +1,19 @@
+wallvision (0.5.4-1) unstable; urgency=medium
+
+  * Stabilize Wi-Fi scanning by explicitly triggering NetworkManager scans and
+    waiting for the discovered BSSID set to settle before returning results.
+  * Redesign camera discovery with a single-line network search form and
+    separate ONVIF and RTSP result tables.
+  * Add per-camera RTSP credential verification with FFprobe before import,
+    independent handling of failures, saved credential profiles and an
+    editable table of configured cameras.
+  * Restrict RTSP verification to private and link-local IPv4 networks,
+    keep credentials server-side and add regression coverage for URL encoding.
+  * Expand browser E2E coverage for network connection cards, RTSP bulk import
+    and the camera edit flow.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Wed, 16 Dec 2026 08:00:00 +0300
+
 wallvision (0.5.3-1) unstable; urgency=medium
 
   * Move the Network page into its own Administration subpage, removing it

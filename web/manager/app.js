@@ -480,37 +480,85 @@
   };
   var refreshDiscoveryCameraStates = function (cameras) {
     var devices = window.wallvisionDiscoveryDevices || [];
-    var pending = $("discovery-list");
-    var addedList = $("discovery-added-list");
-    var addedCount = 0;
+    var pending = $("discovery-rtsp-pending");
+    var added = $("discovery-rtsp-added");
+    var addedRows = [];
+    var pendingRows = [];
+    var matchedCameraIds = [];
     devices.forEach(function (device, deviceIndex) {
-      var card = document.querySelector('[data-discovery-device-index="' + deviceIndex + '"]');
-      if (!card) return;
       var identities = (device.allCandidates || []).map(function (candidate) {
         return normalizeRtspIdentity(candidate.uri);
       }).filter(Boolean);
-      var exists = (cameras || []).some(function (camera) {
+      var existing = (cameras || []).find(function (camera) {
+        var cameraHost = cameraHostAddress(camera.url);
         var cameraIdentities = [camera.url, camera.fullscreen_url].filter(Boolean).map(normalizeRtspIdentity);
-        return cameraIdentities.some(function (identity) { return identity && identities.indexOf(identity) >= 0; });
+        return cameraHost === device.host || cameraIdentities.some(function (identity) {
+          return identity && identities.indexOf(identity) >= 0;
+        });
       });
-      var status = card.querySelector(".discovery-camera-status");
-      if (status) {
-        status.textContent = exists ? "Уже добавлена в WallVision" : "Не добавлена";
-        status.classList.toggle("online", exists);
-        status.classList.toggle("muted", !exists);
-      }
-      if (exists) {
-        addedCount += 1;
-        if (addedList && card.parentElement !== addedList) addedList.appendChild(card);
-      } else if (pending && card.parentElement !== pending) {
-        pending.appendChild(card);
+      if (existing) {
+        matchedCameraIds.push(existing.id);
+        addedRows.push('<tr><td>' + escapeHtml(device.host) + '</td><td>' +
+          escapeHtml(existing.name || existing.id) + '</td><td>' +
+          escapeHtml(device.username || "—") + '</td><td><span class="status-pill active-pill">Добавлена</span></td>' +
+          '<td><button type="button" class="secondary discovery-edit-camera" data-camera-id="' +
+          escapeAttr(existing.id) + '">Изменить</button></td></tr>');
+      } else {
+        var profiles = cameraCredentialProfiles.map(function (profile) {
+          return '<option value="' + escapeAttr(profile.id) + '">' +
+            escapeHtml(profile.name + (profile.username ? " · " + profile.username : "")) + '</option>';
+        }).join("");
+        pendingRows.push('<tr data-discovery-device-index="' + deviceIndex + '"><td><input type="checkbox" class="discovery-device-select" aria-label="Добавить ' +
+          escapeAttr(device.host) + '"></td><td>' + escapeHtml(device.host) + '</td><td><input class="discovery-row-username" autocomplete="username" placeholder="Логин"></td>' +
+          '<td><input class="discovery-row-password" type="password" autocomplete="new-password" placeholder="Пароль"></td>' +
+          '<td><select class="discovery-row-profile"><option value="">Ввести вручную</option>' + profiles + '</select></td>' +
+          '<td class="discovery-row-status muted">Ожидает добавления</td></tr>');
       }
     });
-    var details = $("discovery-added-details");
-    if (details) {
-      details.querySelector("summary").textContent = "Уже добавлены (" + addedCount + ")";
-      details.hidden = addedCount === 0;
-    }
+    (cameras || []).forEach(function (camera) {
+      if (matchedCameraIds.indexOf(camera.id) >= 0) return;
+      var host = cameraHostAddress(camera.url);
+      addedRows.push('<tr><td>' + escapeHtml(host) + '</td><td>' +
+        escapeHtml(camera.name || camera.id) + '</td><td>—</td><td><span class="status-pill active-pill">Добавлена</span></td>' +
+        '<td><button type="button" class="secondary discovery-edit-camera" data-camera-id="' +
+        escapeAttr(camera.id) + '">Изменить</button></td></tr>');
+    });
+    if (pending) pending.innerHTML = pendingRows.join("") || '<tr><td colspan="6" class="muted">Новых RTSP-устройств нет.</td></tr>';
+    if (added) added.innerHTML = addedRows.join("") || '<tr><td colspan="5" class="muted">Камеры ещё не добавлены.</td></tr>';
+    var bulkButton = $("discovery-add-selected");
+    if (bulkButton) bulkButton.disabled = true;
+    Array.prototype.forEach.call(document.querySelectorAll(".discovery-device-select"), function (checkbox) {
+      checkbox.addEventListener("change", function () {
+        bulkButton.disabled = !document.querySelector(".discovery-device-select:checked");
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".discovery-row-profile"), function (select) {
+      select.addEventListener("change", function () {
+        var profile = cameraCredentialProfiles.find(function (item) { return item.id === select.value; });
+        var row = select.closest("tr");
+        if (profile) row.querySelector(".discovery-row-username").value = profile.username || "";
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".discovery-edit-camera"), function (button) {
+      button.addEventListener("click", function () {
+        var camera = (cameras || []).find(function (item) { return item.id === button.dataset.cameraId; });
+        if (!camera) return;
+        editingCamera = camera.id;
+        $("camera-id").value = camera.id;
+        $("camera-name").value = camera.name || camera.id;
+        $("camera-name").readOnly = false;
+        $("camera-url").value = camera.url || "";
+        $("camera-fullscreen").value = camera.fullscreen_url || "";
+        $("camera-decoder").value = camera.decoder || "auto";
+        $("camera-username").value = "";
+        $("camera-password").value = "";
+        $("camera-credential-profile").value = "";
+        $("camera-submit").textContent = "Сохранить изменения";
+        $("camera-form").hidden = false;
+        document.querySelector('#manager-nav [data-tab="cameras"]').click();
+        $("camera-form").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
   };
   var cameraStreamLabel = function (rawUrl) {
     if (!rawUrl) return "Отсутствует";
@@ -1134,6 +1182,18 @@
     renderPanelPresets(); renderVisualPanelGrid(); syncPanelPayloadFields();
   };
   var renderPanelPreview = function () { renderVisualPanelGrid(); syncPanelPayloadFields(); };
+  var networkStateLabel = function (state) {
+    var labels = {
+      connected: "Подключено",
+      disconnected: "Отключено",
+      connecting: "Подключение…",
+      disconnecting: "Отключение…",
+      unavailable: "Недоступен",
+      unmanaged: "Не управляется",
+      "не обнаружен": "Не обнаружен"
+    };
+    return labels[state] || state || "Неизвестно";
+  };
   var loadNetwork = async function () {
     var data = await api("/api/network");
     $("network-message").textContent = data.message || (data.available ? "NetworkManager доступен. Показаны все обнаруженные адаптеры." : "NetworkManager недоступен.");
@@ -1148,53 +1208,55 @@
       return Number(right.active) - Number(left.active) ||
         String(left.name).localeCompare(String(right.name));
     });
-    var ethernetDevices = networkDevices.filter(function (device) {
-      return device.kind === "ethernet" || device.kind === "802-3-ethernet";
+    var activeNetworkDevices = networkDevices.filter(function (device) {
+      return (device.kind === "ethernet" || device.kind === "802-3-ethernet" || device.kind === "wifi") &&
+        device.state === "connected";
     }).sort(function (left, right) {
-      return (left.interface === "eth0" ? -1 : right.interface === "eth0" ? 1 : left.interface.localeCompare(right.interface));
+      var leftRank = left.interface === "eth0" ? 0 : left.interface === "wlan0" ? 1 : 2;
+      var rightRank = right.interface === "eth0" ? 0 : right.interface === "wlan0" ? 1 : 2;
+      return leftRank - rightRank || left.interface.localeCompare(right.interface);
     });
-    $("network-devices").innerHTML = ethernetDevices.map(function (device) {
-      var connected = device.state === "connected";
+    var renderNetworkDetails = function (device) {
       var ipv4 = (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || "";
-      var method = device.ipv4_method === "manual" ? "Статический" :
+      var method = device.ipv4_method === "manual" ? "Статика" :
         device.ipv4_method === "auto" ? "DHCP" : "не определён";
-      var canConfigure = connected && !!device.mac;
+      var gateway = device.gateway || "—";
+      var mac = device.mac || "—";
+      var signal = device.kind === "wifi" && device.wifi_signal != null ? device.wifi_signal + "%" : "—";
+      return "IP: " + (ipv4 ? formatNetworkAddress(ipv4) : "—") +
+        " · шлюз: " + gateway + " · " + method + " · MAC: " + mac + " · сигнал: " + signal;
+    };
+    $("network-devices").innerHTML = activeNetworkDevices.map(function (device) {
+      var isWifi = device.kind === "wifi";
+      var title = isWifi
+        ? "Wi-Fi · " + (device.ssid || device.interface)
+        : "Ethernet · " + device.interface;
       return '<article class="list-item network-connection-card"><div class="network-card-info">' +
-        '<div class="network-card-title"><strong>Ethernet · ' + escapeHtml(device.interface) + '</strong>' +
-        '<span class="status-pill ' + (connected ? "active-pill" : "") + '">' + escapeHtml(device.state) + '</span></div>' +
+        '<div class="network-card-title"><strong>' + escapeHtml(title) + '</strong>' +
+        '<span class="status-pill active-pill">' + escapeHtml(networkStateLabel(device.state)) + '</span></div>' +
         '<small>' + escapeHtml(device.connection || "Нет активного подключения") + '</small>' +
-        '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
-        (device.gateway ? '<small>Шлюз: ' + escapeHtml(device.gateway) + '</small>' : '') +
-        (device.mac ? '<small>MAC: ' + escapeHtml(device.mac) + '</small>' : '') +
+        '<small class="network-connection-details">' + escapeHtml(renderNetworkDetails(device)) + '</small>' +
         '</div><div class="actions network-card-actions">' +
-        (canConfigure ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
+        (device.mac ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(device.interface) + '">Настроить</button>' : '') +
         '</div></article>';
-    }).join("") || '<p class="muted">Ethernet-адаптеры не обнаружены.</p>';
-    $("network-saved-profiles").innerHTML = savedWifiProfiles.map(function (profile) {
+    }).join("") || '<p class="muted">Активных сетевых подключений нет.</p>';
+    var inactiveWifiProfiles = savedWifiProfiles.filter(function (profile) { return !profile.active; });
+    $("network-saved-profiles").innerHTML = inactiveWifiProfiles.map(function (profile) {
       var device = networkDevices.find(function (item) { return item.interface === profile.interface; });
-      var ipv4 = profile.active && device
-        ? (device.addresses || []).find(function (address) { return /^\d+\.\d+\.\d+\.\d+\//.test(address); }) || ""
-        : "";
-      var method = profile.ipv4_method === "manual" ? "Статический" :
+      var method = profile.ipv4_method === "manual" ? "Статика" :
         profile.ipv4_method === "auto" ? "DHCP" : "не определён";
-      var lifecycleActions = profile.active
-        ? '<button type="button" class="secondary" data-profile-disconnect="' + escapeAttr(profile.uuid) + '">Отключиться</button>' +
-          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>' +
-          (device && device.mac ? '<button type="button" class="secondary" data-network-interface="' + escapeAttr(profile.interface) + '">Настроить</button>' : '')
-        : '<button type="button" data-profile-connect="' + escapeAttr(profile.uuid) + '">Подключить</button>' +
-          '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>';
+      var lifecycleActions =
+        '<button type="button" data-profile-connect="' + escapeAttr(profile.uuid) + '">Подключить</button>' +
+        '<button type="button" class="secondary" data-profile-forget="' + escapeAttr(profile.uuid) + '" data-profile-name="' + escapeAttr(profile.name) + '">Забыть</button>';
       return '<article class="list-item network-connection-card"><div class="network-card-info">' +
         '<div class="network-card-title"><strong>' + escapeHtml(profile.name) + '</strong>' +
-        (profile.active ? '<span class="status-pill active-pill">Подключено</span>' : '<span class="status-pill">Сохранена</span>') + '</div>' +
+        '<span class="status-pill">Сохранена</span></div>' +
         '<small>Wi-Fi · ' + escapeHtml(profile.interface || "адаптер не указан") +
         (profile.autoconnect ? ' · автоподключение' : ' · автоподключение выключено') + '</small>' +
-        '<small>IP: ' + escapeHtml(ipv4 ? formatNetworkAddress(ipv4) : "—") + ' · ' + escapeHtml(method) + '</small>' +
-        (device && device.wifi_signal != null && profile.active ? '<small>Сигнал: ' + escapeHtml(device.wifi_signal + "%") + '</small>' : '') +
-        '<details class="network-profile-extra"><summary>Дополнительно</summary><label>Приоритет автоподключения<input type="number" min="-999" max="999" value="' +
-        escapeAttr(profile.priority) + '" data-profile-priority="' + escapeAttr(profile.uuid) + '"></label>' +
-        '<button type="button" class="secondary" data-profile-save="' + escapeAttr(profile.uuid) + '">Сохранить приоритет</button></details>' +
+        '<small class="network-connection-details">IP: — · шлюз: — · ' + escapeHtml(method) +
+        ' · MAC: ' + escapeHtml(device && device.mac ? device.mac : "—") + ' · сигнал: —</small>' +
         '</div><div class="actions network-card-actions">' + lifecycleActions + '</div></article>';
-    }).join("") || '<p class="muted">Сохранённых Wi-Fi сетей пока нет. Нажмите «Найти Wi-Fi», чтобы добавить сеть.</p>';
+    }).join("") || '<p class="muted">Сохранённых неактивных Wi-Fi профилей нет.</p>';
     var configurable = networkDevices.filter(function (device) {
       return (device.kind === "wifi" || device.kind === "ethernet") && device.state !== "не обнаружен" && !!device.mac;
     });
@@ -1323,7 +1385,6 @@
     $("network-ipv6-method").value = "auto";
     $("network-ipv4-metric").value = "100";
     $("network-ipv6-metric").value = "100";
-    $("network-autoconnect-priority").value = "100";
     $("network-config-error").textContent = "";
     var isWifi = device.kind === "wifi";
     $("network-ssid-wrap").hidden = !isWifi;
@@ -1420,7 +1481,7 @@
       kind: kind,
       ipv4: ipv4,
       ipv6: ipv6,
-      autoconnect_priority: Number($("network-autoconnect-priority").value || 0)
+      autoconnect_priority: 100
     };
     if (kind === "wifi") {
       payload.ssid = $("network-config-ssid").value.trim();
@@ -1547,15 +1608,6 @@
       }
       await loadNetwork();
       toast("Правило DNAT отключено.");
-    } catch (error) { toast(error.message || String(error), true); }
-  };
-  var saveNetworkProfilePriority = async function (uuid, input) {
-    try {
-      await api("/api/network/profiles/" + encodeURIComponent(uuid), {
-        method: "PUT", body: JSON.stringify({ priority: Number(input.value) })
-      });
-      toast("Приоритет автоподключения сохранён.");
-      await loadNetwork();
     } catch (error) { toast(error.message || String(error), true); }
   };
   var connectNetworkProfile = async function (uuid) {
@@ -1920,12 +1972,6 @@
     if (button) deleteNetworkForwarding(button.dataset.forwardingDelete);
   });
   $("network-saved-profiles").addEventListener("click", function (event) {
-    var saveButton = event.target.closest("[data-profile-save]");
-    if (saveButton) {
-      var input = $("network-saved-profiles").querySelector('[data-profile-priority="' + saveButton.dataset.profileSave + '"]');
-      if (input) saveNetworkProfilePriority(saveButton.dataset.profileSave, input);
-      return;
-    }
     var settingsButton = event.target.closest("[data-network-interface]");
     if (settingsButton) {
       var settingsDevice = networkDevices.find(function (item) { return item.interface === settingsButton.dataset.networkInterface; });
@@ -2264,17 +2310,21 @@
     var rtspCompleted = false;
     var progressStage = "Обновляю список сетевых интерфейсов";
     var updateDiscoveryProgress = function () {
-      var seconds = Math.floor((Date.now() - discoveryStartedAt) / 1000);
-      var elapsed = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
-      $("discovery-progress").textContent = progressStage + " · ONVIF: " + onvifCompleted + "/" + onvifTotal +
-        " интерфейсов · RTSP: " + (rtspCompleted ? "завершён" : "выполняется") + " · прошло " + elapsed;
+      var elapsed = Math.max(0, Math.floor((Date.now() - discoveryStartedAt) / 1000));
+      var elapsedText = String(Math.floor(elapsed / 60)).padStart(2, "0") + ":" +
+        String(elapsed % 60).padStart(2, "0");
+      var details = "ONVIF: " + onvifCompleted + "/" + onvifTotal + " интерфейсов · RTSP: " +
+        (rtspCompleted ? "завершён" : "выполняется") + " · прошло " + elapsedText;
+      $("discovery-progress").textContent = progressStage
+        ? progressStage + " · " + details
+        : details;
     };
     button.disabled = true;
     $("discovery-status").textContent = "Обновляю список интерфейсов и запускаю ONVIF + RTSP поиск…";
     $("rtsp-discovery-status").textContent = "Выполняется поиск…";
-    $("discovery-list").textContent = "";
-    $("discovery-added-list").textContent = "";
-    $("discovery-added-details").hidden = true;
+    $("discovery-onvif-list").textContent = "";
+    $("discovery-rtsp-pending").textContent = "";
+    $("discovery-rtsp-added").textContent = "";
     updateDiscoveryProgress();
     progressTimer = window.setInterval(updateDiscoveryProgress, 500);
     try {
@@ -2325,118 +2375,70 @@
       var results = await Promise.all([rtspPromise, onvifPromise]);
       var rtspResult = results[0];
       var onvifResults = results[1];
-      var byHost = {};
+      var onvifByHost = {};
       onvifResults.forEach(function (result) {
         (result.devices || []).forEach(function (device) {
-          var key = device.host;
-          if (!byHost[key]) byHost[key] = { host: key, onvif: null, rtsp: [], xaddr: null };
-          byHost[key].onvif = device;
-          byHost[key].xaddr = (device.xaddrs || [])[0] || byHost[key].xaddr;
+          onvifByHost[device.host] = device;
         });
       });
-      (rtspResult.devices || []).forEach(function (device) {
-        if (!byHost[device.host]) byHost[device.host] = { host: device.host, onvif: null, rtsp: [], xaddr: null };
-        byHost[device.host].rtsp.push(device);
-      });
-      var devices = Object.keys(byHost).sort().map(function (host) {
-        var device = byHost[host];
-        var onvifText = device.onvif ? [device.onvif.types, device.onvif.scopes].filter(Boolean).join(" ") : "";
-        device.vendor = (device.rtsp.map(function (item) { return item.vendor; }).find(Boolean)) || vendorFromText(onvifText);
+      var onvifDevices = Object.keys(onvifByHost).sort().map(function (host) {
+        var device = onvifByHost[host];
+        device.vendor = vendorFromText([device.types, device.scopes].filter(Boolean).join(" "));
         return device;
       });
-      $("discovery-status").textContent = "Готово. Проверено сетей: " + (interfaces.length || 1) +
-        " · RTSP-адресов: " + rtspResult.scanned_hosts + " · найдено устройств: " + devices.length + ".";
-      progressStage = "Готово";
-      updateDiscoveryProgress();
-      var onvifErrors = onvifResults.filter(function (item) { return item.error; }).map(function (item) { return item.error; });
-      $("rtsp-discovery-status").textContent = "RTSP: " + rtspResult.devices.length + " ответов · ONVIF: " +
-        onvifResults.reduce(function (sum, item) { return sum + (item.devices || []).length; }, 0) + " устройств." +
-        (onvifErrors.length ? " Ошибки ONVIF: " + onvifErrors.join("; ") : "");
-      window.wallvisionDiscoveryDevices = devices;
-      $("discovery-list").innerHTML = devices.map(function (device, deviceIndex) {
-        var rtspInfo = device.rtsp.map(function (item) {
-          return "RTSP " + item.port + (item.requires_auth ? " · нужна авторизация" : "");
-        }).join(" · ");
-        var protocolInfo = [device.onvif ? "ONVIF" : null, rtspInfo || (device.rtsp.length ? "RTSP" : null)].filter(Boolean).join(" · ");
-        var sourceInfo = device.rtsp.map(function (item) { return item.server; }).filter(Boolean).join(", ");
-        var candidates = [];
-        device.allCandidates = [];
-        device.rtsp.forEach(function (item, rtspIndex) {
-          (item.candidates || []).forEach(function (candidate, candidateIndex) {
-            device.allCandidates.push({ uri: candidate.uri, label: candidate.label, port: item.port });
-            candidates.push('<button type="button" class="secondary discovery-add-stream" data-device-index="' + deviceIndex +
-              '" data-rtsp-index="' + rtspIndex + '" data-candidate-index="' + candidateIndex + '">' +
-              escapeHtml(candidate.label) + '</button>');
+      var rtspByHost = {};
+      (rtspResult.devices || []).forEach(function (device) {
+        if (!rtspByHost[device.host]) rtspByHost[device.host] = { host: device.host, rtsp: [], allCandidates: [] };
+        rtspByHost[device.host].rtsp.push(device);
+        (device.candidates || []).forEach(function (candidate) {
+          rtspByHost[device.host].allCandidates.push({
+            uri: candidate.uri, path: candidate.path, label: candidate.label, port: device.port
           });
         });
-        var bulkSelector = device.allCandidates.length
-          ? '<label class="discovery-bulk-select"><input type="checkbox" class="discovery-device-select" data-device-index="' + deviceIndex + '"> Добавить в группу</label>'
-          : '';
-        return '<article class="list-item" data-discovery-device-index="' + deviceIndex + '"><div><strong>' + escapeHtml(device.host) + '</strong><small class="discovery-camera-status muted">Не добавлена</small><small>' +
+      });
+      var rtspDevices = Object.keys(rtspByHost).sort().map(function (host) {
+        var device = rtspByHost[host];
+        device.vendor = device.rtsp.map(function (item) { return item.vendor; }).find(Boolean) || null;
+        return device;
+      });
+      var scannedNetworks = interfaces.length || 1;
+      var scannedRtspAddresses = Number(rtspResult.scanned_targets || rtspResult.scanned_ports || 0);
+      var discoveredHosts = {};
+      onvifDevices.forEach(function (device) { discoveredHosts[device.host] = true; });
+      rtspDevices.forEach(function (device) { discoveredHosts[device.host] = true; });
+      var discoveredCount = Object.keys(discoveredHosts).length;
+      $("discovery-status").textContent = "Готово. Проверено сетей: " + scannedNetworks +
+        " · RTSP-адресов: " + scannedRtspAddresses + " · найдено устройств: " + discoveredCount + ".";
+      progressStage = "";
+      updateDiscoveryProgress();
+      $("discovery-onvif-list").innerHTML = onvifDevices.map(function (device) {
+        var xaddr = (device.xaddrs || [])[0] || "";
+        return '<article class="list-item"><div><strong>' + escapeHtml(device.host) + '</strong><small>' +
           escapeHtml(device.vendor || "Производитель не определён") + '</small><small>' +
-          escapeHtml(protocolInfo || "Ответ устройства получен") + '</small>' +
-          (sourceInfo ? '<small>' + escapeHtml(sourceInfo) + '</small>' : '') +
-          (device.onvif && device.onvif.scopes ? '<small>' + escapeHtml(device.onvif.scopes) + '</small>' : '') +
-          '</div><div class="actions">' + bulkSelector + candidates.join("") +
-          '<button type="button" class="secondary discovery-configure" data-device-index="' + deviceIndex + '">Настроить</button></div></article>';
-      }).join("") || '<p class="muted">Устройства не найдены. Проверьте VLAN, multicast и дополнительные подсети.</p>';
-      refreshDiscoveryCameraStates(await api("/api/cameras"));
-      var bulkButton = $("discovery-add-selected");
-      var updateBulkButton = function () {
-        bulkButton.disabled = !document.querySelector(".discovery-device-select:checked");
-      };
-      Array.prototype.forEach.call(document.querySelectorAll(".discovery-device-select"), function (checkbox) {
-        checkbox.addEventListener("change", updateBulkButton);
-      });
-      updateBulkButton();
-      Array.prototype.forEach.call(document.querySelectorAll(".discovery-add-stream"), function (streamButton) {
-        streamButton.addEventListener("click", function () {
-          var device = devices[Number(streamButton.dataset.deviceIndex)];
-          var rtsp = device.rtsp[Number(streamButton.dataset.rtspIndex)];
-          var candidate = rtsp.candidates[Number(streamButton.dataset.candidateIndex)];
-          var mainCandidate = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); }) || candidate;
-          var subCandidate = device.allCandidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
-          if (subCandidate && normalizeRtspIdentity(subCandidate.uri) === normalizeRtspIdentity(mainCandidate.uri)) subCandidate = null;
-          // Open the editor idempotently: clicking the toggle could close it when
-          // a previous edit left the form visible.
-          if (!$("camera-form").hidden) $("camera-cancel").click();
-          $("camera-form").reset();
-          editingCamera = null;
-          $("camera-id").value = makeCameraId();
-          $("camera-name").value = "Камера " + device.host + " (" + mainCandidate.port + ")";
-          $("camera-name").readOnly = false;
-          $("camera-url").value = subCandidate ? subCandidate.uri : mainCandidate.uri;
-          $("camera-username").value = "";
-          $("camera-password").value = "";
-          $("camera-credential-profile").value = "";
-          $("camera-fullscreen").value = subCandidate ? mainCandidate.uri : "";
-          $("camera-submit").textContent = "Сохранить камеру";
-          $("camera-form").hidden = false;
-          document.querySelector('#manager-nav [data-tab="cameras"]').click();
-          $("camera-form").scrollIntoView({ behavior: "auto", block: "start" });
-          toast(subCandidate
-            ? "Подставлены основной и дополнительный RTSP-потоки. Выберите учётные данные и сохраните камеру."
-            : "Подставлен основной RTSP-поток. Дополнительный поток не обнаружен; камера будет добавлена без него.");
-        });
-      });
-      Array.prototype.forEach.call(document.querySelectorAll(".discovery-configure"), function (configureButton) {
-        configureButton.addEventListener("click", function () {
-          var device = devices[Number(configureButton.dataset.deviceIndex)];
-          var firstRtsp = device.rtsp[0];
-          var xaddr = device.xaddr;
+          escapeHtml(device.types || "ONVIF") + '</small><small>' +
+          escapeHtml(device.scopes || "Устройство обнаружено через ONVIF") + '</small></div>' +
+          '<div class="actions"><button type="button" class="secondary onvif-configure" data-host="' +
+          escapeAttr(device.host) + '" data-xaddr="' + escapeAttr(xaddr) + '">Настроить</button></div></article>';
+      }).join("") || '<p class="muted">ONVIF-устройства не найдены.</p>';
+      window.wallvisionDiscoveryDevices = rtspDevices;
+      var cameras = await api("/api/cameras");
+      refreshDiscoveryCameraStates(cameras);
+      Array.prototype.forEach.call(document.querySelectorAll(".onvif-configure"), function (button) {
+        button.addEventListener("click", function () {
+          var device = onvifDevices.find(function (item) { return item.host === button.dataset.host; });
           var httpPort = 80;
-          if (xaddr) {
+          if (button.dataset.xaddr) {
             try {
-              var parsed = new URL(xaddr);
+              var parsed = new URL(button.dataset.xaddr);
               httpPort = parsed.port ? Number(parsed.port) : (parsed.protocol === "https:" ? 443 : 80);
             } catch (_) {}
           }
           $("nvr-panel").hidden = false;
           $("nvr-host").value = device.host;
           $("nvr-http-port").value = httpPort;
-          $("nvr-rtsp-port").value = firstRtsp ? firstRtsp.port : 554;
+          $("nvr-rtsp-port").value = 554;
           $("nvr-vendor").value = device.vendor === "Hikvision" ? "hikvision" : device.vendor === "Dahua" ? "dahua" : "auto";
-          $("nvr-status").textContent = "Выбрано устройство " + device.host + ". Укажите сохранённый набор учётных данных и нажмите «Найти потоки».";
+          $("nvr-status").textContent = "Выбрано ONVIF-устройство " + device.host + ". Укажите учётные данные и нажмите «Найти потоки».";
           $("nvr-panel").scrollIntoView({ behavior: "smooth", block: "center" });
         });
       });
@@ -2450,45 +2452,80 @@
     }
   });
   $("discovery-add-selected").addEventListener("click", async function () {
-    var selected = Array.prototype.slice.call(document.querySelectorAll(".discovery-device-select:checked"));
-    if (!selected.length) return;
+    var rows = Array.prototype.slice.call(document.querySelectorAll("#discovery-rtsp-pending tr"))
+      .filter(function (row) { return row.querySelector(".discovery-device-select:checked"); });
+    if (!rows.length) return;
     var button = this;
     button.disabled = true;
-    $("rtsp-discovery-status").textContent = "Добавляю выбранные камеры…";
-    try {
-      var profileId = $("discovery-credential-profile").value || null;
-      var batch = selected.map(function (checkbox) {
-        var deviceIndex = Number(checkbox.dataset.deviceIndex);
-        var device = window.wallvisionDiscoveryDevices[deviceIndex];
-        var main = device.allCandidates.find(function (item) { return /основн|main/i.test(item.label); })
-          || device.allCandidates[0];
-        var sub = device.allCandidates.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
-        if (!main) throw new Error("У камеры не найден основной RTSP-поток.");
-        return {
-          name: "camera_" + device.host.replace(/[^0-9A-Za-z]+/g, "_") + "_p" + main.port,
+    var added = 0;
+    var failed = 0;
+    for (const row of rows) {
+      var device = window.wallvisionDiscoveryDevices[Number(row.dataset.discoveryDeviceIndex)];
+      var status = row.querySelector(".discovery-row-status");
+      var username = row.querySelector(".discovery-row-username").value.trim();
+      var password = row.querySelector(".discovery-row-password").value;
+      var profileId = row.querySelector(".discovery-row-profile").value || null;
+      var candidates = device.allCandidates || [];
+      if (!candidates.length) { status.textContent = "Ошибка: RTSP-потоки не найдены"; status.classList.add("error"); failed++; continue; }
+      status.textContent = "Проверяю логин и пароль…";
+      try {
+        var verification = await api("/api/discovery/rtsp/verify", {
+          method: "POST",
+          body: JSON.stringify({
+            candidates: candidates,
+            username: username,
+            password: password,
+            credential_profile_id: profileId
+          })
+        });
+        var valid = verification.valid_candidates || [];
+        if (!valid.length) throw new Error(verification.error || "Не удалось подтвердить доступ к видеопотоку.");
+        var main = valid.find(function (item) { return /основн|main/i.test(item.label); }) || valid[0];
+        var sub = valid.find(function (item) { return /дополнительн|sub/i.test(item.label); }) || null;
+        var hasSub = sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri);
+        var mainUrl = profileId ? main.uri : applyRtspCredentials(main.uri, username, password);
+        var subUrl = hasSub ? (profileId ? sub.uri : applyRtspCredentials(sub.uri, username, password)) : null;
+        var payload = {
+          name: "Камера " + device.host,
           generate_id: true,
-          url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? sub.uri : main.uri,
-          fullscreen_url: sub && normalizeRtspIdentity(sub.uri) !== normalizeRtspIdentity(main.uri) ? main.uri : null,
+          url: subUrl || mainUrl,
+          fullscreen_url: subUrl ? mainUrl : null,
           credential_profile_id: profileId,
           decoder: "auto"
         };
-      });
-      var result = await api("/api/cameras/bulk", {
-        method: "POST",
-        body: JSON.stringify({ cameras: batch })
-      });
-      selected.forEach(function (checkbox) { checkbox.checked = false; });
-      await loadCameras();
-      await loadStatus();
-      $("rtsp-discovery-status").textContent = "Добавлено камер: " + result.ids.length +
-        ". Для каждой камеры сохранены доступные основной и дополнительный потоки.";
-      toast("Групповое добавление завершено: " + result.ids.length + " камер.");
-    } catch (error) {
-      $("rtsp-discovery-status").textContent = "Групповое добавление не выполнено: " + error.message;
-      toast(error.message, true);
-    } finally {
-      button.disabled = !document.querySelector(".discovery-device-select:checked");
+        status.textContent = "Проверка пройдена. Добавляю камеру…";
+        await api("/api/cameras", { method: "POST", body: JSON.stringify(payload) });
+        status.textContent = "Добавлена";
+        status.classList.remove("error");
+        added++;
+      } catch (error) {
+        status.textContent = "Ошибка: " + (error.message || String(error));
+        status.classList.add("error");
+        failed++;
+      }
     }
+    var rowErrors = {};
+    rows.forEach(function (row) {
+      var index = Number(row.dataset.discoveryDeviceIndex);
+      var device = window.wallvisionDiscoveryDevices[index];
+      var status = row.querySelector(".discovery-row-status");
+      if (device && status && status.classList.contains("error")) rowErrors[device.host] = status.textContent;
+    });
+    await loadCameras();
+    await loadStatus();
+    var cameras = await api("/api/cameras");
+    refreshDiscoveryCameraStates(cameras);
+    Array.prototype.forEach.call(document.querySelectorAll("#discovery-rtsp-pending tr"), function (row) {
+      var device = window.wallvisionDiscoveryDevices[Number(row.dataset.discoveryDeviceIndex)];
+      var status = row.querySelector(".discovery-row-status");
+      if (device && status && rowErrors[device.host]) {
+        status.textContent = rowErrors[device.host];
+        status.classList.add("error");
+      }
+    });
+    $("rtsp-discovery-status").textContent = "Добавлено: " + added + " · ошибок: " + failed + ".";
+    toast("Добавление завершено. Успешно: " + added + ", ошибок: " + failed + (failed ? ". Проверьте строки с ошибками." : "."));
+    button.disabled = !document.querySelector(".discovery-device-select:checked");
   });
   var buildNvrRtspUrl = function (streamPath) {
     var host = $("nvr-host").value.trim();

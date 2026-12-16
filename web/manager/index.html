@@ -220,7 +220,6 @@
           <label>IPv6 DNS<input id="network-ipv6-dns" placeholder="2606:4700:4700::1111"></label>
           <label>Метрика IPv6 маршрута<input id="network-ipv6-metric" type="number" min="0" max="65535" value="100"></label>
           <label class="wide">Статические IPv6 маршруты<textarea id="network-ipv6-routes" rows="2" placeholder="2001:db8:20::/64 via 2001:db8::1 metric 200"></textarea></label>
-          <label>Приоритет автоподключения<input id="network-autoconnect-priority" type="number" min="-999" max="999" value="100"></label>
           <div class="actions wide"><button id="network-config-submit" type="submit">Применить временно</button><button id="network-config-cancel" type="button" class="secondary">Выйти</button></div>
           <p id="network-config-error" class="error wide"></p>
         </form>
@@ -333,26 +332,42 @@
 
       <section id="tab-discovery" class="tab-page" hidden>
         <div class="section-heading"><div><h1>Поиск камер и NVR</h1><p class="muted">Единый поиск ONVIF и RTSP в выбранных сетях</p></div></div>
-        <div class="panel form-grid discovery-form">
-          <label>Сетевой адаптер<select id="discovery-interface"><option value="all">Все</option></select></label>
-          <label>Основная подсеть<input id="discovery-subnet" placeholder="Заполняется автоматически"></label>
-          <label>Дополнительная подсеть<input id="discovery-additional-cidrs" type="text" placeholder="Например: 192.168.2.0/24, 10.10.0.0/16"></label>
-          <div class="actions wide"><button id="discover-all" type="button">Найти</button></div>
-          <p id="discovery-status" class="muted wide">Поиск выполняется одновременно по ONVIF и RTSP. Диапазон по умолчанию определяется по выбранному адаптеру.</p>
-          <p id="discovery-progress" class="muted wide" role="status" aria-live="polite"></p>
+        <div class="panel discovery-form">
+          <div class="discovery-search-row">
+            <label>Сетевой адаптер<select id="discovery-interface"><option value="all">Все</option></select></label>
+            <label>Основная подсеть<input id="discovery-subnet" placeholder="Заполняется автоматически"></label>
+            <label>Дополнительная подсеть<input id="discovery-additional-cidrs" type="text" placeholder="Например: 192.168.2.0/24"></label>
+            <button id="discover-all" type="button">Найти</button>
+          </div>
+          <p id="discovery-status" class="muted" role="status" aria-live="polite"></p>
+          <p id="discovery-progress" class="muted" role="status" aria-live="polite"></p>
         </div>
         <section class="panel">
-          <h2>Найденные устройства</h2>
-          <p id="rtsp-discovery-status" class="muted">Результаты ONVIF и RTSP объединяются по IP. Кнопки потоков подставляют предварительный URL в форму камеры; «Настроить» переносит адрес в поиск каналов NVR. Пароли автоматически не перебираются.</p>
-          <div class="actions discovery-bulk-actions">
-            <label>Учётные данные для группового добавления<select id="discovery-credential-profile"><option value="">Без сохранённого набора</option></select></label>
+          <h2>Найденные устройства · ONVIF</h2>
+          <p class="muted">Устройства, обнаруженные через ONVIF. Добавление и настройка выполняются отдельно для каждого устройства.</p>
+          <div id="discovery-onvif-list" class="list"></div>
+        </section>
+        <section class="panel">
+          <h2>Найденные устройства · RTSP</h2>
+          <p class="muted">Проверка учётных данных выполняется для каждой выбранной камеры отдельно. Ошибка одной камеры не мешает добавлению остальных.</p>
+          <div class="discovery-table-wrap">
+            <table class="discovery-table">
+              <thead><tr><th>Добавить</th><th>IP-адрес</th><th>Логин</th><th>Пароль</th><th>Сохранённый пароль</th><th>Результат</th></tr></thead>
+              <tbody id="discovery-rtsp-pending"></tbody>
+            </table>
+          </div>
+          <div class="actions discovery-table-actions">
             <button id="discovery-add-selected" type="button" disabled>Добавить выбранные</button>
           </div>
-          <div id="discovery-list" class="list"></div>
-          <details id="discovery-added-details" class="discovery-added-details" hidden>
-            <summary>Уже добавлены (0)</summary>
-            <div id="discovery-added-list" class="list"></div>
-          </details>
+          <div class="discovery-table-divider"></div>
+          <h3>Уже добавленные камеры</h3>
+          <div class="discovery-table-wrap">
+            <table class="discovery-table">
+              <thead><tr><th>IP-адрес</th><th>Имя камеры</th><th>Логин</th><th>Статус</th><th>Действие</th></tr></thead>
+              <tbody id="discovery-rtsp-added"></tbody>
+            </table>
+          </div>
+          <p id="rtsp-discovery-status" class="muted" role="status" aria-live="polite"></p>
         </section>
         <div id="nvr-panel" class="panel nvr-panel">
           <div class="section-heading">

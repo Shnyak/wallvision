@@ -174,7 +174,7 @@ async function main() {
               ssid: "Office", wifi_signal: 90, wifi_security: "WPA3", ipv4_method: "auto",
               addresses: ["192.168.1.20/24"], gateway: "192.168.1.1", routes: []
             }, {
-              interface: "eth0", kind: "ethernet", state: "disconnected",
+              interface: "eth0", kind: "ethernet", state: "connected",
               connection: null, mac: "02:00:00:00:50:01", driver: "test",
               ssid: null, wifi_signal: null, wifi_security: null,
               addresses: [], gateway: null, routes: [], ipv4_method: null
@@ -195,6 +195,10 @@ async function main() {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [{
           uuid: "11111111-2222-3333-4444-555555555555", name: "Office", kind: "wifi",
           interface: "wlan0", active: true, autoconnect: true, priority: 100,
+          ipv4_method: "auto", ipv6_method: "auto"
+        }, {
+          uuid: "66666666-7777-8888-9999-000000000000", name: "Guest", kind: "wifi",
+          interface: "wlan1", active: false, autoconnect: false, priority: 0,
           ipv4_method: "auto", ipv6_method: "auto"
         }] }) });
       }
@@ -330,6 +334,22 @@ async function main() {
                   uri: "rtsp://192.168.1.30:554/Streaming/Channels/102" }
               ]
             }]
+          })
+        });
+      }
+      return route.continue();
+    });
+    await page.route("**/api/discovery/rtsp/verify", async (route) => {
+      if (route.request().method() === "POST") {
+        const request = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({
+            valid_candidates: (request.candidates || []).map((candidate) => ({
+              ...candidate,
+              label: candidate.label,
+              uri: candidate.uri
+            }))
           })
         });
       }
@@ -487,9 +507,10 @@ async function main() {
     await page.locator('[data-network-view="connections"]').click();
     await waitFor(
       page,
-      () => document.querySelector("#network-devices")?.textContent.includes("eth0") &&
-        document.querySelector("#network-saved-profiles")?.textContent.includes("wlan0"),
-      "Ethernet and saved Wi-Fi connection cards did not load"
+      () => document.querySelector("#network-devices")?.textContent.includes("Ethernet · eth0") &&
+        document.querySelector("#network-devices")?.textContent.includes("Wi-Fi · Office") &&
+        document.querySelector("#network-saved-profiles")?.textContent.includes("Guest"),
+      "Active Ethernet/Wi-Fi connections and inactive saved Wi-Fi profiles did not load"
     );
     await page.locator('[data-network-interface="wlan0"]').click();
     await page.locator("#network-config-security").selectOption("wpa-psk");
@@ -600,8 +621,8 @@ async function main() {
     await page.locator('[data-tab="admin"]').click();
     await page.locator('[data-admin-page="network"]').click();
     await page.locator('[data-network-view="tools"]').click();
-    await waitFor(page, () => document.querySelector("#network-saved-profiles")?.textContent.includes("192.168.1.20"),
-      "Saved Wi-Fi connection IP address was not displayed");
+    await waitFor(page, () => document.querySelector("#network-devices")?.textContent.includes("192.168.1.20"),
+      "Active Wi-Fi connection IP address was not displayed");
     const networkPresentation = await page.evaluate(() => ({
       devices: document.querySelector("#network-devices").textContent,
       savedProfiles: document.querySelector("#network-saved-profiles").textContent,
@@ -1020,9 +1041,13 @@ async function main() {
     assert.equal(await page.locator("#discovery-interface option").first().textContent(), "Все");
     assert.equal(await page.locator("#discovery-additional-cidrs").inputValue(), "");
     await page.locator("#discover-all").click();
-    await waitFor(page, () => document.querySelector("#discovery-list")?.textContent.includes("192.168.1.30"),
-      "Combined ONVIF/RTSP discovery result did not render");
-    assert.equal(await page.locator(".discovery-camera-status").first().textContent(), "Не добавлена",
+    await waitFor(page, () => document.querySelector("#discovery-rtsp-pending")?.textContent.includes("192.168.1.30")
+      || document.querySelector("#discovery-status")?.textContent.startsWith("Поиск не выполнен"),
+      "Combined discovery did not finish: " + await page.locator("#discovery-status").textContent() +
+        " · RTSP requests: " + rtspDiscoveryRequests.length);
+    assert((await page.locator("#discovery-rtsp-pending").textContent()).includes("192.168.1.30"),
+      "RTSP result table did not contain the discovered camera");
+    assert.equal(await page.locator(".discovery-row-status").first().textContent(), "Ожидает добавления",
       "Newly discovered camera must be marked as not added");
     await waitFor(page, () => document.querySelector("#discovery-status")?.textContent.includes("Готово"),
       "Discovery did not finish with an explicit Готово status");
@@ -1032,45 +1057,40 @@ async function main() {
     assert.match(discoveryProgressText, /прошло \d{2}:\d{2}/);
     assert.equal(rtspDiscoveryRequests.length, 1);
     assert.equal(rtspDiscoveryRequests[0].timeout_ms, 900);
-    await page.locator("#discovery-credential-profile").selectOption({ label: "Test camera profile · operator" });
+    await page.locator(".discovery-row-profile").first().selectOption({ label: "Test camera profile · operator" });
     await page.locator(".discovery-device-select").first().check();
     await page.locator("#discovery-add-selected").click();
-    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("camera_192_168_1_30_p554"),
+    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30"),
       "Bulk camera import did not create the selected camera");
-    await waitFor(page, () => document.querySelector(".discovery-camera-status")?.textContent === "Уже добавлена в WallVision",
-      "Discovery result did not refresh its already-added status after camera creation");
+    await waitFor(page, () => document.querySelector("#discovery-rtsp-added")?.textContent.includes("Камера 192.168.1.30"),
+      "Discovery result did not move the imported camera into the added-cameras table");
+    assert.match(await page.locator("#discovery-rtsp-added").textContent(), /Добавлена/, 
+      "Imported camera must be marked as added in the discovery table");
     const importedDiscoveryCamera = await page.evaluate(async () =>
-      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "camera_192_168_1_30_p554"));
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "Камера 192.168.1.30"));
+    assert(importedDiscoveryCamera, "Bulk import must persist the discovered camera");
+    assert.match(importedDiscoveryCamera.id, /^cam_[0-9a-f]{32}$/,
+      "Newly imported cameras must receive a generated stable camera ID");
     assert.equal(importedDiscoveryCamera.url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102",
       "Bulk import must use the detected secondary stream for grid view and keep credentials masked");
     assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101",
       "Bulk import must use the detected main stream for fullscreen and keep credentials masked");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
-    // Exercise RTSP handoff while the camera editor is already open. The
-    // discovery action must open/reset the editor, never toggle it closed.
-    await page.locator('[data-tab="cameras"]').click();
-    await page.locator("#camera-add-toggle").click();
-    assert.equal(await page.locator("#camera-form").isVisible(), true);
-    await page.locator('[data-tab="discovery"]').click();
-    await page.locator("#discovery-added-details").evaluate((node) => { node.open = true; });
-    await page.locator(".discovery-add-stream").first().click();
-    await waitFor(page, () => !document.querySelector("#camera-form").hidden
-      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/102"
-      && document.querySelector("#camera-fullscreen").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
-      "RTSP main and secondary candidates were not transferred to the camera editor");
-    const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
-    assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
-    await page.locator("#camera-submit").click();
-    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30 (554)"),
-      "Single-camera RTSP import did not save the selected camera");
-    const importedSingleCamera = await page.evaluate(async () =>
-      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "Камера 192.168.1.30 (554)"));
-    assert.equal(importedSingleCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/102",
-      "Single import must save the secondary stream for grid view");
-    assert.equal(importedSingleCamera.fullscreen_url, "rtsp://192.168.1.30:554/Streaming/Channels/101",
-      "Single import must save the main stream for fullscreen");
-    assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
+
+    // The added-camera table must expose an editor for the imported camera.
+    // Editing must load the persisted streams without exposing saved credentials.
+    await page.locator(".discovery-edit-camera").first().click();
+    await page.waitForFunction((cameraId) => !document.querySelector("#camera-form").hidden
+      && document.querySelector("#camera-id").value === cameraId, importedDiscoveryCamera.id,
+      { timeout: 10000 }).catch(() => {
+        throw new Error("Edit action did not open the imported camera in the camera editor");
+      });
+    assert.equal(await page.locator("#camera-url").inputValue(),
+      "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102");
+    assert.equal(await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101");
+    assert.equal(page.isClosed(), false, "browser page closed after editing an imported RTSP camera: " + browserLifecycle.join("; "));
 
     // Mobile viewport smoke check: the navigation and Manager remain available.
     await page.setViewportSize({ width: 390, height: 844 });

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
+    time::{sleep, Instant},
 };
 
 use axum::extract::Path;
@@ -17,7 +18,9 @@ use tokio::{process::Command, time::timeout};
 use crate::http_api::errors::ApiError;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(4);
-const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
+const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
+const SCAN_MIN_WAIT: Duration = Duration::from_secs(5);
+const SCAN_MAX_WAIT: Duration = Duration::from_secs(15);
 const OUTPUT_LIMIT: usize = 64 * 1024;
 const NETWORK_BROKER_SOCKET: &str = "/run/wallvision-network.sock";
 const NMCLI_BIN: &str = "/usr/bin/nmcli";
@@ -288,25 +291,58 @@ pub async fn scan_wifi(
         ));
     }
 
-    let output = run_nmcli(
-        &[
-            "--terse",
-            "--escape",
-            "yes",
-            "--fields",
-            "IN-USE,SSID,BSSID,CHAN,RATE,SIGNAL,SECURITY",
-            "device",
-            "wifi",
-            "list",
-            "ifname",
-            &input.interface,
-            "--rescan",
-            "yes",
-        ],
-        SCAN_TIMEOUT,
+    // NetworkManager starts device scans asynchronously. Asking for a list with
+    // --rescan yes can therefore return the previous cache (often only the
+    // currently connected AP). Trigger the scan explicitly, then poll its
+    // cached results until the discovered BSSID set settles.
+    run_nmcli(
+        &["device", "wifi", "rescan", "ifname", &input.interface],
+        COMMAND_TIMEOUT,
     )
     .await
     .map_err(ApiError::Unavailable)?;
+
+    let scan_started = Instant::now();
+    let mut previous_fingerprint: Option<Vec<String>> = None;
+    let mut stable_observations = 0_u8;
+    let output = loop {
+        let current = run_nmcli(
+            &[
+                "--terse",
+                "--escape",
+                "yes",
+                "--fields",
+                "IN-USE,SSID,BSSID,CHAN,RATE,SIGNAL,SECURITY",
+                "device",
+                "wifi",
+                "list",
+                "ifname",
+                &input.interface,
+                "--rescan",
+                "no",
+            ],
+            SCAN_TIMEOUT,
+        )
+        .await
+        .map_err(ApiError::Unavailable)?;
+
+        let fingerprint = wifi_scan_fingerprint(&current);
+        if scan_started.elapsed() >= SCAN_MIN_WAIT {
+            if previous_fingerprint.as_ref() == Some(&fingerprint) {
+                stable_observations = stable_observations.saturating_add(1);
+            } else {
+                stable_observations = 0;
+            }
+            if stable_observations >= 1 || scan_started.elapsed() >= SCAN_MAX_WAIT {
+                break current;
+            }
+        }
+        previous_fingerprint = Some(fingerprint);
+        if scan_started.elapsed() >= SCAN_MAX_WAIT {
+            break current;
+        }
+        sleep(Duration::from_secs(1)).await;
+    };
     let mut networks = Vec::new();
     for line in output.lines().filter(|line| !line.trim().is_empty()) {
         let fields = split_escaped(line, ':');
@@ -329,6 +365,20 @@ pub async fn scan_wifi(
         interface: input.interface,
         networks,
     }))
+}
+
+fn wifi_scan_fingerprint(output: &str) -> Vec<String> {
+    let mut bssids = output
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| {
+            let fields = split_escaped(line, ':');
+            (fields.len() >= 3 && !fields[2].is_empty()).then(|| fields[2].clone())
+        })
+        .collect::<Vec<_>>();
+    bssids.sort();
+    bssids.dedup();
+    bssids
 }
 
 fn strongest_networks_by_ssid(mut networks: Vec<WifiNetwork>) -> Vec<WifiNetwork> {
@@ -481,7 +531,7 @@ fn nonempty(value: Option<&String>) -> Option<String> {
 mod tests {
     use super::{
         active_wifi_details, inventory_has_wifi_interface, split_escaped, split_escaped_once,
-        strongest_networks_by_ssid, valid_interface_name, WifiNetwork,
+        strongest_networks_by_ssid, valid_interface_name, wifi_scan_fingerprint, WifiNetwork,
     };
 
     #[test]
@@ -504,6 +554,13 @@ mod tests {
                 "expected {name:?} to be rejected"
             );
         }
+    }
+
+    #[test]
+    fn wifi_scan_fingerprint_ignores_signal_changes_and_row_order() {
+        let first = "*:GuestGJ:aa\\:bb\\:cc\\:dd\\:ee\\:01:1:54 Mbit/s:80:WPA2\n:Other:aa\\:bb\\:cc\\:dd\\:ee\\:02:6:54 Mbit/s:60:WPA2";
+        let second = ":Other:aa\\:bb\\:cc\\:dd\\:ee\\:02:6:54 Mbit/s:57:WPA2\n*:GuestGJ:aa\\:bb\\:cc\\:dd\\:ee\\:01:1:54 Mbit/s:76:WPA2";
+        assert_eq!(wifi_scan_fingerprint(first), wifi_scan_fingerprint(second));
     }
 
     #[test]

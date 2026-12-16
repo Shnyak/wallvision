@@ -1067,37 +1067,28 @@ async function main() {
     assert.match(await page.locator("#discovery-rtsp-added").textContent(), /Добавлена/, 
       "Imported camera must be marked as added in the discovery table");
     const importedDiscoveryCamera = await page.evaluate(async () =>
-      (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === "camera_192_168_1_30_p554"));
+      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "Камера 192.168.1.30"));
+    assert(importedDiscoveryCamera, "Bulk import must persist the discovered camera");
+    assert.match(importedDiscoveryCamera.id, /^cam_[0-9a-f]{32}$/,
+      "Newly imported cameras must receive a generated stable camera ID");
     assert.equal(importedDiscoveryCamera.url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102",
       "Bulk import must use the detected secondary stream for grid view and keep credentials masked");
     assert.equal(importedDiscoveryCamera.fullscreen_url, "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101",
       "Bulk import must use the detected main stream for fullscreen and keep credentials masked");
     const persistedWithProfile = fs.readFileSync(configPath, "utf8");
     assert(!persistedWithProfile.includes("camera-profile-secret"), "camera profile secret was stored as plaintext");
-    // Exercise RTSP handoff while the camera editor is already open. The
-    // discovery action must open/reset the editor, never toggle it closed.
-    await page.locator('[data-tab="cameras"]').click();
-    await page.locator("#camera-add-toggle").click();
-    assert.equal(await page.locator("#camera-form").isVisible(), true);
-    await page.locator('[data-tab="discovery"]').click();
-    await page.locator("#discovery-added-details").evaluate((node) => { node.open = true; });
-    await page.locator(".discovery-add-stream").first().click();
+
+    // The added-camera table must expose an editor for the imported camera.
+    // Editing must load the persisted streams without exposing saved credentials.
+    await page.locator(".discovery-edit-camera").first().click();
     await waitFor(page, () => !document.querySelector("#camera-form").hidden
-      && document.querySelector("#camera-url").value === "rtsp://192.168.1.30:554/Streaming/Channels/102"
-      && document.querySelector("#camera-fullscreen").value === "rtsp://192.168.1.30:554/Streaming/Channels/101",
-      "RTSP main and secondary candidates were not transferred to the camera editor");
-    const transferredRtspUrl = await page.evaluate(() => document.querySelector("#camera-url").value);
-    assert(!transferredRtspUrl.includes("@"), "RTSP discovery must not embed credentials");
-    await page.locator("#camera-submit").click();
-    await waitFor(page, () => document.querySelector("#camera-list")?.textContent.includes("Камера 192.168.1.30 (554)"),
-      "Single-camera RTSP import did not save the selected camera");
-    const importedSingleCamera = await page.evaluate(async () =>
-      (await (await fetch("/api/cameras")).json()).find((camera) => camera.name === "Камера 192.168.1.30 (554)"));
-    assert.equal(importedSingleCamera.url, "rtsp://192.168.1.30:554/Streaming/Channels/102",
-      "Single import must save the secondary stream for grid view");
-    assert.equal(importedSingleCamera.fullscreen_url, "rtsp://192.168.1.30:554/Streaming/Channels/101",
-      "Single import must save the main stream for fullscreen");
-    assert.equal(page.isClosed(), false, "browser page closed after RTSP candidate transfer: " + browserLifecycle.join("; "));
+      && document.querySelector("#camera-id").value === importedDiscoveryCamera.id,
+      "Edit action did not open the imported camera in the camera editor");
+    assert.equal(await page.locator("#camera-url").inputValue(),
+      "rtsp://••••••@192.168.1.30:554/Streaming/Channels/102");
+    assert.equal(await page.locator("#camera-fullscreen").inputValue(),
+      "rtsp://••••••@192.168.1.30:554/Streaming/Channels/101");
+    assert.equal(page.isClosed(), false, "browser page closed after editing an imported RTSP camera: " + browserLifecycle.join("; "));
 
     // Mobile viewport smoke check: the navigation and Manager remain available.
     await page.setViewportSize({ width: 390, height: 844 });

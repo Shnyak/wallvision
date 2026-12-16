@@ -296,11 +296,17 @@ async function main() {
       if (route.request().method() === "POST") {
         return route.fulfill({
           status: 200, contentType: "application/json",
-          body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [] })
+          body: JSON.stringify({ elapsed_ms: 80, method: "WS-Discovery", devices: [{
+            host: "192.168.1.30", xaddrs: ["http://192.168.1.30/onvif/device_service"],
+            types: "NetworkVideoTransmitter", scopes: "onvif://www.onvif.org/name/Hikvision Camera"
+          }] })
         });
       }
       return route.continue();
     });
+    await page.route("**/api/discovery/onvif/device-info", async (route) => route.fulfill({
+      status: 401, contentType: "application/json", body: JSON.stringify({ error: "ONVIF auth unavailable in this test" })
+    }));
     await page.route("**/api/discovery/nvr/channels", async (route) => {
       if (route.request().method() === "POST"
           && route.request().postDataJSON()?.host === "192.168.50.20") {
@@ -326,13 +332,13 @@ async function main() {
           body: JSON.stringify({
             scanned_hosts: 254, scanned_ports: 3, scanned_targets: 762, elapsed_ms: 320,
             devices: [{
-              host: "192.168.1.30", port: 554, status_code: 401, server: "Hikvision-Webs",
-              vendor: "Hikvision", requires_auth: true,
+              host: "192.168.1.30", port: 554, status_code: 401, server: "Generic RTSP",
+              vendor: null, requires_auth: true,
               candidates: [
-                { label: "Основной поток", path: "/Streaming/Channels/101",
-                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/101" },
-                { label: "Дополнительный поток", path: "/Streaming/Channels/102",
-                  uri: "rtsp://192.168.1.30:554/Streaming/Channels/102" }
+                { label: "Основной поток", path: "/stream1",
+                  uri: "rtsp://192.168.1.30:554/stream1" },
+                { label: "Дополнительный поток", path: "/stream2",
+                  uri: "rtsp://192.168.1.30:554/stream2" }
               ]
             }]
           })

@@ -7,8 +7,8 @@
 
 use std::{
     collections::HashSet,
-    process::Stdio,
     net::{Ipv4Addr, SocketAddr},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -25,10 +25,10 @@ use tokio::{
 
 use crate::http_api::{
     errors::ApiError,
-    state::AppState,
     handlers::discovery::{
         interface_ipv4_address, parse_cidr, valid_discovery_interface, Ipv4Cidr,
     },
+    state::AppState,
 };
 
 static RTSP_SCAN_SEMAPHORE: Semaphore = Semaphore::const_new(1);
@@ -102,14 +102,20 @@ pub async fn verify_rtsp_credentials(
     Json(request): Json<RtspCredentialCheckRequest>,
 ) -> Result<Json<RtspCredentialCheckResponse>, ApiError> {
     if request.candidates.is_empty() || request.candidates.len() > 24 {
-        return Err(ApiError::bad_request("provide between 1 and 24 RTSP candidates"));
+        return Err(ApiError::bad_request(
+            "provide between 1 and 24 RTSP candidates",
+        ));
     }
     if request.username.len() > 256 || request.password.len() > 1024 {
-        return Err(ApiError::bad_request("camera credentials exceed the allowed length"));
+        return Err(ApiError::bad_request(
+            "camera credentials exceed the allowed length",
+        ));
     }
     let (username, password) = if let Some(profile_id) = request.credential_profile_id.as_deref() {
         let config = state.config.read().await;
-        let profile = config.credential_profiles.get(profile_id)
+        let profile = config
+            .credential_profiles
+            .get(profile_id)
             .ok_or_else(|| ApiError::bad_request("credential profile not found"))?;
         (profile.username.clone(), profile.password.clone())
     } else {
@@ -121,7 +127,11 @@ pub async fn verify_rtsp_credentials(
         let password = password.clone();
         async move {
             let url = rtsp_url_with_credentials(&candidate.uri, &username, &password).ok()?;
-            if verify_rtsp_video(&url).await { Some(candidate) } else { None }
+            if verify_rtsp_video(&url).await {
+                Some(candidate)
+            } else {
+                None
+            }
         }
     }))
     .buffer_unordered(4)
@@ -134,7 +144,10 @@ pub async fn verify_rtsp_credentials(
     } else {
         None
     };
-    Ok(Json(RtspCredentialCheckResponse { valid_candidates: valid, error }))
+    Ok(Json(RtspCredentialCheckResponse {
+        valid_candidates: valid,
+        error,
+    }))
 }
 
 fn encode_rtsp_userinfo(value: &str) -> String {
@@ -154,17 +167,25 @@ fn rtsp_url_with_credentials(uri: &str, username: &str, password: &str) -> Resul
     if scheme != "rtsp" && scheme != "rtspt" {
         return Err("candidate must use RTSP".into());
     }
-    let authority_end = remainder.find(|ch| matches!(ch, '/' | '?' | '#')).unwrap_or(remainder.len());
+    let authority_end = remainder
+        .find(|ch| matches!(ch, '/' | '?' | '#'))
+        .unwrap_or(remainder.len());
     let authority = &remainder[..authority_end];
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
     let (host, port) = match host_port.rsplit_once(':') {
         Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => (host, Some(port)),
         _ => (host_port, None),
     };
-    if host.is_empty() { return Err("candidate has no host".into()); }
-    let address = host.parse::<Ipv4Addr>().map_err(|_| "candidate host must be an IPv4 address")?;
+    if host.is_empty() {
+        return Err("candidate has no host".into());
+    }
+    let address = host
+        .parse::<Ipv4Addr>()
+        .map_err(|_| "candidate host must be an IPv4 address")?;
     if !is_private_or_link_local(address) {
-        return Err("RTSP verification is restricted to private and link-local IPv4 addresses".into());
+        return Err(
+            "RTSP verification is restricted to private and link-local IPv4 addresses".into(),
+        );
     }
     if port.is_some_and(|value| value.parse::<u16>().is_err()) {
         return Err("candidate contains an invalid RTSP port".into());
@@ -186,19 +207,26 @@ fn rtsp_url_with_credentials(uri: &str, username: &str, password: &str) -> Resul
 
 async fn verify_rtsp_video(url: &str) -> bool {
     let mut command = Command::new("ffprobe");
-    command.args([
-        "-v", "error",
-        "-rtsp_transport", "tcp",
-        "-timeout", "7000000",
-        "-select_streams", "v:0",
-        "-show_entries", "stream=codec_type,width,height",
-        "-of", "json",
-    ])
-    .arg(url)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null())
-    .kill_on_drop(true);
+    command
+        .args([
+            "-v",
+            "error",
+            "-rtsp_transport",
+            "tcp",
+            "-timeout",
+            "7000000",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_type,width,height",
+            "-of",
+            "json",
+        ])
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     let output = match timeout(Duration::from_secs(9), command.output()).await {
         Ok(Ok(output)) if output.status.success() => output,
         _ => return false,
@@ -207,7 +235,8 @@ async fn verify_rtsp_video(url: &str) -> bool {
         Ok(value) => value,
         Err(_) => return false,
     };
-    parsed.get("streams")
+    parsed
+        .get("streams")
         .and_then(serde_json::Value::as_array)
         .is_some_and(|streams| !streams.is_empty())
 }
@@ -533,7 +562,8 @@ mod tests {
                 "rtsp://192.168.1.20:554/Streaming/Channels/101",
                 "cam user",
                 "p@ss:word",
-            ).unwrap(),
+            )
+            .unwrap(),
             "rtsp://cam%20user:p%40ss%3Aword@192.168.1.20:554/Streaming/Channels/101",
         );
         assert_eq!(

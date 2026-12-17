@@ -832,6 +832,7 @@ defaults:
             cfg.feeds["yard"].name, "yard",
             "legacy feed keys remain visible names"
         );
+        assert!(cfg.feeds.values().all(|feed| feed.enabled), "legacy feeds default to enabled");
         assert_eq!(cfg.panels.len(), 1);
         let p = &cfg.panels["outside"];
         assert_eq!(p.name, "Улица");

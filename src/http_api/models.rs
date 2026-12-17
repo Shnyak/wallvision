@@ -40,11 +40,11 @@ pub struct CameraDto {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fullscreen_url: Option<String>,
-    /// Requested decoder path for this camera.
-    #[serde(default)]
     /// Whether this camera is enabled; missing in legacy clients means true.
     #[serde(default = "default_camera_enabled")]
     pub enabled: bool,
+    /// Requested decoder path for this camera.
+    #[serde(default)]
     pub decoder: DecoderPreference,
     /// Number of panels currently referencing this camera.
     #[serde(default)]

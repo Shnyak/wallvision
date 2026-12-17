@@ -76,3 +76,12 @@ The ARM64 Debian package for this branch is a separate WallVision 0.5.7
 load-test build. It is produced by the non-Docker CI package workflow and is
 not published as the stable GitHub release. The package's default decoder
 budget is 16 so the Pi 3 can be tested beyond the former six-session guard.
+
+## Camera enable and disable
+
+Use the Cameras page in Web Manager to disable feeds that should not consume a
+video decoder during a test. Disabling a camera persists the setting, stops its
+grid and fullscreen sessions, and excludes it from native hardware decoder
+selection. Its URL and saved credentials remain configured. Re-enable it to
+allow the renderer to reconnect. Older configuration files without an
+enabled field treat every camera as enabled.

@@ -674,7 +674,7 @@ feeds:
   automatic: rtsp://d
 displays:
   - viewports:
-      - {feeds: [priority_a, priority_b, cpu_only, automatic]}
+      - {feeds: [priority_a, priority_b, cpu_only, automatic, disabled]}
 "#;
         let config = Config::parse(yaml).unwrap();
         assert_eq!(config.hardware_decoder_limit, 2);

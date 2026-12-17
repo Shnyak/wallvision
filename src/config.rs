@@ -154,7 +154,7 @@ impl Default for DisplaySettings {
         Self {
             hdmi_brightness_percent: 100,
             spacing: 1,
-            hardware_decoder_limit: 6,
+            hardware_decoder_limit: 16,
             pause_off_screen: true,
             debug_overlay: false,
             startup_panel: None,
@@ -952,7 +952,7 @@ panels:
       - {slot: a, feeds: [a]}
 "#;
         let cfg = Config::from_yaml(yaml).unwrap();
-        assert_eq!(cfg.display.hardware_decoder_limit, 6);
+        assert_eq!(cfg.display.hardware_decoder_limit, 16);
         assert_eq!(cfg.feeds["a"].decoder, DecoderPreference::Auto);
     }
 

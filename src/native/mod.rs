@@ -2657,7 +2657,7 @@ fn report_load_test_snapshot(sources: &[Arc<Source>], clock: Duration) {
         match info.mode.as_deref() {
             Some("hardware") => hardware += 1,
             Some("software") => software += 1,
-            _ if info.state.as_deref() == Some("failed") => failed += 1,
+            _ if info.state.as_deref() == Some("error") => failed += 1,
             _ => connecting += 1,
         }
     }

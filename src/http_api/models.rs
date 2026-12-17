@@ -409,6 +409,7 @@ mod tests {
             url: "rtsp://x/y".into(),
             fullscreen_url: Some("rtsp://x/ym".into()),
             decoder: DecoderPreference::Auto,
+            enabled: true,
             ref_count: 2,
             running: true,
         };

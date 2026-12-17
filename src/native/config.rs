@@ -690,8 +690,22 @@ displays:
         assert_eq!(decoder("priority_b"), DecoderPreference::Hardware);
         assert_eq!(decoder("cpu_only"), DecoderPreference::Software);
         assert_eq!(decoder("automatic"), DecoderPreference::Auto);
-        assert!(!config.feeds.iter().find(|feed| feed.name == "disabled").unwrap().enabled);
-        assert!(config.feeds.iter().find(|feed| feed.name == "automatic").unwrap().enabled);
+        assert!(
+            !config
+                .feeds
+                .iter()
+                .find(|feed| feed.name == "disabled")
+                .unwrap()
+                .enabled
+        );
+        assert!(
+            config
+                .feeds
+                .iter()
+                .find(|feed| feed.name == "automatic")
+                .unwrap()
+                .enabled
+        );
 
         let over_limit = yaml.replace("hardware_decoder_limit: 2", "hardware_decoder_limit: 1");
         let error = Config::parse(&over_limit).unwrap_err();

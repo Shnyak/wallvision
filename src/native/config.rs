@@ -126,7 +126,7 @@ impl Config {
 
         let feeds = feeds(&doc["feeds"])?;
         let hardware_decoder_limit = match &doc["hardware_decoder_limit"] {
-            Yaml::BadValue => 6,
+            Yaml::BadValue => 16,
             other => whole(other, "hardware_decoder_limit")? as usize,
         };
         if hardware_decoder_limit > 16 {

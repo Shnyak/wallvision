@@ -627,6 +627,25 @@
             (node.dataset.hasSecondary === "true" ? "не удалось определить" : "Отсутствует"));
       }).catch(function () { node.textContent = "Метаданные потоков временно недоступны"; });
     });
+    Array.prototype.forEach.call(document.querySelectorAll(".camera-toggle"), function (button) {
+      button.addEventListener("click", async function () {
+        button.disabled = true;
+        try {
+          if (!await ensureCameraAuthorization()) return;
+          var camera = (await api("/api/cameras")).find(function (item) { return item.id === button.dataset.id; });
+          if (!camera) throw new Error("Камера не найдена.");
+          camera.enabled = camera.enabled === false;
+          await api("/api/cameras/" + encodeURIComponent(camera.id), {
+            method: "PUT",
+            body: JSON.stringify(camera)
+          });
+          await loadCameras();
+          await loadStatus();
+          toast(camera.enabled ? "Камера включена." : "Камера отключена, декодер освобождён.");
+        } catch (error) { toast(error.message, true); }
+        finally { button.disabled = false; }
+      });
+    });
     Array.prototype.forEach.call(document.querySelectorAll(".camera-edit"), function (button) {
       button.addEventListener("click", async function () {
         try {

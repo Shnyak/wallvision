@@ -199,7 +199,8 @@ impl FeedPool {
                 false
             }
         };
-        let should_start = was_running || (config.enabled && self.ref_count(name).await.unwrap_or(0) > 0);
+        let should_start =
+            was_running || (config.enabled && self.ref_count(name).await.unwrap_or(0) > 0);
         let was_fullscreen = self.fullscreen_decoders.lock().await.contains_key(name);
         if !config.enabled {
             self.stop_fullscreen(name).await;

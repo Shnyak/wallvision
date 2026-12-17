@@ -337,12 +337,15 @@ pub async fn discover_rtsp_devices(
         .into_iter()
         .flat_map(|host| ports.iter().copied().map(move |port| (host, port)))
         .collect();
-    let mut devices: Vec<RtspDevice> = futures::stream::iter(targets)
-        .map(|(host, port)| async move { probe_rtsp(host, port, probe_timeout, local_address).await })
-        .buffer_unordered(64)
-        .filter_map(|device| async move { device })
-        .collect()
-        .await;
+    let mut devices: Vec<RtspDevice> =
+        futures::stream::iter(targets)
+            .map(|(host, port)| async move {
+                probe_rtsp(host, port, probe_timeout, local_address).await
+            })
+            .buffer_unordered(64)
+            .filter_map(|device| async move { device })
+            .collect()
+            .await;
     devices.sort_by(|left, right| left.host.cmp(&right.host).then(left.port.cmp(&right.port)));
 
     Ok(Json(RtspDiscoveryResponse {

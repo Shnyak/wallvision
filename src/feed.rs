@@ -236,7 +236,10 @@ impl FeedPool {
                 .ok_or(PoolError::NotFound(name.to_string()))?;
             st.ref_count += 1;
             debug!(feed = name, refs = st.ref_count, "acquired");
-            (st.config.url.clone(), st.config.enabled && st.ref_count == 1 && !st.running)
+            (
+                st.config.url.clone(),
+                st.config.enabled && st.ref_count == 1 && !st.running,
+            )
         };
         if will_start {
             let h = start_decoder(name, &start_url).await;
@@ -491,12 +494,22 @@ mod tests {
 
         config.enabled = true;
         pool.update_feed("yard", config.clone()).await.unwrap();
-        assert!(pool.is_running("yard").await, "re-enabling resumes an active panel feed");
+        assert!(
+            pool.is_running("yard").await,
+            "re-enabling resumes an active panel feed"
+        );
 
         config.enabled = false;
         pool.update_feed("yard", config).await.unwrap();
-        assert!(!pool.is_running("yard").await, "disabling stops the decoder");
-        assert_eq!(pool.ref_count("yard").await, Some(1), "panel reference is retained");
+        assert!(
+            !pool.is_running("yard").await,
+            "disabling stops the decoder"
+        );
+        assert_eq!(
+            pool.ref_count("yard").await,
+            Some(1),
+            "panel reference is retained"
+        );
     }
 
     #[tokio::test]

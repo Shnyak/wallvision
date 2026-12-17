@@ -121,7 +121,10 @@ impl Source {
     /// opening a decoder. This makes pausing/stopping a source a real barrier.
     fn set_wanted(&self, wanted: bool) {
         let _gate = self.session_gate.lock().unwrap();
-        self.wanted.store(wanted && self.enabled.load(Ordering::Acquire), Ordering::Release);
+        self.wanted.store(
+            wanted && self.enabled.load(Ordering::Acquire),
+            Ordering::Release,
+        );
     }
 
     fn set_enabled(&self, enabled: bool) {

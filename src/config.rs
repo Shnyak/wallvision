@@ -72,6 +72,9 @@ pub enum DecoderPreference {
 /// A single RTSP feed (camera) definition.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedConfig {
+    /// Whether this camera is enabled. Missing in legacy configs means enabled.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     /// User-facing camera name. The YAML map key remains the immutable camera ID.
     #[serde(default)]
     pub name: String,
@@ -84,6 +87,8 @@ pub struct FeedConfig {
     #[serde(default)]
     pub decoder: DecoderPreference,
 }
+
+fn default_true() -> bool { true }
 
 impl std::fmt::Debug for FeedConfig {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -800,6 +805,7 @@ defaults:
             url: "rtsp://operator:secret@camera/live".into(),
             fullscreen_url: Some("rtsp://operator:secret@camera/main".into()),
             decoder: DecoderPreference::Auto,
+            enabled: true,
         };
         let debug = format!("{feed:?}");
         assert!(!debug.contains("operator"));

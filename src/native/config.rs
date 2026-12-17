@@ -43,6 +43,8 @@ pub struct Feed {
     /// A sharper stream of the same camera, for showing it across the whole
     /// screen, where the one for a viewport would be scaled up soft.
     pub fullscreen_url: Option<String>,
+    /// Whether this camera is enabled in the persisted configuration.
+    pub enabled: bool,
     /// Requested decode path for this camera.
     pub decoder: DecoderPreference,
 }
@@ -217,7 +219,8 @@ impl Config {
             .iter()
             .enumerate()
             .filter(|(index, feed)| {
-                feed.decoder == DecoderPreference::Hardware
+                feed.enabled
+                    && feed.decoder == DecoderPreference::Hardware
                     && if panels.is_empty() {
                         displays.iter().any(|display| {
                             display
@@ -321,19 +324,25 @@ fn feeds(y: &Yaml) -> Result<Vec<Feed>, String> {
                     url: url.to_string(),
                     fullscreen_url: None,
                     decoder: DecoderPreference::Auto,
+                    enabled: true,
                 });
             }
             let what = format!("the feed '{name}'");
             if v.as_hash().is_none() {
                 return Err(format!("{what} must be a url, or a mapping with one"));
             }
-            only(v, &what, &["url", "fullscreen_url", "decoder"])?;
+            only(v, &what, &["url", "fullscreen_url", "decoder", "enabled"])?;
             let url = |key: &str| match &v[key] {
                 Yaml::BadValue => Ok(None),
                 y => y
                     .as_str()
                     .map(|s| Some(s.to_string()))
                     .ok_or_else(|| format!("{what}'s {key} must be a url")),
+            };
+            let enabled = match &v["enabled"] {
+                Yaml::BadValue => true,
+                Yaml::Boolean(value) => *value,
+                _ => return Err(format!("{what}'s enabled must be true or false")),
             };
             let decoder = match v["decoder"].as_str() {
                 None | Some("auto") => DecoderPreference::Auto,
@@ -349,6 +358,7 @@ fn feeds(y: &Yaml) -> Result<Vec<Feed>, String> {
                 url: url("url")?.ok_or_else(|| format!("{what} needs a url"))?,
                 fullscreen_url: url("fullscreen_url")?,
                 decoder,
+                enabled,
                 name,
             })
         })

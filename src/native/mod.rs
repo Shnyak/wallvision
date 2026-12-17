@@ -3825,6 +3825,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disabled_source_cannot_be_wanted_again() {
+        let source = Source::new("yard", true);
+        source.set_enabled(false);
+        source.set_wanted(true);
+        assert!(!source.wanted.load(Ordering::Acquire));
+        assert!(!source.enabled.load(Ordering::Acquire));
+    }
+
+    #[test]
     fn fullscreen_selection_refreshes_the_inactivity_deadline() {
         let selected_at = Instant::now();
         let mut pressed = selected_at - FULLSCREEN_FOR - Duration::from_secs(30);

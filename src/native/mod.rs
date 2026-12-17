@@ -84,6 +84,8 @@ struct Source {
     /// the wall pauses off screen; while it is not, the feed disconnects and
     /// decodes nothing.
     wanted: AtomicBool,
+    /// Persisted camera-level enable switch; disabled sources never reconnect.
+    enabled: AtomicBool,
     /// True from just before opening a decoder until its session has fully
     /// returned and all decoder-owned frames/context have been dropped.
     /// Session shutdown uses this as a barrier before a decoder is replaced.
@@ -107,6 +109,7 @@ impl Source {
             shown: Mutex::new(None),
             stats: Arc::default(),
             wanted: AtomicBool::new(true),
+            enabled: AtomicBool::new(true),
             session_active: AtomicBool::new(false),
             session_gate: Mutex::new(()),
             persistent_grid,
@@ -118,7 +121,19 @@ impl Source {
     /// opening a decoder. This makes pausing/stopping a source a real barrier.
     fn set_wanted(&self, wanted: bool) {
         let _gate = self.session_gate.lock().unwrap();
-        self.wanted.store(wanted, Ordering::Release);
+        self.wanted.store(
+            wanted && self.enabled.load(Ordering::Acquire),
+            Ordering::Release,
+        );
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        let _gate = self.session_gate.lock().unwrap();
+        self.enabled.store(enabled, Ordering::Release);
+        if !enabled {
+            self.wanted.store(false, Ordering::Release);
+            *self.shown.lock().unwrap() = None;
+        }
     }
 
     /// Its newest frame, if it has one, and how many it has published by
@@ -926,7 +941,11 @@ fn run(config: &Config) -> Result<(), String> {
         .feeds
         .iter()
         .enumerate()
-        .map(|(i, f)| Arc::new(Source::new(&f.name, config.displays_showing(i) > 0)))
+        .map(|(i, f)| {
+            let source = Arc::new(Source::new(&f.name, config.displays_showing(i) > 0));
+            source.set_enabled(f.enabled);
+            source
+        })
         .collect();
     // And one per stream for fullscreen, by the feed's index, which connects
     // only while a display shows its camera that way.
@@ -934,10 +953,9 @@ fn run(config: &Config) -> Result<(), String> {
         .feeds
         .iter()
         .map(|f| {
-            Some(Arc::new(Source::on_demand(&format!(
-                "{} (fullscreen)",
-                f.name
-            ))))
+            let source = Arc::new(Source::on_demand(&format!("{} (fullscreen)", f.name)));
+            source.set_enabled(f.enabled);
+            Some(source)
         })
         .collect();
 
@@ -1050,7 +1068,9 @@ fn run(config: &Config) -> Result<(), String> {
     // Every grid feed referenced by any panel starts once and stays wanted
     // while at least one display is watched. Panel selection is presentation-only.
     for source in &sources {
-        let wanted = source.persistent_grid && walls.iter().any(|wall| wall.watched);
+        let wanted = source.enabled.load(Ordering::Acquire)
+            && source.persistent_grid
+            && walls.iter().any(|wall| wall.watched);
         source.set_wanted(wanted);
     }
 
@@ -1528,7 +1548,8 @@ fn hardware_feed_names(config: &config::Config) -> HashSet<String> {
         .iter()
         .enumerate()
         .filter(|(index, feed)| {
-            config.displays_showing(*index) > 0
+            feed.enabled
+                && config.displays_showing(*index) > 0
                 && feed.decoder == crate::config::DecoderPreference::Hardware
         })
         .map(|(_, feed)| feed.name.clone())
@@ -1538,7 +1559,8 @@ fn hardware_feed_names(config: &config::Config) -> HashSet<String> {
         .iter()
         .enumerate()
         .filter(|(index, feed)| {
-            config.displays_showing(*index) > 0
+            feed.enabled
+                && config.displays_showing(*index) > 0
                 && feed.decoder == crate::config::DecoderPreference::Auto
         })
         .map(|(_, feed)| feed.name.clone())
@@ -1581,12 +1603,13 @@ fn ensure_camera_index(
 /// Grid sources are persistent across panel transitions; fullscreen-only
 /// sources remain tied to the currently presented scene.
 fn source_wanted_for_wall(source: &Arc<Source>, wall: &Wall) -> bool {
-    source_wanted_for_state(
-        source.persistent_grid,
-        wall.watched,
-        wall.pending_panel.is_some(),
-        wall.shows(source),
-    )
+    source.enabled.load(Ordering::Acquire)
+        && source_wanted_for_state(
+            source.persistent_grid,
+            wall.watched,
+            wall.pending_panel.is_some(),
+            wall.shows(source),
+        )
 }
 
 /// Drive every display from one loop, each paced by its own flips.
@@ -2533,6 +2556,7 @@ fn debug_overlay_lines(sources: &[Arc<Source>], fullscreen_camera: Option<&str>)
     // fullscreen source. Keep one row per camera, preferring its wanted feed.
     let mut cameras: Vec<(String, DecoderInfo, bool, String)> = Vec::new();
     for source in sources {
+        let enabled = source.enabled.load(Ordering::Relaxed);
         let wanted = source.wanted.load(Ordering::Relaxed);
         let priority = wanted && source.on_demand;
         let camera_name = source
@@ -2541,7 +2565,9 @@ fn debug_overlay_lines(sources: &[Arc<Source>], fullscreen_camera: Option<&str>)
             .unwrap_or(&source.name)
             .to_string();
         let info = source.decoder_info.lock().unwrap().clone();
-        let state = if wanted {
+        let state = if !enabled {
+            "disabled".to_string()
+        } else if wanted {
             info.state
                 .clone()
                 .unwrap_or_else(|| "connecting".to_string())
@@ -2625,6 +2651,102 @@ fn debug_cpu_load_percent() -> Option<f64> {
     result
 }
 
+/// Read one numeric value from /proc/meminfo, in kB.
+fn meminfo_kb(key: &str) -> Option<u64> {
+    let raw = std::fs::read_to_string("/proc/meminfo").ok()?;
+    raw.lines()
+        .find_map(|line| line.strip_prefix(key))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|value| value.parse::<u64>().ok())
+}
+
+/// Emit a compact, machine-searchable system snapshot alongside the per-feed
+/// FPS/error report. These samples make a camera-count load test explainable:
+/// CMA exhaustion, ordinary RAM pressure, CPU saturation, heat and firmware
+/// throttling are distinguishable rather than inferred from a frozen picture.
+fn report_load_test_snapshot(sources: &[Arc<Source>], clock: Duration) {
+    let mut wanted = 0usize;
+    let mut hardware = 0usize;
+    let mut software = 0usize;
+    let mut connecting = 0usize;
+    let mut failed = 0usize;
+
+    for source in sources {
+        if source.on_demand && !source.wanted.load(Ordering::Relaxed) {
+            continue;
+        }
+        if !source.wanted.load(Ordering::Relaxed) {
+            continue;
+        }
+        wanted += 1;
+        let info = source.decoder_info.lock().unwrap();
+        match info.mode.as_deref() {
+            Some("hardware") => hardware += 1,
+            Some("software") => software += 1,
+            _ if info.state.as_deref() == Some("error") => failed += 1,
+            _ => connecting += 1,
+        }
+    }
+
+    let cpu = debug_cpu_load_percent()
+        .map(|value| format!("{value:.1}"))
+        .unwrap_or_else(|| "na".to_string());
+    let temperature = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp")
+        .ok()
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .map(|value| format!("{:.1}", value / 1000.0))
+        .unwrap_or_else(|| "na".to_string());
+    let mem_available = meminfo_kb("MemAvailable:")
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "na".to_string());
+    let cma_total = meminfo_kb("CmaTotal:")
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "na".to_string());
+    let cma_free = meminfo_kb("CmaFree:")
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "na".to_string());
+    let load_average = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|value| value.split_whitespace().next().map(str::to_string))
+        .unwrap_or_else(|| "na".to_string());
+    let arm_mhz = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(|khz| (khz / 1000).to_string())
+        .unwrap_or_else(|| "na".to_string());
+    let throttled = std::process::Command::new("vcgencmd")
+        .arg("get_throttled")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "unavailable".to_string());
+
+    println!(
+        concat!(
+            "WALLVISION_LOADTEST elapsed_s={} wanted={} hardware={} software={} ",
+            "connecting={} failed={} cpu_pct={} temp_c={} arm_mhz={} ",
+            "mem_available_kb={} cma_total_kb={} cma_free_kb={} ",
+            "load1={} {}"
+        ),
+        clock.as_secs(),
+        wanted,
+        hardware,
+        software,
+        connecting,
+        failed,
+        cpu,
+        temperature,
+        arm_mhz,
+        mem_available,
+        cma_total,
+        cma_free,
+        load_average,
+        throttled
+    );
+}
+
 /// Say what the last few seconds were like, in two parts: the feeds, then
 /// each display.
 ///
@@ -2639,6 +2761,7 @@ fn report(sources: &[Arc<Source>], walls: &mut [Wall], marks: &mut Marks, clock:
     // window and nothing earlier, and a header counting up from boot invited
     // reading them as averages over the whole run.
     println!("--- last {secs:.0}s ---");
+    report_load_test_snapshot(sources, clock);
     for (source, was) in sources.iter().zip(marks.decoded.iter_mut()) {
         let d = source.stats.decoded.load(Ordering::Relaxed);
         let wanted = source.wanted.load(Ordering::Relaxed);
@@ -3706,6 +3829,15 @@ fn first_connected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabled_source_cannot_be_wanted_again() {
+        let source = Source::new("yard", true);
+        source.set_enabled(false);
+        source.set_wanted(true);
+        assert!(!source.wanted.load(Ordering::Acquire));
+        assert!(!source.enabled.load(Ordering::Acquire));
+    }
 
     #[test]
     fn fullscreen_selection_refreshes_the_inactivity_deadline() {

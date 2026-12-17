@@ -11,7 +11,7 @@
 //!   background: "#000000"
 //!   pause_off_screen: true
 //!   fullscreen_timeout: 600
-//!   hardware_decoder_limit: 6
+//!   hardware_decoder_limit: 16
 //!
 //! feeds:
 //!   corridor:
@@ -72,6 +72,9 @@ pub enum DecoderPreference {
 /// A single RTSP feed (camera) definition.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedConfig {
+    /// Whether this camera is enabled. Missing in legacy configs means enabled.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     /// User-facing camera name. The YAML map key remains the immutable camera ID.
     #[serde(default)]
     pub name: String,
@@ -83,6 +86,10 @@ pub struct FeedConfig {
     /// Preferred decode path. Auto fills unused hardware slots after explicit preferences.
     #[serde(default)]
     pub decoder: DecoderPreference,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl std::fmt::Debug for FeedConfig {
@@ -154,7 +161,7 @@ impl Default for DisplaySettings {
         Self {
             hdmi_brightness_percent: 100,
             spacing: 1,
-            hardware_decoder_limit: 6,
+            hardware_decoder_limit: 16,
             pause_off_screen: true,
             debug_overlay: false,
             startup_panel: None,
@@ -800,6 +807,7 @@ defaults:
             url: "rtsp://operator:secret@camera/live".into(),
             fullscreen_url: Some("rtsp://operator:secret@camera/main".into()),
             decoder: DecoderPreference::Auto,
+            enabled: true,
         };
         let debug = format!("{feed:?}");
         assert!(!debug.contains("operator"));
@@ -825,6 +833,10 @@ defaults:
         assert_eq!(
             cfg.feeds["yard"].name, "yard",
             "legacy feed keys remain visible names"
+        );
+        assert!(
+            cfg.feeds.values().all(|feed| feed.enabled),
+            "legacy feeds default to enabled"
         );
         assert_eq!(cfg.panels.len(), 1);
         let p = &cfg.panels["outside"];
@@ -952,7 +964,7 @@ panels:
       - {slot: a, feeds: [a]}
 "#;
         let cfg = Config::from_yaml(yaml).unwrap();
-        assert_eq!(cfg.display.hardware_decoder_limit, 6);
+        assert_eq!(cfg.display.hardware_decoder_limit, 16);
         assert_eq!(cfg.feeds["a"].decoder, DecoderPreference::Auto);
     }
 

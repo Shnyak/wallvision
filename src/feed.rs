@@ -199,14 +199,29 @@ impl FeedPool {
                 false
             }
         };
-        if was_running {
-            let h = start_decoder(name, &config.url).await;
-            self.grid_decoders.lock().await.insert(name.to_string(), h);
+        let should_start =
+            was_running || (config.enabled && self.ref_count(name).await.unwrap_or(0) > 0);
+        let was_fullscreen = self.fullscreen_decoders.lock().await.contains_key(name);
+        if !config.enabled {
+            self.stop_fullscreen(name).await;
             let mut g = self.feeds.write().await;
             if let Some(st) = g.get_mut(name) {
-                st.running = true;
+                st.running = false;
+                st.fullscreen_running = false;
             }
-            info!(feed = name, "restarted decoder after URL update");
+        } else {
+            if should_start {
+                let h = start_decoder(name, &config.url).await;
+                self.grid_decoders.lock().await.insert(name.to_string(), h);
+                let mut g = self.feeds.write().await;
+                if let Some(st) = g.get_mut(name) {
+                    st.running = true;
+                }
+                info!(feed = name, "restarted decoder after URL update");
+            }
+            if was_fullscreen {
+                let _ = self.start_fullscreen(name).await;
+            }
         }
         Ok(())
     }
@@ -221,7 +236,10 @@ impl FeedPool {
                 .ok_or(PoolError::NotFound(name.to_string()))?;
             st.ref_count += 1;
             debug!(feed = name, refs = st.ref_count, "acquired");
-            (st.config.url.clone(), st.ref_count == 1 && !st.running)
+            (
+                st.config.url.clone(),
+                st.config.enabled && st.ref_count == 1 && !st.running,
+            )
         };
         if will_start {
             let h = start_decoder(name, &start_url).await;
@@ -288,6 +306,9 @@ impl FeedPool {
         let url = {
             let g = self.feeds.read().await;
             let st = g.get(name).ok_or(PoolError::NotFound(name.to_string()))?;
+            if !st.config.enabled {
+                return Err(PoolError::Disabled(name.to_string()));
+            }
             st.config
                 .fullscreen_url
                 .clone()
@@ -341,7 +362,7 @@ impl FeedPool {
             let needs_start = {
                 let g = self.feeds.read().await;
                 match g.get(name) {
-                    Some(st) => st.ref_count > 0 && !st.running,
+                    Some(st) => st.config.enabled && st.ref_count > 0 && !st.running,
                     None => return Err(PoolError::NotFound(name.clone())),
                 }
             };
@@ -407,6 +428,8 @@ pub enum PoolError {
     NotFound(String),
     #[error("feed {0:?} is still in use (ref_count > 0)")]
     InUse(String),
+    #[error("feed {0:?} is disabled")]
+    Disabled(String),
     #[error("feed {0:?} has no fullscreen_url configured")]
     NoFullscreenUrl(String),
 }
@@ -421,6 +444,7 @@ mod tests {
             url: format!("rtsp://cam/{url_sfx}_sub"),
             fullscreen_url: Some(format!("rtsp://cam/{url_sfx}_main")),
             decoder: crate::config::DecoderPreference::Auto,
+            enabled: true,
         }
     }
 
@@ -455,6 +479,37 @@ mod tests {
         pool.release("yard").await.unwrap();
         assert_eq!(pool.ref_count("yard").await, Some(0));
         assert!(!pool.is_running("yard").await, "decoder stopped at 0 refs");
+    }
+
+    #[tokio::test]
+    async fn disabled_feed_does_not_start_and_releases_active_decoder() {
+        let pool = FeedPool::new();
+        let mut config = feed("yard");
+        config.enabled = false;
+        pool.add_feed("yard".into(), config.clone()).await;
+
+        pool.acquire("yard").await.unwrap();
+        assert_eq!(pool.ref_count("yard").await, Some(1));
+        assert!(!pool.is_running("yard").await);
+
+        config.enabled = true;
+        pool.update_feed("yard", config.clone()).await.unwrap();
+        assert!(
+            pool.is_running("yard").await,
+            "re-enabling resumes an active panel feed"
+        );
+
+        config.enabled = false;
+        pool.update_feed("yard", config).await.unwrap();
+        assert!(
+            !pool.is_running("yard").await,
+            "disabling stops the decoder"
+        );
+        assert_eq!(
+            pool.ref_count("yard").await,
+            Some(1),
+            "panel reference is retained"
+        );
     }
 
     #[tokio::test]
@@ -541,6 +596,7 @@ mod tests {
                 url: "rtsp://cam/g".into(),
                 fullscreen_url: None,
                 decoder: crate::config::DecoderPreference::Auto,
+                enabled: true,
             },
         )
         .await;

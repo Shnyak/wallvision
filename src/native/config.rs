@@ -43,6 +43,8 @@ pub struct Feed {
     /// A sharper stream of the same camera, for showing it across the whole
     /// screen, where the one for a viewport would be scaled up soft.
     pub fullscreen_url: Option<String>,
+    /// Whether this camera is enabled in the persisted configuration.
+    pub enabled: bool,
     /// Requested decode path for this camera.
     pub decoder: DecoderPreference,
 }
@@ -126,7 +128,7 @@ impl Config {
 
         let feeds = feeds(&doc["feeds"])?;
         let hardware_decoder_limit = match &doc["hardware_decoder_limit"] {
-            Yaml::BadValue => 6,
+            Yaml::BadValue => 16,
             other => whole(other, "hardware_decoder_limit")? as usize,
         };
         if hardware_decoder_limit > 16 {
@@ -217,7 +219,8 @@ impl Config {
             .iter()
             .enumerate()
             .filter(|(index, feed)| {
-                feed.decoder == DecoderPreference::Hardware
+                feed.enabled
+                    && feed.decoder == DecoderPreference::Hardware
                     && if panels.is_empty() {
                         displays.iter().any(|display| {
                             display
@@ -321,19 +324,25 @@ fn feeds(y: &Yaml) -> Result<Vec<Feed>, String> {
                     url: url.to_string(),
                     fullscreen_url: None,
                     decoder: DecoderPreference::Auto,
+                    enabled: true,
                 });
             }
             let what = format!("the feed '{name}'");
             if v.as_hash().is_none() {
                 return Err(format!("{what} must be a url, or a mapping with one"));
             }
-            only(v, &what, &["url", "fullscreen_url", "decoder"])?;
+            only(v, &what, &["url", "fullscreen_url", "decoder", "enabled"])?;
             let url = |key: &str| match &v[key] {
                 Yaml::BadValue => Ok(None),
                 y => y
                     .as_str()
                     .map(|s| Some(s.to_string()))
                     .ok_or_else(|| format!("{what}'s {key} must be a url")),
+            };
+            let enabled = match &v["enabled"] {
+                Yaml::BadValue => true,
+                Yaml::Boolean(value) => *value,
+                _ => return Err(format!("{what}'s enabled must be true or false")),
             };
             let decoder = match v["decoder"].as_str() {
                 None | Some("auto") => DecoderPreference::Auto,
@@ -349,6 +358,7 @@ fn feeds(y: &Yaml) -> Result<Vec<Feed>, String> {
                 url: url("url")?.ok_or_else(|| format!("{what} needs a url"))?,
                 fullscreen_url: url("fullscreen_url")?,
                 decoder,
+                enabled,
                 name,
             })
         })
@@ -660,10 +670,11 @@ feeds:
   priority_a: {url: rtsp://a, decoder: hardware}
   priority_b: {url: rtsp://b, decoder: hardware}
   cpu_only: {url: rtsp://c, decoder: software}
+  disabled: {url: rtsp://e, enabled: false}
   automatic: rtsp://d
 displays:
   - viewports:
-      - {feeds: [priority_a, priority_b, cpu_only, automatic]}
+      - {feeds: [priority_a, priority_b, cpu_only, automatic, disabled]}
 "#;
         let config = Config::parse(yaml).unwrap();
         assert_eq!(config.hardware_decoder_limit, 2);
@@ -679,6 +690,22 @@ displays:
         assert_eq!(decoder("priority_b"), DecoderPreference::Hardware);
         assert_eq!(decoder("cpu_only"), DecoderPreference::Software);
         assert_eq!(decoder("automatic"), DecoderPreference::Auto);
+        assert!(
+            !config
+                .feeds
+                .iter()
+                .find(|feed| feed.name == "disabled")
+                .unwrap()
+                .enabled
+        );
+        assert!(
+            config
+                .feeds
+                .iter()
+                .find(|feed| feed.name == "automatic")
+                .unwrap()
+                .enabled
+        );
 
         let over_limit = yaml.replace("hardware_decoder_limit: 2", "hardware_decoder_limit: 1");
         let error = Config::parse(&over_limit).unwrap_err();

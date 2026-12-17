@@ -299,10 +299,13 @@ pub async fn update_camera(
         return Err(error.into());
     }
     state.publish_config(candidate).await;
-    if !users.is_empty() {
-        // The native renderer owns its own feed sources. Refresh its immutable
-        // config snapshot so URL changes reach those sources; a plain panel
-        // IPC command would keep using the old RTSP URL.
+    let enabled_changed = old_config
+        .feeds
+        .get(&id)
+        .is_some_and(|previous| previous.enabled != dto.enabled);
+    if !users.is_empty() || enabled_changed {
+        // The native renderer owns its own feed sources. Reload its immutable
+        // config snapshot for URL and enabled-state changes.
         let _ = state.command_tx.send(WallCommand::ReloadConfig).await;
     }
     // If fullscreen was active for this camera, restart main stream too.

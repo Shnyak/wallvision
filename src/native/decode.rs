@@ -219,10 +219,12 @@ impl From<&str> for Refused {
     }
 }
 
-/// Maximum simultaneous Pi-class H.264 V4L2 hardware decoder sessions.
-/// The default WallVision hardware decoder policy is six; this guard keeps
-/// accidental extra H.264 sessions from exhausting CMA/V4L2 resources.
-pub const MAX_H264_V4L2_SESSIONS: usize = 6;
+/// Maximum H.264 V4L2 sessions this diagnostic build will permit.
+/// The normal policy is controlled by `hardware_decoder_limit`; this upper
+/// bound is deliberately raised for Pi 3 load testing so the configured
+/// camera count, rather than a second hidden six-session guard, determines
+/// how many hardware decoder opens are attempted.
+pub const MAX_H264_V4L2_SESSIONS: usize = 16;
 static ACTIVE_H264_V4L2_SESSIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// RAII reservation held for the lifetime of an H.264 V4L2 decoder.
@@ -262,7 +264,7 @@ unsafe fn is_h264_v4l2_decoder(codec: *const AVCodec) -> bool {
 }
 
 pub struct Decoder {
-    /// Holds one of the six H.264 V4L2 hardware decoder slots.
+    /// Holds one H.264 V4L2 hardware decoder slot.
     _h264_v4l2_slot: Option<H264V4l2Slot>,
     fmt: *mut AVFormatContext,
     /// Keeps the RTSP interrupt callback state alive until the format context closes.

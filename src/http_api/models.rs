@@ -40,6 +40,9 @@ pub struct CameraDto {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fullscreen_url: Option<String>,
+    /// Whether this camera is enabled; missing in legacy clients means true.
+    #[serde(default = "default_camera_enabled")]
+    pub enabled: bool,
     /// Requested decoder path for this camera.
     #[serde(default)]
     pub decoder: DecoderPreference,
@@ -128,6 +131,10 @@ fn mask_rtsp_credentials(url: &str) -> String {
     result
 }
 
+fn default_camera_enabled() -> bool {
+    true
+}
+
 impl CameraDto {
     pub fn from_state(s: &FeedState) -> Self {
         Self {
@@ -144,6 +151,7 @@ impl CameraDto {
                 .as_deref()
                 .map(mask_rtsp_credentials),
             decoder: s.config.decoder,
+            enabled: s.config.enabled,
             ref_count: s.ref_count,
             running: s.running,
         }
@@ -155,6 +163,7 @@ impl CameraDto {
             url: self.url.clone(),
             fullscreen_url: self.fullscreen_url.clone(),
             decoder: self.decoder,
+            enabled: self.enabled,
         }
     }
 }
@@ -350,7 +359,7 @@ mod tests {
         let patch: SettingsPatch = serde_json::from_str(r#"{"spacing": 5}"#).unwrap();
         let merged = patch.merge(&base);
         assert_eq!(merged.spacing, 5);
-        assert_eq!(merged.hardware_decoder_limit, 6);
+        assert_eq!(merged.hardware_decoder_limit, 16);
         assert_eq!(merged.background, base.background);
         assert_eq!(merged.pause_off_screen, base.pause_off_screen);
     }
@@ -400,6 +409,7 @@ mod tests {
             url: "rtsp://x/y".into(),
             fullscreen_url: Some("rtsp://x/ym".into()),
             decoder: DecoderPreference::Auto,
+            enabled: true,
             ref_count: 2,
             running: true,
         };

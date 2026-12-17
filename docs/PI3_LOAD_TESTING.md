@@ -86,3 +86,7 @@ selection. Its URL and saved credentials remain configured. Re-enable it to
 allow the renderer to reconnect. Disabled feeds remain visible in the wall and
 are marked as disabled in the diagnostics overlay. Older configuration files without an
 enabled field treat every camera as enabled.
+
+## Validation notes
+
+The diagnostic branch is validated with the full CI test suite and a clean Debian Trixie ARM64 package-install smoke test before it is considered ready for device testing.

@@ -548,6 +548,7 @@
         var camera = (cameras || []).find(function (item) { return item.id === button.dataset.cameraId; });
         if (!camera) return;
         editingCamera = camera.id;
+        editingCameraEnabled = camera.enabled !== false;
         $("camera-id").value = camera.id;
         $("camera-name").value = camera.name || camera.id;
         $("camera-name").readOnly = false;

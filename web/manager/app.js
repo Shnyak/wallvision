@@ -5,6 +5,7 @@
   var screenPaused = false;
   var pendingCameraAuthorization = null;
   var editingCamera = null;
+  var editingCameraEnabled = true;
   var editingPanel = null;
   var networkDevices = [];
   var panelViewports = [];
@@ -612,12 +613,14 @@
         escapeHtml(camera.fullscreen_url ? cameraStreamLabel(camera.url) : "Отсутствует") + '</small><small class="camera-stream-metadata" data-camera-id="' + escapeAttr(camera.id) + '" data-has-secondary="' + (camera.fullscreen_url ? "true" : "false") + '">Основной поток: проверка метаданных… · Дополнительный поток: ' + (camera.fullscreen_url ? "проверка метаданных…" : "Отсутствует") + '</small>' +
         '<div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
         '</span><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
-        '<button class="secondary camera-test" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Проверить</button>' +
+        '<button class="secondary camera-test" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '"' + (camera.enabled === false ? " disabled" : "") + '>Проверить</button>' +
         '<button class="secondary camera-edit" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Изменить</button>' +
         '<button class="danger camera-delete" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Удалить</button></div></article>';
     }).join("") || '<p class="muted">Камеры ещё не добавлены.</p>';
     Array.prototype.forEach.call(document.querySelectorAll(".camera-stream-metadata"), function (node) {
       var cameraId = node.dataset.cameraId;
+      var cameraForMetadata = cameras.find(function (item) { return item.id === cameraId; });
+      if (cameraForMetadata && cameraForMetadata.enabled === false) { node.textContent = "Камера отключена"; return; }
       api("/api/cameras/" + encodeURIComponent(cameraId) + "/metadata").then(function (metadata) {
         var describe = function (stream) {
           return stream ? stream.width + "×" + stream.height + " · " + stream.fps + " FPS" : "не удалось определить";
@@ -652,6 +655,7 @@
           var camera = (await api("/api/cameras")).find(function (item) { return item.id === button.dataset.id; });
           if (!camera) throw new Error("Камера не найдена.");
           editingCamera = camera.id;
+          editingCameraEnabled = camera.enabled !== false;
           $("camera-id").value = camera.id;
           $("camera-name").value = camera.name;
           $("camera-name").readOnly = false;
@@ -2170,14 +2174,14 @@
         url = applyRtspCredentials(url, username, password);
         if (full) full = applyRtspCredentials(full, username, password);
       }
-      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, credential_profile_id: credentialProfileId, decoder: $("camera-decoder").value };
+      var payload = { id: editingCamera || $("camera-id").value, generate_id: false, name: name, url: url, fullscreen_url: full || null, credential_profile_id: credentialProfileId, decoder: $("camera-decoder").value, enabled: editingCamera ? editingCameraEnabled : true };
       if (!await ensureCameraAuthorization()) return;
       var saved = editingCamera
         ? await api("/api/cameras/" + encodeURIComponent(editingCamera), { method: "PUT", body: JSON.stringify(payload) })
         : await api("/api/cameras", { method: "POST", body: JSON.stringify(payload) });
       var savedId = editingCamera || saved.id || "";
       if (savedId && cameraPreviewUrls.has(savedId)) { URL.revokeObjectURL(cameraPreviewUrls.get(savedId)); cameraPreviewUrls.delete(savedId); }
-      editingCamera = null; $("camera-form").reset(); $("camera-id").value = ""; $("camera-name").readOnly = false;
+      editingCamera = null; editingCameraEnabled = true; $("camera-form").reset(); $("camera-id").value = ""; $("camera-name").readOnly = false;
       $("camera-submit").textContent = "Сохранить камеру"; $("camera-form").hidden = true;
       await loadCameras(); await loadStatus(); toast("Камера «" + name + "» сохранена. ID: " + savedId);
     } catch (error) { showError("camera-error", error); }

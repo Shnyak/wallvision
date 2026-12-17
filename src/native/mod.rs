@@ -84,6 +84,8 @@ struct Source {
     /// the wall pauses off screen; while it is not, the feed disconnects and
     /// decodes nothing.
     wanted: AtomicBool,
+    /// Persisted camera-level enable switch; disabled sources never reconnect.
+    enabled: AtomicBool,
     /// True from just before opening a decoder until its session has fully
     /// returned and all decoder-owned frames/context have been dropped.
     /// Session shutdown uses this as a barrier before a decoder is replaced.
@@ -107,6 +109,7 @@ impl Source {
             shown: Mutex::new(None),
             stats: Arc::default(),
             wanted: AtomicBool::new(true),
+            enabled: AtomicBool::new(true),
             session_active: AtomicBool::new(false),
             session_gate: Mutex::new(()),
             persistent_grid,
@@ -118,7 +121,16 @@ impl Source {
     /// opening a decoder. This makes pausing/stopping a source a real barrier.
     fn set_wanted(&self, wanted: bool) {
         let _gate = self.session_gate.lock().unwrap();
-        self.wanted.store(wanted, Ordering::Release);
+        self.wanted.store(wanted && self.enabled.load(Ordering::Acquire), Ordering::Release);
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        let _gate = self.session_gate.lock().unwrap();
+        self.enabled.store(enabled, Ordering::Release);
+        if !enabled {
+            self.wanted.store(false, Ordering::Release);
+            *self.shown.lock().unwrap() = None;
+        }
     }
 
     /// Its newest frame, if it has one, and how many it has published by
@@ -926,7 +938,11 @@ fn run(config: &Config) -> Result<(), String> {
         .feeds
         .iter()
         .enumerate()
-        .map(|(i, f)| Arc::new(Source::new(&f.name, config.displays_showing(i) > 0)))
+        .map(|(i, f)| {
+            let source = Arc::new(Source::new(&f.name, config.displays_showing(i) > 0));
+            source.set_enabled(f.enabled);
+            source
+        })
         .collect();
     // And one per stream for fullscreen, by the feed's index, which connects
     // only while a display shows its camera that way.
@@ -934,10 +950,9 @@ fn run(config: &Config) -> Result<(), String> {
         .feeds
         .iter()
         .map(|f| {
-            Some(Arc::new(Source::on_demand(&format!(
-                "{} (fullscreen)",
-                f.name
-            ))))
+            let source = Arc::new(Source::on_demand(&format!("{} (fullscreen)", f.name)));
+            source.set_enabled(f.enabled);
+            Some(source)
         })
         .collect();
 
@@ -1050,7 +1065,9 @@ fn run(config: &Config) -> Result<(), String> {
     // Every grid feed referenced by any panel starts once and stays wanted
     // while at least one display is watched. Panel selection is presentation-only.
     for source in &sources {
-        let wanted = source.persistent_grid && walls.iter().any(|wall| wall.watched);
+        let wanted = source.enabled.load(Ordering::Acquire)
+            && source.persistent_grid
+            && walls.iter().any(|wall| wall.watched);
         source.set_wanted(wanted);
     }
 
@@ -1528,7 +1545,8 @@ fn hardware_feed_names(config: &config::Config) -> HashSet<String> {
         .iter()
         .enumerate()
         .filter(|(index, feed)| {
-            config.displays_showing(*index) > 0
+            feed.enabled
+                && config.displays_showing(*index) > 0
                 && feed.decoder == crate::config::DecoderPreference::Hardware
         })
         .map(|(_, feed)| feed.name.clone())
@@ -1538,7 +1556,8 @@ fn hardware_feed_names(config: &config::Config) -> HashSet<String> {
         .iter()
         .enumerate()
         .filter(|(index, feed)| {
-            config.displays_showing(*index) > 0
+            feed.enabled
+                && config.displays_showing(*index) > 0
                 && feed.decoder == crate::config::DecoderPreference::Auto
         })
         .map(|(_, feed)| feed.name.clone())
@@ -1581,7 +1600,8 @@ fn ensure_camera_index(
 /// Grid sources are persistent across panel transitions; fullscreen-only
 /// sources remain tied to the currently presented scene.
 fn source_wanted_for_wall(source: &Arc<Source>, wall: &Wall) -> bool {
-    source_wanted_for_state(
+    source.enabled.load(Ordering::Acquire)
+        && source_wanted_for_state(
         source.persistent_grid,
         wall.watched,
         wall.pending_panel.is_some(),

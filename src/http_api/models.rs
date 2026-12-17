@@ -131,7 +131,9 @@ fn mask_rtsp_credentials(url: &str) -> String {
     result
 }
 
-fn default_camera_enabled() -> bool { true }
+fn default_camera_enabled() -> bool {
+    true
+}
 
 impl CameraDto {
     pub fn from_state(s: &FeedState) -> Self {

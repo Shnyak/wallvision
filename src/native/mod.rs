@@ -2683,9 +2683,7 @@ fn report_load_test_snapshot(sources: &[Arc<Source>], clock: Duration) {
         .ok()
         .and_then(|value| value.split_whitespace().next().map(str::to_string))
         .unwrap_or_else(|| "na".to_string());
-    let arm_mhz = std::fs::read_to_string(
-        "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
-    )
+    let arm_mhz = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
     .ok()
     .and_then(|value| value.trim().parse::<u64>().ok())
     .map(|khz| (khz / 1000).to_string())

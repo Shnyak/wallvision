@@ -88,7 +88,9 @@ pub struct FeedConfig {
     pub decoder: DecoderPreference,
 }
 
-fn default_true() -> bool { true }
+fn default_true() -> bool {
+    true
+}
 
 impl std::fmt::Debug for FeedConfig {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -17,7 +17,7 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
+    net::{TcpSocket, UdpSocket},
     process::Command,
     sync::Semaphore,
     time::timeout,
@@ -337,12 +337,15 @@ pub async fn discover_rtsp_devices(
         .into_iter()
         .flat_map(|host| ports.iter().copied().map(move |port| (host, port)))
         .collect();
-    let mut devices: Vec<RtspDevice> = futures::stream::iter(targets)
-        .map(|(host, port)| async move { probe_rtsp(host, port, probe_timeout).await })
-        .buffer_unordered(64)
-        .filter_map(|device| async move { device })
-        .collect()
-        .await;
+    let mut devices: Vec<RtspDevice> =
+        futures::stream::iter(targets)
+            .map(|(host, port)| async move {
+                probe_rtsp(host, port, probe_timeout, local_address).await
+            })
+            .buffer_unordered(64)
+            .filter_map(|device| async move { device })
+            .collect()
+            .await;
     devices.sort_by(|left, right| left.host.cmp(&right.host).then(left.port.cmp(&right.port)));
 
     Ok(Json(RtspDiscoveryResponse {
@@ -440,9 +443,41 @@ fn enumerate_hosts(cidr: Ipv4Cidr, max_hosts: usize) -> Result<Vec<Ipv4Addr>, St
         .collect())
 }
 
-async fn probe_rtsp(host: Ipv4Addr, port: u16, probe_timeout: Duration) -> Option<RtspDevice> {
+async fn probe_rtsp(
+    host: Ipv4Addr,
+    port: u16,
+    probe_timeout: Duration,
+    preferred_source: Option<Ipv4Addr>,
+) -> Option<RtspDevice> {
     let address = SocketAddr::from((host, port));
-    let mut stream = timeout(probe_timeout, TcpStream::connect(address))
+
+    // In automatic mode, ask the kernel which source address it would use
+    // for this destination. This is a route lookup only: UDP connect does
+    // not send a packet. Binding the TCP socket to that source address keeps
+    // the RTSP probe on the same interface selected by the routing table.
+    let source = if let Some(source) = preferred_source {
+        source
+    } else {
+        let route_socket = timeout(
+            probe_timeout,
+            UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0))),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        timeout(probe_timeout, route_socket.connect(address))
+            .await
+            .ok()?
+            .ok()?;
+        match route_socket.local_addr().ok()?.ip() {
+            std::net::IpAddr::V4(source) => source,
+            std::net::IpAddr::V6(_) => return None,
+        }
+    };
+
+    let socket = TcpSocket::new_v4().ok()?;
+    socket.bind(SocketAddr::from((source, 0))).ok()?;
+    let mut stream = timeout(probe_timeout, socket.connect(address))
         .await
         .ok()?
         .ok()?;

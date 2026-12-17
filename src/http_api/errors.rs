@@ -32,6 +32,7 @@ pub enum ApiError {
     ReloadFailed(String),
     #[error("display error: {0}")]
     Display(#[from] crate::kms::DisplayError),
+    // Disabled feeds are a client-visible conflict, not an internal renderer failure.
     #[error("feed pool error: {0}")]
     Feed(#[from] crate::feed::PoolError),
     #[error("panel error: {0}")]

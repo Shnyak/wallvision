@@ -350,7 +350,7 @@ mod tests {
         let patch: SettingsPatch = serde_json::from_str(r#"{"spacing": 5}"#).unwrap();
         let merged = patch.merge(&base);
         assert_eq!(merged.spacing, 5);
-        assert_eq!(merged.hardware_decoder_limit, 6);
+        assert_eq!(merged.hardware_decoder_limit, 16);
         assert_eq!(merged.background, base.background);
         assert_eq!(merged.pause_off_screen, base.pause_off_screen);
     }

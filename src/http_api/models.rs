@@ -42,6 +42,9 @@ pub struct CameraDto {
     pub fullscreen_url: Option<String>,
     /// Requested decoder path for this camera.
     #[serde(default)]
+    /// Whether this camera is enabled; missing in legacy clients means true.
+    #[serde(default = "default_camera_enabled")]
+    pub enabled: bool,
     pub decoder: DecoderPreference,
     /// Number of panels currently referencing this camera.
     #[serde(default)]
@@ -128,6 +131,8 @@ fn mask_rtsp_credentials(url: &str) -> String {
     result
 }
 
+fn default_camera_enabled() -> bool { true }
+
 impl CameraDto {
     pub fn from_state(s: &FeedState) -> Self {
         Self {
@@ -144,6 +149,7 @@ impl CameraDto {
                 .as_deref()
                 .map(mask_rtsp_credentials),
             decoder: s.config.decoder,
+            enabled: s.config.enabled,
             ref_count: s.ref_count,
             running: s.running,
         }
@@ -155,6 +161,7 @@ impl CameraDto {
             url: self.url.clone(),
             fullscreen_url: self.fullscreen_url.clone(),
             decoder: self.decoder,
+            enabled: self.enabled,
         }
     }
 }

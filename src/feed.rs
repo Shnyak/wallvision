@@ -478,6 +478,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disabled_feed_does_not_start_and_releases_active_decoder() {
+        let pool = FeedPool::new();
+        let mut config = feed("yard");
+        config.enabled = false;
+        pool.add_feed("yard".into(), config.clone()).await;
+
+        pool.acquire("yard").await.unwrap();
+        assert_eq!(pool.ref_count("yard").await, Some(1));
+        assert!(!pool.is_running("yard").await);
+
+        config.enabled = true;
+        pool.update_feed("yard", config.clone()).await.unwrap();
+        assert!(pool.is_running("yard").await, "re-enabling resumes an active panel feed");
+
+        config.enabled = false;
+        pool.update_feed("yard", config).await.unwrap();
+        assert!(!pool.is_running("yard").await, "disabling stops the decoder");
+        assert_eq!(pool.ref_count("yard").await, Some(1), "panel reference is retained");
+    }
+
+    #[tokio::test]
     async fn shared_feed_not_reconnected_on_switch() {
         let pool = FeedPool::new();
         for n in ["a", "b", "c"] {

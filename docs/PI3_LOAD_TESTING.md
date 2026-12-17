@@ -83,5 +83,6 @@ Use the Cameras page in Web Manager to disable feeds that should not consume a
 video decoder during a test. Disabling a camera persists the setting, stops its
 grid and fullscreen sessions, and excludes it from native hardware decoder
 selection. Its URL and saved credentials remain configured. Re-enable it to
-allow the renderer to reconnect. Older configuration files without an
+allow the renderer to reconnect. Disabled feeds remain visible in the wall and
+are marked as disabled in the diagnostics overlay. Older configuration files without an
 enabled field treat every camera as enabled.

@@ -1,3 +1,12 @@
+wallvision (0.5.6-1) unstable; urgency=medium
+
+  * Fix automatic RTSP discovery on multi-homed devices by resolving the
+    kernel-selected source IPv4 address per target and binding the TCP probe
+    to that address. Preserve explicit interface selection and support
+    additional CIDRs routed through different network adapters.
+
+ -- Shnyak <95693971+Shnyak@users.noreply.github.com>  Thu, 17 Dec 2026 09:20:00 +0300
+
 wallvision (0.5.5-1) unstable; urgency=medium
 
   * Merge ONVIF and RTSP discovery by device address and use authenticated

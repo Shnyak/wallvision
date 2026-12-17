@@ -583,6 +583,7 @@ mod tests {
                 url: "rtsp://cam/g".into(),
                 fullscreen_url: None,
                 decoder: crate::config::DecoderPreference::Auto,
+                enabled: true,
             },
         )
         .await;

@@ -2556,6 +2556,7 @@ fn debug_overlay_lines(sources: &[Arc<Source>], fullscreen_camera: Option<&str>)
     // fullscreen source. Keep one row per camera, preferring its wanted feed.
     let mut cameras: Vec<(String, DecoderInfo, bool, String)> = Vec::new();
     for source in sources {
+        let enabled = source.enabled.load(Ordering::Relaxed);
         let wanted = source.wanted.load(Ordering::Relaxed);
         let priority = wanted && source.on_demand;
         let camera_name = source
@@ -2564,7 +2565,9 @@ fn debug_overlay_lines(sources: &[Arc<Source>], fullscreen_camera: Option<&str>)
             .unwrap_or(&source.name)
             .to_string();
         let info = source.decoder_info.lock().unwrap().clone();
-        let state = if wanted {
+        let state = if !enabled {
+            "disabled".to_string()
+        } else if wanted {
             info.state
                 .clone()
                 .unwrap_or_else(|| "connecting".to_string())

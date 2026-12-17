@@ -69,3 +69,10 @@ hardware and software paths.
 
 Do not infer capacity from decoder-open success alone. Judge the sustained
 FPS, error counters, free CMA/RAM, temperature and throttling together.
+
+## Diagnostic package
+
+The ARM64 Debian package for this branch is a separate WallVision 0.5.7
+load-test build. It is produced by the non-Docker CI package workflow and is
+not published as the stable GitHub release. The package's default decoder
+budget is 16 so the Pi 3 can be tested beyond the former six-session guard.

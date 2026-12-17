@@ -1605,11 +1605,11 @@ fn ensure_camera_index(
 fn source_wanted_for_wall(source: &Arc<Source>, wall: &Wall) -> bool {
     source.enabled.load(Ordering::Acquire)
         && source_wanted_for_state(
-        source.persistent_grid,
-        wall.watched,
-        wall.pending_panel.is_some(),
-        wall.shows(source),
-    )
+            source.persistent_grid,
+            wall.watched,
+            wall.pending_panel.is_some(),
+            wall.shows(source),
+        )
 }
 
 /// Drive every display from one loop, each paced by its own flips.

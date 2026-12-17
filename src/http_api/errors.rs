@@ -85,6 +85,9 @@ impl IntoResponse for ApiError {
             ApiError::Feed(crate::feed::PoolError::InUse(m)) => {
                 (StatusCode::CONFLICT, format!("feed {m:?} in use"))
             }
+            ApiError::Feed(crate::feed::PoolError::Disabled(m)) => {
+                (StatusCode::CONFLICT, format!("feed {m:?} is disabled"))
+            }
             ApiError::Feed(crate::feed::PoolError::NoFullscreenUrl(m)) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("feed {m:?} has no fullscreen_url"),
@@ -125,6 +128,7 @@ impl IntoResponse for ApiError {
             ApiError::InvalidSettings(m) => format!("Некорректные настройки. Подробности: {m}"),
             ApiError::ReloadFailed(m) => format!("Не удалось сохранить или перечитать конфигурацию. Подробности: {m}"),
             ApiError::Display(m) => format!("Ошибка управления дисплеем. Подробности: {m}"),
+            ApiError::Feed(crate::feed::PoolError::Disabled(m)) => format!("Камера {m:?} отключена. Включите её в Web Manager перед запуском потока."),
             ApiError::Feed(m) => format!("Ошибка видеопотока камеры. Подробности: {m}"),
             ApiError::Panel(m) => format!("Ошибка панели. Подробности: {m}"),
             ApiError::Internal(m) if m.contains("credential vault is unavailable") => format!("Не удалось сохранить состояние экрана: защищённое хранилище паролей недоступно. Проверьте владельца и права каталога /var/lib/wallvision и файла credentials.key. Подробности: {m}"),
@@ -142,6 +146,8 @@ fn clone_pool(e: &crate::feed::PoolError) -> crate::feed::PoolError {
         crate::feed::PoolError::NotFound(extract_quoted(&s))
     } else if s.contains("in use") {
         crate::feed::PoolError::InUse(extract_quoted(&s))
+    } else if s.contains("disabled") {
+        crate::feed::PoolError::Disabled(extract_quoted(&s))
     } else {
         crate::feed::PoolError::NoFullscreenUrl(extract_quoted(&s))
     }

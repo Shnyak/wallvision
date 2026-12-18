@@ -612,8 +612,9 @@
           : "") +
         '</small><small>Основной поток: ' + escapeHtml(cameraStreamLabel(camera.fullscreen_url || camera.url)) + '</small><small>Дополнительный поток: ' +
         escapeHtml(camera.fullscreen_url ? cameraStreamLabel(camera.url) : "Отсутствует") + '</small><small class="camera-stream-metadata" data-camera-id="' + escapeAttr(camera.id) + '" data-has-secondary="' + (camera.fullscreen_url ? "true" : "false") + '">Основной поток: проверка метаданных… · Дополнительный поток: ' + (camera.fullscreen_url ? "проверка метаданных…" : "Отсутствует") + '</small>' +
-        '<div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.decoder || "auto") +
-        '</span><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
+        '<div class="camera-preview" data-camera="' + escapeAttr(camera.id) + '"></div></div><div class="actions"><span class="status-pill">' + escapeHtml(camera.enabled === false ? "Отключена" : (camera.decoder || "auto")) +
+        '</span><button type="button" class="secondary camera-toggle" data-id="' + escapeAttr(camera.id) + '" aria-pressed="' + (camera.enabled === false ? "false" : "true") + '">' +
+        (camera.enabled === false ? "Включить" : "Отключить") + '</button><button class="secondary camera-snapshot" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '">Снимок</button>' +
         '<button class="secondary camera-test" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '"' + (camera.enabled === false ? " disabled" : "") + '>Проверить</button>' +
         '<button class="secondary camera-edit" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Изменить</button>' +
         '<button class="danger camera-delete" data-name="' + escapeAttr(camera.id) + '" data-id="' + escapeAttr(camera.id) + '" data-label="' + escapeAttr(camera.name) + '">Удалить</button></div></article>';

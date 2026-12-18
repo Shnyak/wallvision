@@ -686,17 +686,17 @@ async function main() {
     const cameraToggle = page.locator('button.camera-toggle[data-id="' + browserCameraId + '"]');
     assert.equal(await cameraToggle.textContent(), "Отключить");
     await cameraToggle.click();
-    await waitFor(page, async () => {
-      const current = (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === browserCameraId);
+    await page.waitForFunction(async (id) => {
+      const current = (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === id);
       return current && current.enabled === false
-        && document.querySelector('button.camera-toggle[data-id="' + browserCameraId + '"]')?.textContent === "Включить";
-    }, "Camera disable action did not persist or update its button");
+        && document.querySelector('button.camera-toggle[data-id="' + id + '"]')?.textContent === "Включить";
+    }, browserCameraId, { timeout: 12000 });
     await page.locator('button.camera-toggle[data-id="' + browserCameraId + '"]').click();
-    await waitFor(page, async () => {
-      const current = (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === browserCameraId);
+    await page.waitForFunction(async (id) => {
+      const current = (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === id);
       return current && current.enabled !== false
-        && document.querySelector('button.camera-toggle[data-id="' + browserCameraId + '"]')?.textContent === "Отключить";
-    }, "Camera enable action did not persist or update its button");
+        && document.querySelector('button.camera-toggle[data-id="' + id + '"]')?.textContent === "Отключить";
+    }, browserCameraId, { timeout: 12000 });
 
     // Password changes must work from the Manager UI and preserve the current session.
     await page.locator('[data-tab="admin"]').click();

@@ -1,4 +1,4 @@
-wallvision (0.5.7-1) trixie; urgency=medium
+wallvision (0.5.8-1) trixie; urgency=medium
 
   * Diagnostic load-test build: permit up to 16 Pi H.264 V4L2 decoder
     sessions and log periodic CPU, temperature, memory, CMA, clock and

@@ -681,6 +681,23 @@ async function main() {
     assert.equal(browserCameraId, generatedCameraId,
       "the generated camera ID shown in the form must be the persisted ID");
 
+    // The camera card exposes a persistent enable/disable control and the
+    // action releases/restarts the stream through the existing API handler.
+    const cameraToggle = page.locator('button.camera-toggle[data-id="' + browserCameraId + '"]');
+    assert.equal(await cameraToggle.textContent(), "Отключить");
+    await cameraToggle.click();
+    await page.waitForFunction(async (id) => {
+      const current = (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === id);
+      return current && current.enabled === false
+        && document.querySelector('button.camera-toggle[data-id="' + id + '"]')?.textContent === "Включить";
+    }, browserCameraId, { timeout: 12000 });
+    await page.locator('button.camera-toggle[data-id="' + browserCameraId + '"]').click();
+    await page.waitForFunction(async (id) => {
+      const current = (await (await fetch("/api/cameras")).json()).find((camera) => camera.id === id);
+      return current && current.enabled !== false
+        && document.querySelector('button.camera-toggle[data-id="' + id + '"]')?.textContent === "Отключить";
+    }, browserCameraId, { timeout: 12000 });
+
     // Password changes must work from the Manager UI and preserve the current session.
     await page.locator('[data-tab="admin"]').click();
     await page.locator("#settings-open").click();
